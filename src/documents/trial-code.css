@@ -1,0 +1,45 @@
+.trial-workspace {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.document-desk[data-compact] .trial-workspace {
+  grid-row: 1/-1;
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+  padding: 3px;
+}
+.task-pane.text-workspace-shell .document-desk .trial-code .editor-body {
+  min-height: 0;
+  height: clamp(102px, var(--code-height), min(52dvh, 640px));
+}
+.trial-fields {
+  padding: 10px var(--rp-pad);
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+.trial-workspace label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.trial-workspace label input {
+  width: 12rem;
+}
+.trial-workspace .trial-count input {
+  width: 6rem;
+}
+.trial-workspace .rp-line label,
+.trial-workspace .rp-line select {
+  font-size: 13px;
+}
+.trial-output > p {
+  min-height: 64px;
+}
+.trial-workspace footer > strong {
+  max-width: 100%;
+}

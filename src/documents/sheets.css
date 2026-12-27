@@ -1,0 +1,227 @@
+.sheet-columns label,
+.doc-settings > label,
+.sheet-preview .sheet-find,
+.sheet-markers label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.sheet-columns label input.text-control,
+.sheet-markers input.text-control {
+  min-width: 7rem;
+  width: 8rem;
+  max-width: 100%;
+}
+.sheet-find {
+  color: var(--muted);
+}
+.sheet-find input[type='search'] {
+  min-width: 7rem;
+  width: 12rem;
+  max-width: 100%;
+  height: 32px;
+}
+.sheet-inline-json {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 17px;
+  min-height: 56px;
+  text-align: start;
+  font: 13px/1.65 var(--font-mono);
+  color: var(--text);
+  background: var(--tint);
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+.sheet-inline-json svg {
+  flex: none;
+  color: var(--accent);
+}
+.sheet-opening,
+.sheet-open {
+  justify-self: start;
+}
+.sheet-preview header h2 {
+  margin: 0;
+}
+.sheet-preview .sheet-grid {
+  max-height: min(50vh, 520px);
+}
+.sheet-grid table {
+  min-width: 100%;
+  font-size: 13px;
+}
+.sheet-grid th button {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.sheet-grid th button small {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+.sheet-grid :is(th, td):first-child {
+  min-width: 54px;
+  width: 4rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-grid .sheet-cell {
+  background: none;
+  padding: 5px 3px;
+  color: var(--text);
+  text-align: start;
+  min-height: 32px;
+  width: 100%;
+  line-height: 1.55;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 4rem;
+  max-width: 40rem;
+}
+.sheet-cell span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sheet-grid .sheet-cell:is(:hover, [data-current='true']) span {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sheet-marker {
+  font-size: 12px;
+  flex: none;
+  padding: 2px 5px;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  border-radius: 6px;
+}
+.sheet-selection {
+  border-top: 1px solid var(--line);
+  padding: 4px 13px;
+  min-width: 0;
+}
+.sheet-selection pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 9px;
+  max-height: 24vh;
+  overflow: auto;
+  font: 13px/1.55 var(--font-mono);
+}
+.sheet-preview > footer {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 600px) {
+  .sheet-preview .sheet-find {
+    width: 100%;
+  }
+  .sheet-find input[type='search'] {
+    flex: 1;
+  }
+  .sheet-grid .sheet-cell {
+    min-width: 80px;
+  }
+}
+.sheet-order {
+  min-width: 0;
+  padding-block: 6px;
+  font-size: 13px;
+  align-items: center;
+}
+.sheet-order > strong {
+  margin-right: 4px;
+}
+.report-desk .sheet-order .sheet-grip {
+  color: var(--text);
+  cursor: grab;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 3px 8px;
+  gap: 4px;
+  border-radius: 8px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  max-width: min(100%, 260px);
+}
+.sheet-grip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sheet-grip svg {
+  flex: none;
+  color: var(--muted);
+}
+.sheet-order .sheet-grip[aria-disabled='true'] {
+  cursor: default;
+}
+.sheet-order .sheet-grip:is([data-drop='true'], :focus-visible) {
+  outline: 2px solid var(--accent);
+}
+.sheet-form {
+  display: grid;
+  padding: 12px;
+  gap: 10px;
+  width: min(340px, calc(100vw - 42px));
+  font-size: 13px;
+}
+.sheet-form > label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.sheet-form label input.text-control {
+  width: 100%;
+  min-width: 0;
+}
+.sheet-choices {
+  display: grid;
+  gap: 4px;
+  max-height: 28vh;
+  overflow: auto;
+}
+.sheet-choices label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+.sheet-choices label:hover {
+  background: var(--tint);
+  border-radius: 6px;
+}
+.sheet-form small {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.sheet-caption strong {
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 24ch;
+  text-overflow: ellipsis;
+}
+.sheet-caption {
+  font-size: 13px;
+  max-width: 100%;
+}
+.sheet-markers label {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+}
+
+.markdown-sentence {width:100%;min-width:0;padding-block:4px;}
+.markdown-sentence code {display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 var(--font-mono);padding:4px;max-height:22vh;overflow:auto}
+.markdown-sentence p {margin:4px;color:var(--muted);font-size:13px}
+.markdown-sentence mark, .doc-code .cm-field-0 {background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--text);border-radius:3px}
+.doc-code .cm-field-1 {background:color-mix(in srgb,var(--success,#10a678) 15%,transparent);border-radius:3px}

@@ -1,231 +1,359 @@
-import FloatingDetails from './FloatingDetails';
-import { SummaryNumber, TaskBeam } from './SurfaceEffects';
+import { copyText } from './motion-primitives';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { FileText, Files, Folder, ShieldCheck } from 'lucide-react';
 import { TextInput } from './TextControl';
-import ResultPager from './ResultPager';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Files } from 'lucide-react';
-import LocalFilePicker from './LocalFilePicker';
 import { fileDigest } from './file-digest';
-import { readText, saveText } from './files';
+import { downloadBlob, readText, saveText } from './files';
+import { Modal } from './project-components';
+import { digestFormatError, digestMatches } from './tool-experience';
+import LocalFilePicker from './LocalFilePicker';
+import ChecksumList from './ChecksumList';
+import {
+  checksumPaths,
+  parseManifest,
+  checksumRows,
+  manifestText,
+  type FileEntry,
+  type Comparison,
+} from './checksum-model';
+import './checksums.css';
+export { checksumPaths, parseManifest } from './checksum-model';
 
-export function parseManifest(text: string) {
-  const values = new Map<string, string>();
-  for (const line of text.split(/\r?\n/).filter(Boolean)) {
-    const row = /^([a-f0-9]{64}) [ *](.+)$/i.exec(line);
-    if (!row || values.has(row[2])) throw new Error('清单包含无效行或重复文件名。');
-    values.set(row[2], row[1].toLowerCase());
-  }
-  if (!values.size) throw new Error('清单为空。');
-  return values;
-}
-
-export function checksumPaths(files: File[]) {
-  const seen = new Set<string>();
-  return files.map(file => {
-    const path = file.webkitRelativePath?.split('/').slice(1).join('/') || file.name;
-    if (seen.has(path) || /[\r\n\\]/.test(path)) throw Error('请选择相对路径唯一且不含换行或反斜线的文件。');
-    seen.add(path);
-    return path;
-  });
-}
-
-export default function FileChecksums() {
-  const [rows, setRows] = useState(new Map<string, string>());
-  const [manifest, setManifest] = useState(new Map<string, string>());
-  const [manifestName, setManifestName] = useState('');
-  const [fileCount, setFileCount] = useState(0);
-  const [expected, setExpected] = useState('');
-  const [page, setPage] = useState(0);
-  const { names, missing, mismatch } = useMemo(() => {
-    const missing = rows.size ? [...manifest.keys()].filter(name => !rows.has(name)) : [];
-    const mismatch = [...rows.keys()].filter(name => manifest.has(name) && rows.get(name) !== manifest.get(name));
-    return { names: [...rows.keys(), ...missing], missing: missing.length, mismatch: mismatch.length };
-  }, [rows, manifest]);
-  const currentPage = Math.min(page, Math.max(0, Math.ceil(names.length / 50) - 1));
+export default function FileChecksums({
+  active,
+  initial,
+  modes,
+  headingActions,
+}: {
+  active: boolean;
+  initial?: 'source' | 'manifest';
+  modes: ReactNode;
+  headingActions?: ReactNode;
+}) {
+  const [rows, setRows] = useState(new Map<string, FileEntry>());
+  const [comparison, compare] = useState<Comparison>();
+  const [manifestError, problem] = useState('');
+  const [folder, setFolder] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [page, setPage] = useState(0);
+  const [expected, setExpected] = useState('');
+  const [open, show] = useState(false);
   const generation = useRef(0);
-  const manifestGeneration = useRef(0);
+  const version = useRef(0);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const report = useMemo(() => checksumRows(rows, comparison), [rows, comparison]);
+  const first = report.rows[0];
+  const single = rows.size === 1 ? first : undefined;
+  const value = single?.actual?.hex ?? '';
+  const mismatch = digestFormatError(value, expected, 'hex');
+  const equal = digestMatches(value, expected, 'hex');
+  useEffect(() => {
+    if (active && initial) show(true);
+  }, [active, initial]);
   useEffect(
     () => () => {
       generation.current++;
-      manifestGeneration.current++;
+      version.current++;
     },
     [],
   );
-  async function calculate(files: File[]) {
+  function cancel() {
+    generation.current++;
+    setBusy(false);
+    setStatus('已取消计算');
+  }
+  async function calculate(files: File[], directory = false) {
     if (!files.length) return;
-    const run = ++generation.current;
-    setPage(0);
-    setFileCount(files.length);
+    const current = ++generation.current;
+    const name = directory ? files[0].webkitRelativePath?.split('/')[0] || '当前目录' : '';
     setBusy(true);
-    setRows(new Map());
+    setStatus('准备读取 ' + files.length + ' 个文件');
     try {
-      const results = new Map<string, string>();
       const paths = checksumPaths(files);
+      const result = new Map<string, FileEntry>();
       for (const [index, file] of files.entries()) {
-        if (generation.current !== run) break;
+        if (generation.current !== current) return;
         const path = paths[index];
-        const digest = await fileDigest(
+        const hex = await fileDigest(
           file,
           (read) => {
-            if (run === generation.current)
-              setStatus('SHA-256 · ' + (index + 1) + '/' + files.length + ' · ' + path + ' · ' + Math.floor((100 * read) / Math.max(file.size, 1)) + '%');
+            if (generation.current === current)
+              setStatus(
+                (name ? name + ' · ' : '') +
+                  (index + 1) +
+                  ' / ' +
+                  files.length +
+                  ' · ' +
+                  path +
+                  ' · ' +
+                  Math.floor((100 * read) / Math.max(file.size, 1)) +
+                  '%',
+              );
           },
-          () => run !== generation.current,
+          () => generation.current !== current,
         );
-        results.set(path, digest);
+        result.set(path, { hex, bytes: file.size });
       }
-      if (run === generation.current) {
-        setRows(results);
-        setStatus('已计算 ' + results.size + ' 个文件');
-      }
-    } catch (error) {
-      if (run === generation.current) setStatus(String(error));
+      if (generation.current !== current) return;
+      setRows(result);
+      setExpected('');
+      setPage(0);
+      setFolder(name);
+      setStatus('已计算 ' + result.size + ' 个文件');
+    } catch (e) {
+      if (generation.current === current)
+        setStatus((e instanceof Error ? e.message : String(e)) + (rows.size ? ' 仍显示上次结果。' : ''));
     } finally {
-      if (run === generation.current) setBusy(false);
+      if (generation.current === current) setBusy(false);
     }
   }
-  async function importManifest(file?: File) {
-    if (!file) return;
-    const run = ++manifestGeneration.current;
+  function baseline() {
+    if (!folder || !rows.size || busy) return;
+    version.current++;
+    setReading(false);
+    problem('');
+    compare({ name: folder, folder: true, entries: new Map([...rows].map(([key, { hex }]) => [key, hex])) });
+    setPage(0);
+    setStatus('基准已保存，待选择比对目录');
+  }
+  async function loadManifest(files: File[]) {
+    if (!files.length) return;
+    const current = ++version.current;
+    setReading(true);
+    problem('');
     try {
-      const entries = parseManifest((await readText(file)).text);
-      if (run !== manifestGeneration.current) return;
-      setManifest(entries);
-      setManifestName(file.name);
+      if (files.length !== 1) throw Error('一次只可导入一个对照清单。');
+      const file = files[0],
+        entries = parseManifest((await readText(file)).text);
+      if (current !== version.current) return;
+      compare({ name: file.name, entries });
+      setPage(0);
       setStatus('已导入校验清单');
-    } catch (error) {
-      if (run !== manifestGeneration.current) return;
-      setManifest(new Map());
-      setManifestName('');
-      setStatus(String(error));
+    } catch (e) {
+      if (current === version.current)
+        problem((e instanceof Error ? e.message : String(e)) + (comparison ? ' 仍使用原对照。' : ''));
+    } finally {
+      if (current === version.current) setReading(false);
     }
+  }
+  async function copy(text: string) {
+    const current = generation.current;
+    try {
+      await copyText(text);
+      if (current === generation.current) setStatus('已复制完整 SHA-256');
+    } catch {
+      if (current === generation.current) setStatus('剪贴板不可用，请选中完整值手动复制。');
+    }
+  }
+  async function save() {
+    const current = generation.current;
+    try {
+      const text = manifestText(rows);
+      // Chromium adds .txt to extensionless text/plain downloads.
+      const message = window.devkitDesktop
+        ? await saveText(text, 'SHA256SUMS')
+        : downloadBlob(new Blob([text], { type: 'application/octet-stream' }), 'SHA256SUMS');
+      if (generation.current === current) setStatus(message);
+    } catch (e) {
+      if (generation.current === current) setStatus(e instanceof Error ? e.message : String(e));
+    }
+  }
+  if (!active) return null;
+  const chooseFolder = comparison?.folder ? '选择待比较目录' : folder ? '重新计算目录' : '计算目录';
+  const summary = (
+    <div className="rp-line check-feedback">
+      {folder && (
+        <b>
+          <Folder size={15} /> {folder}
+        </b>
+      )}
+      {comparison && (
+        <span>
+          {comparison.folder ? '基准' : '清单'} · {comparison.name} · {comparison.entries.size} 项
+        </span>
+      )}
+      <span role="status" aria-live="polite">
+        {status}
+      </span>
+      {busy && (
+        <button type="button" className="secondary-button" onClick={cancel}>
+          取消计算
+        </button>
+      )}
+    </div>
+  );
+  const list = !!rows.size && !busy && (
+    <ChecksumList report={report} page={page} change={setPage} save={save} copy={copy} dialog={open} />
+  );
+  const verify = single && !busy && !folder && (
+    <div className="check-one">
+      <label>
+        预期 SHA-256 · {single.name}
+        <TextInput
+          aria-label="预期 SHA-256"
+          value={expected}
+          placeholder="可选 · 64 个十六进制字符"
+          spellCheck={false}
+          onChange={(e) => setExpected(e.target.value)}
+        />
+      </label>
+      {equal !== null && (
+        <strong role="status" data-bad={!equal}>
+          {equal ? '预期值一致' : mismatch || '预期值不一致'}
+        </strong>
+      )}
+    </div>
+  );
+  function close() {
+    show(false);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   }
   return (
-    <FloatingDetails className="devkit-panel checksum-panel">
-      <summary>文件 SHA-256 与批量校验</summary>
-      <div
-        className="checksum-fields"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          void calculate(Array.from(e.dataTransfer.files));
-        }}
-      >
-        <label>
-          <span>待校验文件</span>
-          <span className="checksum-picker">
-            <Files size={15} aria-hidden="true" />
-            选择或拖入文件
-          </span>
-          <input
-            className="sr-only"
-            aria-label="选择或拖入文件"
-            type="file"
-            multiple
-            onChange={(e) => {
-              void calculate(Array.from(e.target.files || []));
-              e.target.value = '';
-            }}
-          />
-          <small>{fileCount ? `已选择 ${fileCount} 个文件` : '可一次选择多个文件'}</small>
-        </label>
-        <label
-          onDrop={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            void importManifest(e.dataTransfer.files[0]);
-          }}
+    <div className="rp-scroll tool-document checksum-work" data-block-run="true">
+      <div className="rp-line rp-commands">
+        {modes}
+        <span>SHA-256</span>
+        <button ref={trigger} className="secondary-button" type="button" onClick={() => show(true)}>
+          <Files size={15} />
+          文件校验与清单核对
+        </button>
+        <div className="rp-end">{headingActions}</div>
+      </div>
+      {!open && (
+        <>
+          {summary}
+          {verify}
+          {list}
+          {!busy && !rows.size && (
+            <section
+              className="report-card check-start"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                void calculate(Array.from(e.dataTransfer.files));
+              }}
+            >
+              <ShieldCheck size={24} />
+              <h2>选择或拖入待校验文件</h2>
+              <p>可同时选取多份文件，也可选择目录并导入 SHA256SUMS 核对。</p>
+              <button type="button" className="primary-button" onClick={() => show(true)}>
+                选择文件或目录
+              </button>
+            </section>
+          )}
+        </>
+      )}
+      {open && (
+        <Modal
+          title="文件 SHA-256 与批量校验"
+          wide
+          className="checksum-panel"
+          close={close}
+          closeLabel="关闭文件校验"
+          footer={
+            <div className="pc-actions">
+              <button type="button" className="primary-button" onClick={close}>
+                {rows.size && !busy ? '返回清单' : '返回文件校验'}
+              </button>
+            </div>
+          }
         >
-          <span>对照清单</span>
-          <span className="checksum-picker">
-            <FileText size={15} aria-hidden="true" />
-            导入 SHA256SUMS
-          </span>
-          <input
-            className="sr-only"
-            aria-label="导入 SHA256SUMS"
-            type="file"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              void importManifest(file);
-            }}
-          />
-          <small>{manifestName ? `${manifestName} · ${manifest.size} 项` : '可选，用于批量比对'}</small>
-        </label>
-        {rows.size === 1 && (
-          <label>
-            <span>预期 SHA-256</span>
-            <TextInput
-              placeholder="输入比对摘要"
-              value={expected}
-              onChange={(e) => setExpected(e.target.value)}
-            />
-          </label>
-        )}
-      </div>
-      <div className="checksum-actions">
-        <TaskBeam active={busy && fileCount > 1} />
-        <LocalFilePicker label="计算目录" directory onFiles={files => void calculate(files)} />
-        {rows.size > 0 && (
-          <button
-            disabled={busy}
-            onClick={() => {
-              setManifest(new Map(rows));
-              setManifestName('基准目录');
-              setStatus('基准已保存，请选择另一目录');
-            }}
-          >
-            将当前目录设为对照基准
-          </button>
-        )}
-        {!!rows.size && (
-          <button
-            className="secondary-button"
-            onClick={() =>
-              void saveText([...rows].map(([name, hex]) => hex + '  ' + name + '\n').join(''), 'SHA256SUMS')
-                .then(setStatus)
-                .catch((e) => setStatus(String(e)))
-            }
-          >
-            导出 SHA256SUMS
-          </button>
-        )}
-        {busy && (
-          <button
-            className="secondary-button"
-            onClick={() => {
-              generation.current++;
-              setBusy(false);
-              setStatus('已取消');
-            }}
-          >
-            取消计算
-          </button>
-        )}
-      </div>
-      <p role="status">{status}</p>
-      {!!rows.size && <p className="checksum-summary">SHA-256 · 共 <SummaryNumber value={rows.size} /> 个文件{manifest.size > 0 && ' · 缺少 ' + missing + ' · 不一致 ' + mismatch}</p>}
-      <ResultPager page={currentPage} pages={Math.ceil(names.length / 50)} onPage={setPage} />
-      {names.slice(currentPage * 50, currentPage * 50 + 50).map(name => {
-        const hex = rows.get(name);
-        if (!hex) return <p key={name} className="checksum-record" data-mismatch>缺少文件 · {name}</p>;
-        return <p key={name} className="checksum-record" data-mismatch={manifest.has(name) && manifest.get(name) !== hex || undefined}>
-          <strong>{name}</strong> <code>{hex}</code>{' '}
-          {manifest.has(name)
-            ? manifest.get(name) === hex
-              ? '清单一致'
-              : '清单不一致'
-            : manifest.size
-              ? '清单未列出'
-              : ''}{' '}
-          {rows.size === 1 &&
-            expected.trim() &&
-            (hex === expected.trim().toLowerCase() ? '预期值一致' : '预期值不一致')}
-        </p>;
-      })}
-    </FloatingDetails>
+          <div className="check-sources">
+            <section>
+              <h3>待校验文件</h3>
+              <label
+                className="check-pick"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void calculate(Array.from(e.dataTransfer.files));
+                }}
+              >
+                <Files size={17} />
+                选择或拖入文件
+                <input
+                  type="file"
+                  multiple
+                  className="sr-only"
+                  data-modal-focus={initial !== 'manifest' ? true : undefined}
+                  aria-label="选择或拖入待校验文件"
+                  onChange={(e) => {
+                    void calculate(Array.from(e.target.files ?? []));
+                    e.target.value = '';
+                  }}
+                />
+                <small>可同时选择多个文件</small>
+              </label>
+              <div className="rp-line">
+                <LocalFilePicker
+                  label={chooseFolder}
+                  directory
+                  showSelection={false}
+                  onFiles={(files) => void calculate(files, true)}
+                />
+                {folder && !busy && (
+                  <button className="text-button" type="button" onClick={baseline}>
+                    将当前目录设为对照基准
+                  </button>
+                )}
+              </div>
+            </section>
+            <section>
+              <h3>对照清单 · 可选</h3>
+              <label
+                className="check-pick"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void loadManifest(Array.from(e.dataTransfer.files));
+                }}
+              >
+                <FileText size={17} />
+                导入 SHA256SUMS
+                <input
+                  className="sr-only"
+                  type="file"
+                  data-modal-focus={initial === 'manifest' ? true : undefined}
+                  aria-label="导入 SHA256SUMS"
+                  onChange={(e) => {
+                    void loadManifest(Array.from(e.target.files ?? []));
+                    e.target.value = '';
+                  }}
+                />
+                <small>
+                  {reading
+                    ? '正在读取清单'
+                    : comparison
+                      ? comparison.name + ' · ' + comparison.entries.size + ' 项'
+                      : '只选一个清单文件'}
+                </small>
+              </label>
+              {manifestError && <span role="alert">{manifestError}</span>}
+              {comparison && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    version.current++;
+                    setReading(false);
+                    compare(undefined);
+                    setPage(0);
+                    problem('');
+                    setStatus('已移除对照');
+                  }}
+                >
+                  移除对照
+                </button>
+              )}
+            </section>
+          </div>
+          {verify}
+          {summary}
+          {list}
+        </Modal>
+      )}
+    </div>
   );
 }

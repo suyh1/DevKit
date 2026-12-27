@@ -6,7 +6,8 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Shape = { kind: 'primitive'; name: string } | { kind: 'literal'; value: Json }
   | { kind: 'array'; item: Shape } | { kind: 'tuple' | 'union' | 'intersection'; items: Shape[] }
   | { kind: 'object'; fields: Field[] } | { kind: 'ref'; name: string; args: Shape[]; scope?: string };
-type Field = { name: string; shape: Shape; optional?: boolean };
+type Field = { name: string; shape: Shape; optional?: boolean;start?:number;end?:number };
+export type SampleField={path:string[];start:number;end:number;optional:boolean;skipped:boolean};
 type Definition = { name: string; params: { name: string; fallback?: Shape }[]; shape: Shape };
 const primitive = (name: string): Shape => ({ kind: 'primitive', name });
 const ref = (name: string, args: Shape[] = [], scope?: string): Shape => ({ kind: 'ref', name, args, scope });
@@ -62,7 +63,8 @@ function tsFields(members: t.TSTypeElement[], depth = 0): Shape {
     }
     if (member.type !== 'TSPropertySignature' || member.computed || !member.typeAnnotation) return unsupported('字段需要静态字段名与显式类型');
     const name = member.key.type === 'Identifier' ? member.key.name : member.key.type === 'StringLiteral' || member.key.type === 'NumericLiteral' ? String(member.key.value) : unsupported('不支持此字段名');
-    fields.push({ name, shape: tsShape(member.typeAnnotation.typeAnnotation, depth + 1), optional: !!member.optional });
+    fields.push({ name, shape: tsShape(member.typeAnnotation.typeAnnotation, depth + 1), optional: !!member.optional,
+      start:member.key.start??undefined,end:member.key.end??undefined });
   }
   return object(fields);
 }
@@ -167,12 +169,12 @@ async function parseJava(input: string): Promise<Map<string, Definition>> {
       const mappedName = annotation ? JSON.parse(annotation[1]) as string : undefined;
       const type = javaType(text(first(node, 'unannType')), name);
       const varargs = record ? nodes(node, 'variableArityRecordComponent')[0] : undefined;
-      if (record) fields.push({ name: mappedName ?? identifier(varargs ?? node), shape: varargs ? { kind: 'array', item: type } : type });
+      if (record) fields.push({start:node.location.startOffset,end:node.location.endOffset+1, name: mappedName ?? identifier(varargs ?? node), shape: varargs ? { kind: 'array', item: type } : type });
       else for (const variable of find(first(node, 'variableDeclaratorList'), 'variableDeclarator')) {
         const id = first(variable, 'variableDeclaratorId');
         let fieldType = type;
         for (let index = 0; index < nodes(id, 'dims').reduce((count, dims) => count + (compact(dims).match(/\[/g)?.length ?? 0), 0); index++) fieldType = { kind: 'array', item: fieldType };
-        fields.push({ name: mappedName ?? identifier(id), shape: fieldType });
+        fields.push({start:id.location.startOffset,end:id.location.endOffset+1, name: mappedName ?? identifier(id), shape: fieldType });
       }
     }
     function members(current: CstNode) {
@@ -203,7 +205,7 @@ async function parseJava(input: string): Promise<Map<string, Definition>> {
   return definitions;
 }
 
-function generate(definitions: Map<string, Definition>, options: Options): Json {
+function generate(definitions: Map<string, Definition>, options: Options,trace?:SampleField[]): Json {
   const arrayLength = Number(options.arrayLength ?? 1);
   if (!Number.isInteger(arrayLength) || arrayLength < 0 || arrayLength > 5) throw new Error('数组示例数量需为 0–5 的整数。');
   const root = options.rootName?.trim() || definitions.keys().next().value;
@@ -216,9 +218,9 @@ function generate(definitions: Map<string, Definition>, options: Options): Json 
     return definitions.get(name);
   }
   const isObject = (value: Json): value is Record<string, Json> => !!value && typeof value === 'object' && !Array.isArray(value);
-  function value(shape: Shape, env = new Map<string, Shape>(), stack: string[] = [], depth = 0): Json {
+  function value(shape: Shape, env = new Map<string, Shape>(), stack: string[] = [], depth = 0,path:string[]=[]): Json {
     if (--budget < 0 || depth > 60) throw new Error('示例超过 10,000 节点或 60 层，请减少数组数量或简化定义。');
-    const next = (child: Shape) => value(child, env, stack, depth + 1);
+    const next = (child: Shape) => value(child, env, stack, depth + 1,path);
     switch (shape.kind) {
       case 'literal': return shape.value;
       case 'primitive': return shape.name === 'string' ? '' : shape.name === 'boolean' ? false : 0;
@@ -233,9 +235,12 @@ function generate(definitions: Map<string, Definition>, options: Options): Json 
       case 'object': {
         const result: Record<string, Json> = Object.create(null);
         for (const field of shape.fields) {
-          if (field.optional && options.optional === 'exclude') continue;
+          const skipped=!!field.optional&&options.optional==='exclude';
+          const route=trace?[...path,field.name]:path;
+          if(trace&&field.start!=null&&field.end!=null)trace.push({path:route,start:field.start,end:field.end,optional:!!field.optional,skipped});
+          if (skipped) continue;
           if (Object.hasOwn(result, field.name)) return unsupported(`字段映射重复 ${field.name}`);
-          result[field.name] = next(field.shape);
+          result[field.name] = value(field.shape,env,stack,depth+1,route);
         }
         return result;
       }
@@ -261,7 +266,7 @@ function generate(definitions: Map<string, Definition>, options: Options): Json 
             if (!argument) return unsupported(`泛型参数 ${param.name} 未指定（根类型需使用带具体参数的别名）`);
             environment.set(param.name, substitute(argument));
           });
-          return value(definition.shape, environment, [...stack, definition.name], depth + 1);
+          return value(definition.shape, environment, [...stack, definition.name], depth + 1,path);
         }
         const name = shape.name.split('.').pop()!;
         if (['String', 'CharSequence', 'string', 'char', 'Character', 'UUID'].includes(name)) return '';
@@ -296,10 +301,17 @@ function generate(definitions: Map<string, Definition>, options: Options): Json 
   return value(ref(root));
 }
 
-export async function typesToJson(input: string, options: Options): Promise<string> {
+async function sourceDefinitions(input: string,options: Options) {
   if (!input.trim()) throw new Error('请粘贴 Java 类 / Record 或 TypeScript interface / type 定义。');
   if (input.length > 200_000) throw new Error('类型定义最多支持 200,000 字符。');
   if (!['java', 'ts'].includes(options.language || 'ts')) throw new Error('请选择 Java 或 TypeScript。');
-  const definitions = options.language === 'java' ? await parseJava(input) : await parseTypescript(input);
-  return JSON.stringify(generate(definitions, options), null, 2);
+  return options.language === 'java' ? await parseJava(input) : await parseTypescript(input);
+}
+
+export async function typeCandidates(input:string,options:Options){
+  return Array.from((await sourceDefinitions(input,options)).keys());
+}
+
+export async function typesToJson(input: string, options: Options, trace?:SampleField[]): Promise<string> {
+  return JSON.stringify(generate(await sourceDefinitions(input,options), options,trace), null, 2);
 }

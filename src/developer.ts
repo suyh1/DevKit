@@ -1,3 +1,6 @@
+import { cssUnits } from './css-units';
+import { groupQuery } from './query-parameters';
+import {statusIndex} from './status-reference';
 import { httpCode } from './http-code';
 import type { Options } from './tools';
 import { jsonObjectFields, jsonTree } from './result-model';
@@ -106,16 +109,9 @@ function queryString(input: string, options: Options) {
   const text = input.trim().replace(/^\?/, '');
   if (/^[a-z][\w+.-]*:\/\//i.test(text) || /%(?![0-9a-f]{2})/i.test(text)) throw new Error('请输入合法的 Query 参数串；完整 URL 请使用 URL 解析工具。');
   decodeURIComponent(text.replace(/\+/g, ' '));
-  const value: Record<string, string | string[]> = Object.create(null);
   const pairs = new URLSearchParams(text);
   if (options.mode === 'pairs') return pretty([...pairs]);
-  for (const [key, entry] of pairs) {
-    const prior = value[key];
-    if (prior === undefined) value[key] = entry;
-    else if (Array.isArray(prior)) prior.push(entry);
-    else value[key] = [prior, entry];
-  }
-  return pretty(value);
+  return pretty(groupQuery(pairs));
 }
 function cronPreview(input: string, options: Options) {
   const fields = input.trim().split(/\s+/);
@@ -172,7 +168,14 @@ export function parseEnvSide(input: string, side: string) {
   try { return parseEnv(input); }
   catch (error) { throw new Error(side + ' · ' + (error instanceof Error ? error.message : '格式无效')); }
 }
-function parseEnv(input: string) {
+export type SettingLocation = {key:string;first:number;last:number;raw:string;value:string};
+export function settingLocations(input:string,kind:'env'|'properties'){
+  const fields:SettingLocation[]=[];
+  if(kind==='env')parseEnv(input,fields);
+  else propertiesConvert(input,{},fields);
+  return fields;
+}
+function parseEnv(input: string,fields?:SettingLocation[]) {
   const firstLine = new Map<string, number>();
   const result: Record<string, string> = Object.create(null);
   for (const [index, line] of input.replace(/^\uFEFF/, '').split(/\r?\n/).entries()) {
@@ -193,10 +196,11 @@ function parseEnv(input: string) {
       value = raw.slice(1, end);
     } else value = raw.split('#', 1)[0].trimEnd();
     result[key] = value;
+    fields?.push({key,first:index+1,last:index+1,raw,value});
   }
   return result;
 }
-function propertiesConvert(input: string, options: Options) {
+function propertiesConvert(input: string, options: Options, fields?:SettingLocation[]) {
   const escape = (text: string, key: boolean) => text.split('').map((char, index) => {
     const mapped: Record<string, string> = { '\\': '\\\\', '\n': '\\n', '\r': '\\r', '\t': '\\t', '\f': '\\f' };
     return mapped[char] ?? (/[^\x20-\x7e]/.test(char) ? '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0') : /[=:#! ]/.test(char) && (key || index === 0) ? '\\' + char : char);
@@ -224,6 +228,7 @@ function propertiesConvert(input: string, options: Options) {
     if (firstLines.has(key)) throw new Error(`第 ${row} 行重复 Properties 键：${key}（首次出现在第 ${firstLines.get(key)} 行）`);
     firstLines.set(key, row);
     result[key] = unescape(tail, row);
+    fields?.push({key,first:row,last:Math.min(index+1,lines.length),raw:tail,value:result[key]});
   }
   return pretty(result);
 }
@@ -245,31 +250,6 @@ function unicode(input: string, options: Options) {
       return String.fromCodePoint(code);
     });
 }
-function cssUnits(input: string, options: Options) {
-  const base = Number(options.base ?? 16), viewport = Number(options.viewport ?? 1440);
-  const scales: Record<string, number> = { px: 1, rem: base, em: base, vw: viewport / 100 };
-  const from = options.from || 'px', to = options.to || 'rem';
-  if (!Object.hasOwn(scales, from) || !Object.hasOwn(scales, to)) throw new Error('不支持此 CSS 单位。');
-  if ([from,to].some(unit => unit === 'em' || unit === 'rem') && (!Number.isFinite(base) || base <= 0)) throw new Error('字体基准必须是正数。');
-  if ([from,to].includes('vw') && (!Number.isFinite(viewport) || viewport <= 0)) throw new Error('视口宽度必须是正数。');
-  return input.trim().split(/\r?\n/).map((line, index) => {
-    const match = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(px|rem|em|vw)?\s*$/.exec(line);
-    if (!match || match[2] && match[2] !== from) throw new Error(`第 ${index + 1} 行请输入 ${from} 数值。`);
-    const value = Number(match[1]) * scales[from] / scales[to];
-    if (!Number.isFinite(value) || Math.abs(value) >= 1e15) throw new Error('第 ' + (index + 1) + ' 行换算数值超出支持范围。');
-    return `${Number(value.toFixed(8))}${to}`;
-  }).join('\n');
-}
-const statuses: [number, string, string][] = [
-  [100, 'Continue', '继续发送请求体'], [101, 'Switching Protocols', '切换协议'], [103, 'Early Hints', '预先提示资源'],
-  [200, 'OK', '请求成功'], [201, 'Created', '资源已创建'], [202, 'Accepted', '已接受，尚未完成'], [204, 'No Content', '成功，无响应内容'], [206, 'Partial Content', '部分资源内容'],
-  [301, 'Moved Permanently', '永久重定向'], [302, 'Found', '临时重定向'], [303, 'See Other', '使用 GET 获取其他地址'], [304, 'Not Modified', '缓存仍有效'], [307, 'Temporary Redirect', '临时重定向，保留方法'], [308, 'Permanent Redirect', '永久重定向，保留方法'],
-  [400, 'Bad Request', '请求无效'], [401, 'Unauthorized', '需要身份认证'], [403, 'Forbidden', '拒绝访问'], [404, 'Not Found', '资源不存在'], [405, 'Method Not Allowed', '不允许此请求方法'], [408, 'Request Timeout', '请求超时'], [409, 'Conflict', '资源状态冲突'], [410, 'Gone', '资源已移除'], [413, 'Content Too Large', '请求内容过大'], [415, 'Unsupported Media Type', '不支持此媒体类型'], [422, 'Unprocessable Content', '内容无法处理'], [429, 'Too Many Requests', '请求过于频繁'],
-  [500, 'Internal Server Error', '服务器内部错误'], [501, 'Not Implemented', '功能未实现'], [502, 'Bad Gateway', '上游网关响应无效'], [503, 'Service Unavailable', '服务暂不可用'], [504, 'Gateway Timeout', '上游网关超时'],
-];
-const statusIndex = statuses.map(([code, name, description]) => ({
-  entry: { code, name, description }, search: [code, name, description].join(' ').toLowerCase(),
-}));
 export async function developerTransform(id: DeveloperToolId, input: string, options: Options): Promise<string> {
   switch (id) {
     case 'json-path': return selectJson(input, options.path || '$');
@@ -287,7 +267,9 @@ export async function developerTransform(id: DeveloperToolId, input: string, opt
     case 'http-status': {
       const query = input.trim().toLowerCase();
       if (/^\d{3,}$/.test(query) && !/^[1-5]\d\d$/.test(query)) throw Error('HTTP 状态码应为 100–599 的三位整数。');
-      const matches = statusIndex.filter(row => row.search.includes(query));
+      const matches = /^[1-5]xx$/.test(query)
+        ? statusIndex.filter(row=>Math.floor(row.entry.code/100)===Number(query[0]))
+        : statusIndex.filter(row => row.search.includes(query));
       if (!matches.length) throw new Error('常用状态码库未找到匹配项。可输入 404、timeout 或中文关键词。');
       return pretty(matches.map(row => row.entry));
     }

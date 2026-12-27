@@ -1,7 +1,7 @@
 import type { Opt } from './tabular';
 import { transformVisionPixels, type VisionMode } from './vision-sim';
 export const imageTools = new Set(['qr-code', 'vision-sim']);
-export type ImageReport = { selected?: number; summary: string; files: { name: string; blob: Blob }[]; text?: string };
+export type ImageReport = { selected?: number; percentage?: string; summary: string; files: { name: string; blob: Blob }[]; text?: string };
 export function canvas(w: number, h: number) {
   if (!w || !h || w * h > 24_000_000) throw Error('单幅图片上限为 2400 万像素');
   const c = document.createElement('canvas');
@@ -65,12 +65,12 @@ export async function imageReport(id: string, file: File, o: Opt): Promise<Image
   if (id === 'vision-sim') {
     const mode = (o.mode || 'deuteranopia') as VisionMode;
     const pixels = context2d(source).getImageData(0, 0, w, h);
-    const { data, stats } = transformVisionPixels(pixels.data, w, h, mode);
+    const { data, stats, percentage } = transformVisionPixels(pixels.data, w, h, mode);
     const result = processingCanvas(w, h);
     const ctx = context2d(result);
     ctx.putImageData(new ImageData(data, w, h), 0, 0);
     return {
-      summary: stats,
+      summary: stats, percentage,
       files: [{ name: `vision-${mode}.png`, blob: await encode(result) }],
     };
   }

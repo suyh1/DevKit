@@ -1,0 +1,281 @@
+.snow-source,
+.snow-output,
+.snow-reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.snow-origin,
+.snow-epoch,
+.snow-custom > span {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.snow-parse {
+  font-size: 14px;
+}
+.task-pane .document-desk .snow-parse textarea.text-control {
+  font: 500 16px/1.4 var(--mono, monospace);
+  padding: 8px 12px;
+  field-sizing: content;
+  min-width: min(100%, 18rem);
+  max-width: 100%;
+  flex: 1;
+  min-height: 38px;
+  max-height: min(200px, 26dvh);
+  height: auto;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+.snow-config {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 295px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.snow-source :is(.snow-custom, .snow-config > .report-card) {
+  padding: 16px var(--rp-pad);
+  display: flex;
+  gap: 9px 14px;
+  align-content: start;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.snow-source .snow-custom {
+  align-items: center;
+  padding-block: 12px;
+}
+.snow-config h2,
+.snow-parts h2 {
+  font-size: 15px;
+  margin: 0;
+  font-weight: 600;
+}
+.snow-config h2 {
+  width: 100%;
+}
+.snow-source label,
+.snow-step {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.snow-source .snow-parse {
+  display: flex;
+}
+.snow-config .report-card > div {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.snow-source input.text-control {
+  width: 6rem;
+  max-width: 100%;
+  font-size: 14px;
+}
+.snow-config .report-card:first-child input.text-control,
+.snow-custom label:first-child input.text-control {
+  width: 11.5rem;
+}
+.snow-config .snow-step .number-stepper {
+  width: 118px;
+  flex: none;
+}
+.snow-config .number-stepper input[type='number'] {
+  width: 100%;
+  text-align: center;
+  min-width: 0;
+  padding: 4px 2px;
+  border: 0;
+  appearance: textfield;
+}
+.snow-config .number-stepper input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.snow-output [data-part='time'] {
+  --snow: var(--accent);
+  --snow-fill: var(--tint);
+}
+.snow-output [data-part='dc'] {
+  --snow: var(--success);
+  --snow-fill: var(--success-tint);
+}
+.snow-output [data-part='seq'] {
+  --snow: var(--warning);
+  --snow-fill: var(--warning-tint);
+}
+.snow-output [data-part='worker'] {
+  --snow: color-mix(in srgb, #9957ec 64%, var(--text));
+  --snow-fill: color-mix(in srgb, #9957ec 12%, var(--surface));
+}
+.snow-diagram {
+  padding: 14px var(--rp-pad) 20px;
+  display: grid;
+  gap: 17px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.snow-band {
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  border-radius: 9px;
+}
+.snow-band span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  background: var(--snow-fill);
+  color: var(--snow);
+  padding-block: 14px;
+  box-shadow: inset -1px 0 0 var(--surface);
+}
+.snow-band b {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.snow-diagram code {
+  font: 600 clamp(14px, 1.05vw, 18px) / 1.7 var(--mono, monospace);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.snow-diagram code span {
+  margin-left: 1ch;
+  letter-spacing: 0.04em;
+  color: var(--snow);
+}
+.snow-parts {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  align-items: start;
+}
+.snow-parts .report-card,
+.snow-time.report-card {
+  padding: 16px var(--rp-pad);
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.snow-parts .rp-line span {
+  color: var(--snow);
+  background: var(--snow-fill);
+  border-radius: 7px;
+  font-size: 14px;
+  padding: 4px 7px;
+  font-weight: 600;
+}
+.snow-parts strong {
+  font: 600 clamp(16px, 1.34vw, 22px) / 1.4 var(--mono, monospace);
+  overflow-wrap: anywhere;
+}
+.snow-time time {
+  font-size: 18px;
+  font-weight: 600;
+}
+.snow-time span {
+  font-size: 14px;
+  color: var(--muted);
+  display: block;
+  margin-top: 5px;
+}
+.snow-time svg {
+  color: var(--accent);
+}
+.snow-table .rp-table {
+  max-height: min(58dvh, 640px);
+}
+.snow-id {
+  font: 500 14px/1.4 var(--mono, monospace);
+  text-align: start;
+  background: none;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: inherit;
+}
+.snow-id:hover {
+  text-decoration: underline;
+  color: var(--accent);
+}
+.snow-table .rp-table tr[data-selected] td {
+  background: var(--tint);
+}
+.snow-table .rp-table tr[data-selected] td:first-child {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.snow-table .rp-table td {
+  padding-block: 13px;
+}
+.snow-counter {
+  font-weight: 600;
+  color: var(--accent);
+}
+@container report (max-width:1050px) {
+  .snow-output,
+  .snow-reading,
+  .snow-parts,
+  .snow-config,
+  .snow-source {
+    gap: 10px;
+  }
+  .snow-parts .report-card,
+  .snow-time.report-card {
+    padding: 12px;
+    gap: 9px;
+  }
+  .snow-source .snow-config > .report-card {
+    padding: 12px;
+  }
+  .snow-config .report-card > div {
+    gap: 10px;
+  }
+  .snow-config label,
+  .snow-step {
+    display: grid;
+    gap: 6px;
+  }
+  .snow-config {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
+  }
+  .snow-config .report-card > div {
+    align-items: end;
+  }
+  .snow-config .number-stepper {
+    height: 34px;
+  }
+  .snow-config .snow-step .number-stepper {
+    width: 100px;
+  }
+  .snow-config input.text-control {
+    width: 5.4rem;
+  }
+  .snow-diagram {
+    padding: 12px;
+    gap: 10px;
+  }
+  .snow-diagram code span {
+    letter-spacing: 0;
+  }
+  .snow-parts {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  }
+  .snow-table .rp-table :is(td, th) {
+    padding: 10px 8px;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .snow-table .rp-table td:nth-child(2) {
+    min-width: 21ch;
+  }
+  .snow-table .rp-table .snow-id {
+    font-size: 13px;
+  }
+}

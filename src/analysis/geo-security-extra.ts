@@ -1,3 +1,5 @@
+import { matchCspSource, policyLines } from './policy-lines';
+import {decimalInt, snowflakeLayout, snowflakeSegments, type SnowflakeLayout} from './snowflake-layout';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha1 } from '@noble/hashes/legacy.js';
 import { sha256, sha512 } from '@noble/hashes/sha2.js';
@@ -5,42 +7,13 @@ import { csv, type Opt } from './tabular';
 
 // ── 8. 雪花 ID（Snowflake）解析与生成 ────────────────────────────────────────
 
-type SnowflakeLayout = { epoch: bigint; dcBits: bigint; workerBits: bigint; seqBits: bigint; unitMs: bigint; seqBeforeWorker?: boolean };
-
-function decimalInt(text: string, field: string) {
-  if (!/^\d{1,20}$/.test(text.trim())) throw Error(field + '必须为非负十进制整数');
-  return BigInt(text.trim());
-}
-
-function snowflakeLayout(o: Opt): SnowflakeLayout {
-  const preset = o.preset || 'twitter';
-  if (preset === 'discord') return { epoch: 1420070400000n, dcBits: 5n, workerBits: 5n, seqBits: 12n, unitMs: 1n };
-  // Official Sonyflake: 39-bit time (10ms) | 8-bit sequence | 16-bit machine ID
-  if (preset === 'sonyflake') return { epoch: 1409529600000n, dcBits: 0n, workerBits: 16n, seqBits: 8n, unitMs: 10n, seqBeforeWorker: true };
-  if (preset === 'custom') {
-    const epoch = decimalInt(o.epoch || '1288834974657', '起始纪元');
-    const dcBits = decimalInt(o.dcBits || '5', '数据中心位宽');
-    const workerBits = decimalInt(o.workerBits || '5', '机器位宽');
-    const seqBits = decimalInt(o.seqBits || '12', '序列号位宽');
-    if (dcBits < 0n || workerBits < 0n || seqBits < 0n || dcBits + workerBits + seqBits > 26n) throw Error('自定义位宽之和不能超过 26 位');
-    return { epoch, dcBits, workerBits, seqBits, unitMs: 1n };
-  }
-  return { epoch: 1288834974657n, dcBits: 5n, workerBits: 5n, seqBits: 12n, unitMs: 1n };
-}
-
 function formatSnowflakeBinary(id: bigint, layout: SnowflakeLayout): string {
   const bin = id.toString(2).padStart(64, '0');
-  const tailBits = Number(layout.dcBits + layout.workerBits + layout.seqBits);
-  const timeEnd = 64 - tailBits;
-  const parts = [bin.slice(0, 1), bin.slice(1, timeEnd)];
-  let pos = timeEnd;
-  if (layout.seqBeforeWorker) {
-    if (layout.seqBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.seqBits))); pos += Number(layout.seqBits); }
-    if (layout.workerBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.workerBits))); pos += Number(layout.workerBits); }
-  } else {
-    if (layout.dcBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.dcBits))); pos += Number(layout.dcBits); }
-    if (layout.workerBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.workerBits))); pos += Number(layout.workerBits); }
-    if (layout.seqBits > 0n) { parts.push(bin.slice(pos, pos + Number(layout.seqBits))); }
+  const parts = [bin[0]];
+  let start = 1;
+  for (const field of snowflakeSegments(layout)) {
+    parts.push(bin.slice(start, start + field.bits));
+    start += field.bits;
   }
   return parts.join(' ');
 }
@@ -60,16 +33,20 @@ export function snowflakeTool(input: string, o: Opt): string {
     const maxSeq = (1n << seqBits) - 1n;
     if (dc < 0n || dc > maxDc) throw Error(`数据中心 ID 范围为 0–${maxDc}`);
     if (worker < 0n || worker > maxWorker) throw Error(`机器 ID 范围为 0–${maxWorker}`);
-    const now = BigInt(Date.now());
+    const sequence = seqBits === 0n ? 0n : decimalInt(o.startSequence || '0', '起始序列号');
+    if (sequence > maxSeq) throw Error(`起始序列号范围为 0–${maxSeq}`);
+    const now = o.baseTimestamp?.trim() ? decimalInt(o.baseTimestamp, '毫秒时间戳') : BigInt(Date.now());
     const baseDelta = (now - epoch) / unitMs;
     if (now < epoch) throw Error('当前时间早于所选起始纪元');
-    const ticks = BigInt(count - 1) >> seqBits;
+    const ticks = (sequence + BigInt(count - 1)) >> seqBits;
+    if (epoch + (baseDelta + ticks) * unitMs > 8640000000000000n) throw Error('时间超出可显示的日期范围');
     const maxDelta = (1n << (63n - dcBits - workerBits - seqBits)) - 1n;
     if (baseDelta + ticks > maxDelta) throw Error('时间超出剩余时间位宽，请调整自定义纪元或位宽');
     const rows: unknown[][] = [['序号', 'Snowflake ID', 'UTC 时间', '数据中心', '机器 ID', '序列号', '模拟时间片偏移']];
     for (let i = 0; i < count; i++) {
-      const seq = BigInt(i) & maxSeq;
-      const tickOffset = BigInt(i) >> seqBits;
+      const counter = sequence + BigInt(i);
+      const seq = counter & maxSeq;
+      const tickOffset = counter >> seqBits;
       const delta = baseDelta + tickOffset;
       const id = layout.seqBeforeWorker
         ? (delta << (workerBits + seqBits)) | (seq << workerBits) | worker
@@ -112,53 +89,16 @@ export function snowflakeTool(input: string, o: Opt): string {
 
 // ── 9. CORS / CSP 安全策略检查与模拟 ────────────────────────────────────────
 
-function matchCspSource(source: string, targetUrl: URL, pageOrigin: string): boolean {
-  if (source === "'none'") return false;
-  if (source === '*') return ['http:', 'https:', 'ws:', 'wss:'].includes(targetUrl.protocol);
-  if (source === "'self'") return targetUrl.origin === pageOrigin;
-  if (source.endsWith(':')) return targetUrl.protocol === source;
-  try {
-    if (source.includes('://')) {
-      const normalized = source.replace('*.', 'wildcard-sub.');
-      const u = new URL(normalized);
-      if (u.protocol !== targetUrl.protocol) return false;
-      const sourcePath = source.replace(/^[a-z]+:\/\/[^/]+/i, '');
-      const parts = sourcePath.split('/');
-      const targetParts = targetUrl.pathname.split('/');
-      const directory = parts.at(-1) === '';
-      if (directory) parts.pop();
-      if (sourcePath && ((!directory && parts.length !== targetParts.length) ||
-        parts.length > targetParts.length || parts.some((part, index) => decodeURIComponent(part) !== decodeURIComponent(targetParts[index])))) return false;
-      if (source.includes('*.')) {
-        const suffix = u.hostname.replace(/^wildcard-sub/, '');
-        return u.port === targetUrl.port && targetUrl.hostname.endsWith(suffix) && targetUrl.hostname.length > suffix.length;
-      }
-      return u.host === targetUrl.host;
-    }
-    if (source.startsWith('*.')) {
-      const suffix = source.slice(1);
-      return targetUrl.hostname.endsWith(suffix) && targetUrl.hostname.length > suffix.length;
-    }
-    return targetUrl.host === source || targetUrl.hostname === source;
-  } catch {
-    return false;
-  }
-}
-
 export function corsCsp(input: string, o: Opt): string {
   const mode = o.mode || 'csp';
   if (!input.trim()) throw Error(mode === 'csp' ? '请输入 Content-Security-Policy 头内容' : '请输入服务端响应头（Access-Control-Allow-*）');
 
   if (mode === 'csp') {
-    const raw = input.replace(/^Content-Security-Policy(?:-Report-Only)?\s*:\s*/i, '').trim();
     const directives = new Map<string, string[]>();
     const ignored: unknown[][] = [];
-    for (const [index, part] of raw.split(';').entries()) {
-      const tokens = part.trim().split(/\s+/).filter(Boolean);
-      if (!tokens.length) continue;
-      const name = tokens[0].toLowerCase();
-      if (!directives.has(name)) directives.set(name, tokens.slice(1));
-      else ignored.push([name, tokens.slice(1).join(' '), '提示', '第 ' + (index + 1) + ' 项重复，已忽略，首项生效']);
+    for (const { index, name, sources } of policyLines(input, false)) {
+      if (!directives.has(name)) directives.set(name, sources);
+      else ignored.push([name, sources.join(' '), '提示', '第 ' + (index + 1) + ' 项重复，已忽略，首项生效']);
     }
     const rows: unknown[][] = [['指令 / 检查项', '来源列表 / 状态', '风险等级', '说明'], ...ignored];
     for (const [name, sources] of directives) {
@@ -193,9 +133,8 @@ export function corsCsp(input: string, o: Opt): string {
 
   // CORS Simulation
   const headers = new Map<string, string>();
-  for (const line of input.split(/\r?\n/)) {
-    const idx = line.indexOf(':');
-    if (idx > 0) headers.set(line.slice(0, idx).trim().toLowerCase(), line.slice(idx + 1).trim());
+  for (const { name, sources } of policyLines(input, true)) {
+    if (name) headers.set(name, sources[0]);
   }
   const origin = (o.origin || 'https://web.example.com').trim();
   let reqOrigin = origin;

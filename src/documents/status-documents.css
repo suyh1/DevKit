@@ -1,0 +1,153 @@
+.status-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 1px 9px;
+  color: var(--muted);
+  flex: 0 1 390px;
+  min-width: 0;
+}
+.status-search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.document-desk .status-search input {
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 1px;
+}
+.status-search kbd {
+  font-size: 11px;
+}
+.status-quick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.status-quick button,
+.status-library button,
+.status-related button {
+  font-size: 13px;
+  color: var(--muted);
+}
+.status-quick button[aria-pressed='true'],
+.status-row[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.status-catalog,
+.status-detail,
+.status-library {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  align-items: start;
+}
+.status-library {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 390px), 1fr));
+}
+.status-library .rp-line:not(header),
+.status-related .rp-line:not(header),
+.status-side .status-quick {
+  padding: 10px;
+}
+.status-meaning,
+.status-example pre {
+  padding: 16px var(--rp-pad);
+  margin: 0;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.status-example pre {
+  font-family: var(--font-mono, monospace);
+}
+.status-meaning > div {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.status-meaning strong {
+  color: var(--accent);
+  font-size: 36px;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.status-meaning p {
+  font-weight: 600;
+  margin: 10px 0 3px;
+}
+.status-meaning > span {
+  color: var(--muted);
+}
+.status-detail.is-exact {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+}
+.status-catalog {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.88fr);
+}
+.status-catalog[data-side='true'] {
+  grid-template-columns: clamp(180px, 16%, 245px) minmax(0, 1fr) minmax(0, 0.91fr);
+}
+.status-catalog:not([data-narrow='true']) .status-detail {
+  position: sticky;
+  top: 4px;
+}
+.status-catalog[data-narrow='true'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.status-catalog[data-narrow='true'] .status-detail {
+  grid-row: 1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+}
+.status-catalog[data-narrow='true'] .status-related {
+  grid-column: 1/-1;
+}
+.status-row {
+  background: transparent;
+  display: grid;
+  width: 100%;
+  padding: 12px var(--rp-pad);
+  gap: 10px;
+  align-items: baseline;
+  grid-template-columns: 3ch minmax(0, 1fr) minmax(0, 1fr);
+  text-align: left;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--text);
+  border-bottom: 1px solid var(--line);
+}
+.status-row:last-child {
+  border: 0;
+}
+.status-row span:last-child {
+  text-align: right;
+  color: var(--muted);
+}
+.status-row strong {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.status-row:hover {
+  background: var(--soft);
+}
+.document-desk[data-tool='http-status'] .rp-settings {
+  row-gap: 8px;
+}
+.document-desk[data-tool='http-status'] .rp-settings .segmented-control button {
+  font-size: 13px;
+}

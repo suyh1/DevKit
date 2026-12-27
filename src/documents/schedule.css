@@ -1,0 +1,197 @@
+.task-pane .document-desk .rp-settings .local-zone input.text-control {
+  width: 16rem;
+  max-width: 100%;
+  font-size: 14px;
+}
+.rd-limit.rp-line {
+  flex-wrap: nowrap;
+  gap: 8px;
+  flex: none;
+}
+.rd-limit .number-stepper {
+  width: 116px;
+}
+.rd-limit .number-stepper input[type='number'] {
+  width: 100%;
+  border: none;
+  appearance: textfield;
+  padding: 4px 2px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rd-count,
+.rd-time {
+  font-size: 13px;
+  color: var(--muted);
+}
+.rd-rule.doc-code .editor-body {
+  height: clamp(72px, var(--code-height), min(40dvh, 380px));
+}
+.rd-rule .cm-editor .cm-content {
+  padding-block: 10px;
+}
+.rd-stack,
+.rd-side,
+.rd-result {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+.rd-result {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+.rd-short.report-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px var(--rp-pad);
+}
+.rd-short .rd-dates {
+  flex: 1 1 450px;
+}
+.rd-stamp {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14px;
+  padding-inline: 8px 2px;
+  border-radius: 8px;
+  background: var(--tint);
+  min-width: 0;
+  max-width: 100%;
+}
+.rd-stamp .icon-button {
+  color: var(--accent);
+}
+.rd-stamp > span:not(:first-child) {
+  font-size: 13px;
+}
+.rd-time {
+  font-variant-numeric: tabular-nums;
+}
+.rd-time strong {
+  font-size: 19px;
+  color: var(--text);
+  margin-inline: 5px;
+}
+.rd-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  place-items: center;
+  gap: 6px 0;
+  padding: 10px var(--rp-pad) 18px;
+  font-variant-numeric: tabular-nums;
+}
+.rd-days > strong {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.rd-calendar .rd-days > span,
+.rd-calendar .rd-days > button {
+  height: 38px;
+  min-width: 38px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+.rd-days > button {
+  border-radius: 22px;
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+  position: relative;
+}
+.rd-days > button[data-picked] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.rd-days sup {
+  position: absolute;
+  left: 87%;
+  font-size: 11px;
+  top: -5px;
+  padding-inline: 4px;
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 6px;
+}
+.rd-first.report-card {
+  padding: 18px var(--rp-pad);
+  background: linear-gradient(110deg, var(--tint), var(--surface) 80%);
+  gap: 16px;
+}
+.rd-first > div > span,
+.rd-first > div > div > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.rd-clock {
+  display: block;
+  font-size: clamp(27px, 3.2cqw, 36px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.rd-badge {
+  flex: 0 0 65px;
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  min-width: 65px;
+  min-height: 68px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.rd-badge strong {
+  font-size: 22px;
+}
+.rd-future > .rd-dates,
+.rd-months {
+  padding: 12px var(--rp-pad);
+}
+.rd-future .rd-expand {
+  width: fit-content;
+  margin: 0 12px 12px auto;
+}
+.rd-months {
+  max-height: min(50dvh, 440px);
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.rd-months h3 {
+  margin: 10px 0 8px;
+  font-size: 14px;
+}
+.rd-all > summary {
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+  width: fit-content;
+  padding: 6px;
+}
+.rd-all[open] {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  min-width: 0;
+}
+@container report (max-width:770px) {
+  .rd-result {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rd-days {
+    gap: 0;
+  }
+  .rd-calendar .rd-days > button,
+  .rd-calendar .rd-days > span {
+    height: 32px;
+    min-width: 32px;
+  }
+}

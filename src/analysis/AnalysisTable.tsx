@@ -78,7 +78,7 @@ export function AliasPreview({ text, fields, namespace }: { text: string; fields
     <ResultTable records={projection.records} /></section>;
 }
 
-function fitsInline(header: string[], row: string[]) {
+export function fitsInline(header: string[], row: string[]) {
   return header.length <= 4 && header.every((label, i) => {
     const value = row[i] ?? '';
     return label.length <= 40 && value.length <= 80 && !/[\r\n]/.test(label) && !/[\r\n]/.test(value);
@@ -102,7 +102,7 @@ function diagnosis(tool: string, column: number, value: string) {
   return value;
 }
 
-function RecordFields({ header, row }: { header: string[]; row: string[] }) {
+export function RecordFields({ header, row }: { header: string[]; row: string[] }) {
   return <dl>{header.map((label, i) => <div key={i}>
     <dt>{label || '空列名'}</dt>
     <dd><pre>{row[i]}</pre></dd>
@@ -111,7 +111,7 @@ function RecordFields({ header, row }: { header: string[]; row: string[] }) {
 
 // Run only when the detail row first mounts. Keep focus on its original toggle
 // so the keyboard can both open and dismiss the last record on a full page.
-function revealDetail(row: HTMLTableRowElement | null) {
+export function revealDetail(row: HTMLTableRowElement | null) {
   if (row?.previousElementSibling?.contains(document.activeElement)) {
     row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -213,7 +213,7 @@ export function ResultTable({ records, columnLimit, details, inlineDetailLabel, 
                             <Icon size={14} aria-hidden="true" />
                             {value || '查看记录'}{inlineDetailLabel && <small>{inlineDetailLabel}</small>}
                           </button>
-                        ) : details && i >= 3 ? (
+                        ) : details && !moreFields && i >= 3 ? (
                           <button className="text-button" aria-haspopup="dialog" onClick={() => select({ index, row })}>{value || '空值'}</button>
                         ) : (
                           tool ? diagnosis(tool, i, value) : value

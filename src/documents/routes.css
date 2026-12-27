@@ -1,0 +1,127 @@
+.rt-help > .action-popover:popover-open {
+  width: min(370px, 84vw);
+  padding: 15px;
+  display: grid;
+  gap: 12px;
+  line-height: 1.6;
+  white-space: normal;
+}
+.rt-syntax {
+  font-size: 13px;
+  color: var(--muted);
+}
+.rt-add input {
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+.rt-switch select {
+  max-width: 15rem;
+}
+.rt-pair .doc-code .cm-editor .cm-line,
+.rt-pair .doc-code .cm-scroller {
+  line-height: 30px;
+}
+.rt-decisions header input[type='search'] {
+  width: 9rem;
+  max-width: 100%;
+}
+.rt-list {
+  max-height: min(45dvh, 480px);
+  overflow: auto;
+  scroll-padding: 6px;
+}
+.rt-list button {
+  display: grid;
+  width: 100%;
+  text-align: start;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  min-height: 41px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+}
+.rt-list button:is(:hover, [aria-current='true']) {
+  background: var(--tint);
+}
+.rt-list button[aria-current='true'] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.rt-list button:focus-visible {
+  outline-offset: -3px;
+}
+.rt-list code,
+.rt-reason code {
+  font: 14px/1.55 var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rt-list button:not([aria-current]) code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rt-list strong {
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 5px;
+  padding: 2px 7px;
+}
+.rt-list button[data-state='未命中'] strong {
+  background: var(--soft);
+  color: var(--muted);
+}
+.rt-list button[data-state='已排除'] strong {
+  background: var(--warning-tint);
+  color: var(--warning);
+}
+.rt-list span,
+.rt-reason span,
+.rt-reason p,
+.rt-list p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.rt-list p {
+  padding: 12px;
+}
+.rt-reason {
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+  line-height: 1.5;
+}
+.rt-reason code {
+  user-select: text;
+}
+.rt-reason > code {
+  color: var(--accent);
+}
+.document-desk[data-compact][data-tool='route-match'] .rp-scroll {
+  scroll-padding-top: 76px;
+}
+.document-desk[data-compact][data-tool='route-match'] .doc-settings {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--bg);
+  padding: 5px 0;
+  gap: 6px;
+}
+@container report (max-width:960px) {
+  .rt-list button {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .rt-list code,
+  .rt-reason code {
+    font-size: 13px;
+  }
+  .rt-reason {
+    padding: 12px;
+  }
+}

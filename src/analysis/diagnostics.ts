@@ -61,7 +61,18 @@ export function invisible(input: string, o: Opt = {}) {
   }
   return csv(rows);
 }
-export function intervals(input: string, o: Opt) {
+export type Interval = [number, number];
+export type IntervalReport = {
+  times:number[];
+  a: Interval[];
+  b: Interval[];
+  union: Interval[];
+  overlap: Interval[];
+  gaps: Interval[];
+  sources: {line:number; start:number; end:number}[][];
+};
+export function intervals(input: string, o: Opt, report?:(r:IntervalReport)=>void) {
+  const sources:IntervalReport['sources']=[[],[]];
   const changes = new Map<number, number[]>();
   for (const [group, source] of [input, o.target].entries()) {
     source.split(/\r?\n/).forEach((line, i) => {
@@ -73,6 +84,7 @@ export function intervals(input: string, o: Opt) {
       });
       if (pair.length !== 2 || !Number.isFinite(a) || !Number.isFinite(b) || a >= b)
         throw Error('第 ' + (group + 1) + ' 组第 ' + (i + 1) + ' 行需要带时区且递增的两个时刻');
+      if(report)sources[group].push({line:i+1,start:a,end:b});
       for (const [t, n] of [
         [a, 1],
         [b, -1],
@@ -84,7 +96,7 @@ export function intervals(input: string, o: Opt) {
     });
   }
   const times = [...changes.keys()].sort((a, b) => a - b),
-    runs: number[][][] = [[], [], []];
+    runs: Interval[][] = [[], [], [], [], []];
   let a = 0,
     b = 0;
   for (let i = 0; i < times.length - 1; i++) {
@@ -93,16 +105,17 @@ export function intervals(input: string, o: Opt) {
       [x, y] = changes.get(t)!;
     a += x;
     b += y;
-    for (const [j, yes] of [a > 0 || b > 0, a > 0 && b > 0, !a && !b].entries())
+    for (const [j, yes] of [a > 0 || b > 0, a > 0 && b > 0, !a && !b, !!report && a > 0, !!report && b > 0].entries())
       if (yes) {
         const last = runs[j].at(-1);
         if (last?.[1] === t) last[1] = end;
         else runs[j].push([t, end]);
       }
   }
+  if(report)report({times,union:runs[0],overlap:runs[1],gaps:runs[2],a:runs[3],b:runs[4],sources});
   return csv([
     ['类型', '起始 UTC', '结束 UTC', '时长（秒）'],
-    ...runs.flatMap((group, j) =>
+    ...runs.slice(0,3).flatMap((group, j) =>
       group.map(([s, e]) => [
         ['并集', '交集', '空档'][j],
         new Date(s).toISOString(),

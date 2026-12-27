@@ -1,6 +1,7 @@
 import { csv } from './csv';
 import type { Opt } from './tabular';
-export function tokens(input: string, o: Opt) {
+export type DesignToken = { path: string[]; name: string; value: string; references: string[] };
+export function tokens(input: string, o: Opt, items?: DesignToken[]) {
   const out: Record<string, string> = Object.create(null);
   const clean = (x: string) =>
     x
@@ -28,6 +29,7 @@ export function tokens(input: string, o: Opt) {
       return 'var(' + target + ')';
     });
     if (targets.length) links.set(key, targets);
+    items?.push({ path, name: key, value: out[key], references: targets });
   }
   walk(JSON.parse(input), []);
   const checked = new Set<string>(), active = new Set<string>();
@@ -169,7 +171,9 @@ export function markdown(input: string) {
   }
   return csv(rows);
 }
-export async function astSearch(input: string, o: Opt) {
+export type SyntaxRange = {start:number;end:number;type:string};
+export type SyntaxMatch = SyntaxRange & {line:number;column:number;bindings:(SyntaxRange & {name:string})[]};
+export async function astSearch(input: string, o: Opt, hits?:SyntaxMatch[]) {
   const { parse } = await import('@babel/parser'),
     opts = { sourceType: 'unambiguous', plugins: ['typescript', 'jsx'] } as const;
   const ast = (s: string) => parse(s, { ...opts, plugins: [...opts.plugins] });
@@ -219,6 +223,7 @@ export async function astSearch(input: string, o: Opt) {
   const rows: unknown[][] = [['行', '列', '匹配代码', '捕获']];
   const wildcard = template.type === 'Identifier' && /^\$\w+$/.test(template.name);
   let remaining = 8_000_000;
+  const range=(node:Node):SyntaxRange=>({start:Number(node.start),end:Number(node.end),type:String(node.type)});
   function snippet(n: Node) {
     const from = Number(n.start), to = Number(n.end);
     if ((remaining -= to - from) < 0) throw Error('匹配片段总长度超过 800 万字符，请缩小模板或输入。');
@@ -235,6 +240,10 @@ export async function astSearch(input: string, o: Opt) {
       ? new Map<string, unknown>() : null;
     if (captures && matches(template, node, captures)) {
       const loc = node.loc as { start: { line: number; column: number } };
+      hits?.push({
+        ...range(node), line:loc.start.line, column:loc.start.column + 1,
+        bindings:[...captures].map(([name, value])=>({name,...range(value as Node)}))
+      });
       rows.push([
         loc.start.line,
         loc.start.column + 1,

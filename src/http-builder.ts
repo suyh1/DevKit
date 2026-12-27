@@ -62,6 +62,25 @@ function patchRaw({ source, fields }: RequestFields, values: Record<string, stri
 export function withRequestField(config: RequestFields, key: string, value: string) {
   return patchRaw(config, { [key]: JSON.stringify(value) });
 }
+// The generator keeps the detached payload only in the mounted form. Its JSON,
+// clipboard, debug handoff and downloads must agree about an empty GET/HEAD.
+export function generatorMethod(config: RequestFields, method: string, previousBody?: string) {
+  const updates:Record<string,string> = {method:JSON.stringify(method)};
+  const raw = config.fields.get('body')?.raw;
+  let detached = previousBody;
+  if (method === 'GET' || method === 'HEAD') {
+    if (raw && raw !== 'null') {
+      detached = raw;
+      updates.body = 'null';
+    }
+  } else if (detached !== undefined) {
+    // Only a body from this form, at its original validated JSON span, may be restored.
+    JSON.parse(detached);
+    if (raw === 'null') updates.body = detached;
+    detached = undefined;
+  }
+  return {source:patchRaw(config,updates),detached};
+}
 export function queryRows(url: string): HttpRow[] {
   const query = url.split('#')[0].split('?').slice(1).join('?');
   return [...new URLSearchParams(query)].map(([key, value]) => ({ key, value, enabled: true }));

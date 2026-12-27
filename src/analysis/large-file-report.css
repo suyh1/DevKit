@@ -1,0 +1,148 @@
+.large-report-dialog .large-file-report {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  container: report / inline-size;
+}
+.large-file-report .file-run-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.large-file-report .local-file-picker {
+  width: auto;
+  max-width: 100%;
+}
+.large-file-report .file-drop-target {
+  height: auto;
+  min-height: 64px;
+  min-width: 0;
+  padding: 10px;
+}
+.large-file-report .large-file-summary {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 13px;
+}
+.large-file-summary span,
+.large-file-controls .rp-scope {
+  color: var(--muted);
+  font-size: 13px;
+}
+.large-file-report p[role='status'] {
+  margin: 0;
+  padding: 5px 14px;
+  font-size: 13px;
+}
+.large-file-controls {
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.large-file-raw {
+  max-width: 100%;
+  overflow: auto;
+  max-height: 47vh;
+  white-space: pre;
+  word-break: normal;
+  user-select: text;
+  overflow-wrap: normal;
+  font: 13px/1.6 var(--font-mono);
+  margin: 0;
+  padding: 10px 14px;
+}
+.large-file-report .analysis-table-scroll,
+.rp-body-table .analysis-table-scroll {
+  max-height: 43vh;
+  overflow: auto;
+}
+.large-file-report .analysis-data,
+.rp-body-table .analysis-data {
+  min-width: 0;
+  height: auto;
+}
+
+.analysis-data[data-report='har-waterfall'] .analysis-table-scroll table {
+  table-layout: auto;
+  min-width: 100%;
+}
+.analysis-data[data-report='har-waterfall'] .analysis-table-scroll :is(th, td) {
+  white-space: nowrap;
+}
+.analysis-data[data-report='har-waterfall'] .analysis-table-scroll td:first-child {
+  width: clamp(12rem, 25vw, 20rem);
+  min-width: 12rem;
+  max-width: 20rem;
+  white-space: normal;
+}
+.analysis-data[data-report='har-waterfall'] .analysis-table-scroll .analysis-row-toggle {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.large-report-dialog .report-card > footer {
+  position: static;
+  margin: 0;
+  padding: 9px var(--rp-pad, 14px);
+  justify-content: flex-start;
+  z-index: auto;
+}
+
+.large-file-report .log-file-summary {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+  gap: 8px 18px;
+}
+.large-file-report .log-file-summary strong {
+  color: var(--text);
+}
+.large-file-report[data-file-tool='log-analyze'] .file-run-actions select {
+  max-width: min(100%, 15rem);
+  min-width: 0;
+}
+.log-original {
+  margin-top: 14px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.log-original pre {
+  font: 14px/1.6 var(--font-mono);
+  background: var(--soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  padding: 12px;
+  max-height: 26dvh;
+  overflow: auto;
+  border-radius: 9px;
+}
+
+.log-preview-records .analysis-data .analysis-table-scroll table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+.log-preview-records .analysis-table-scroll :is(td, th) {
+  width: 17%;
+  vertical-align: middle;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.log-preview-records .analysis-table-scroll :is(td, th):first-child {
+  width: 7.3rem;
+}
+.log-preview-records .analysis-table-scroll :is(td, th):nth-child(3),
+.log-preview-records[data-view='unparsed'] :is(td, th):last-child {
+  width: auto;
+}
+.log-preview-records .analysis-table-scroll :is(td, th) button {
+  min-height: 28px;
+}

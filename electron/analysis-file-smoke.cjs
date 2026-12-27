@@ -25,7 +25,7 @@ async function fixture(id) {
     png,
     {
       'binary-struct': 'PNG 图像 (1×1)',
-      'vision-sim': '仿真视图 · ',
+      'vision-sim': '导出仿真图 PNG',
       'file-signature': 'image/png',
     }[id],
   ];
@@ -58,6 +58,22 @@ module.exports = async (window, pane, id, beforeRun) => {
   for (let i = 0; i < 220; i++) {
     const text = await js(root + '.innerText');
     if (text.includes(expected)) {
+      if (id === 'vision-sim') {
+        const stage = root + ".querySelector('.vision-boundary')";
+        if (!await js('!!' + stage)) {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          continue;
+        }
+        await js(stage + ".dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight',bubbles:true}))");
+        assert.equal(await js(stage + ".getAttribute('aria-valuenow')"), '51');
+        await js(root + ".querySelector('button[value=heatmap]').click()");
+        for (let n = 0; n < 200; n++) {
+          if (await js(stage + " && " + root + ".innerText.includes('导出热图 PNG')")) break;
+          await new Promise((r) => setTimeout(r, 60));
+        }
+        assert.ok(await js(root + ".innerText.includes('vision-heatmap.png')"));
+        assert.equal(await js(stage + ".getAttribute('aria-valuenow')"), '51');
+      }
       return;
     }
     const error = await js(root + ".querySelector('[role=alert]')?.innerText");

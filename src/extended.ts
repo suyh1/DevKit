@@ -14,7 +14,7 @@ export const extendedTools = [
   { id: 'text-stats' as const, name: '文本统计', english: 'Text Analyzer', category: '文本与匹配', description: '统计 UTF-8 字节、UTF-16 单元、Unicode 码点、可见字符簇、单词与行数，正确处理中文、emoji 和 CRLF。', sample: 'Hello, DevKit!\r\n你好，开发者 👨‍👩‍👧‍👦\r\n\r\n离线处理，不上传文本。' },
 ];
 export function isExtendedTool(id: string): id is ExtendedToolId { return Object.hasOwn(extendedDefaults, id); }
-import { permissionValue } from './permissions-value';
+import { permissionDetails, permissionValue } from './permissions-value';
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 async function xml(input: string, options: Options) {
@@ -120,12 +120,7 @@ export function ipv4(input: string) {
 function chmod(input: string) {
   const value = permissionValue(input);
   if (value === null) throw new Error('请输入 3–4 位八进制权限，或 rwxr-xr-x 等 9 位权限字符串（可带文件类型前缀）。');
-  const groups = ['owner', 'group', 'other'].map((role, index) => {
-    const bits = (value >> (6 - index * 3)) & 7, special = !!(value & (1 << (11 - index)));
-    return { role, read: !!(bits & 4), write: !!(bits & 2), execute: !!(bits & 1), symbolic: (bits & 4 ? 'r' : '-') + (bits & 2 ? 'w' : '-') + (special ? index === 2 ? bits & 1 ? 't' : 'T' : bits & 1 ? 's' : 'S' : bits & 1 ? 'x' : '-') };
-  });
-  const octal = value.toString(8).padStart(4, '0');
-  return pretty({ octal, symbolic: groups.map(group => group.symbolic).join(''), groups, special: { setuid: !!(value & 0o4000), setgid: !!(value & 0o2000), sticky: !!(value & 0o1000) }, command: `chmod ${octal} -- <path>`, note: '仅供换算参考，不包含 ACL、文件能力或操作系统额外权限规则。命令不会执行，使用前须把 <path> 换为实际路径。' });
+  return pretty(permissionDetails(value));
 }
 
 const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -134,6 +129,12 @@ function base32(value: bigint, width: number) {
   for (let index = 0; index < width; index++) { output = alphabet[Number(value & 31n)] + output; value >>= 5n; }
   return output;
 }
+export function ulidMilliseconds(id: string) {
+  if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) return;
+  let timestamp = 0;
+  for (const char of id.slice(0, 10)) timestamp = timestamp * 32 + alphabet.indexOf(char);
+  return timestamp;
+}
 function ulid(input: string, options: Options) {
   if (options.mode === 'parse') {
     const lines = input.split(/\r?\n/);
@@ -141,13 +142,12 @@ function ulid(input: string, options: Options) {
     if (lines.length > 1000) throw new Error('最多解析 1,000 个 ULID。');
     return pretty(lines.map((line, index) => {
       const id = line.trim().toUpperCase();
-      if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) {
+      const timestamp = ulidMilliseconds(id);
+      if (timestamp === undefined) {
         const error = '第 ' + (index + 1) + ' 行无效 ULID，必须为 26 位 Crockford Base32，首位不大于 7。';
         if (options.invalid === 'report') return { ulid: line, error };
         throw new Error(error);
       }
-      let timestamp = 0;
-      for (const char of id.slice(0, 10)) timestamp = timestamp * 32 + alphabet.indexOf(char);
       return { ulid: id, timestamp, utc: new Date(timestamp).toISOString(), randomness: id.slice(10) };
     }));
   }
@@ -166,23 +166,29 @@ function ulid(input: string, options: Options) {
 }
 
 import { lineCounts } from './line-counts';
-function textStats(input: string) {
+function textStats(input: string, details?: import('./analysis/run').AnalysisDetails) {
   const graphemes = new Intl.Segmenter('zh-CN', { granularity: 'grapheme' });
   const words = new Intl.Segmenter('zh-CN', { granularity: 'word' });
   let codePoints = 0, visible = 0, wordCount = 0, whitespace = 0;
   for (const char of input) { codePoints++; if (/\s/u.test(char)) whitespace++; }
-  for (const _segment of graphemes.segment(input)) visible++;
+  for (const { segment } of graphemes.segment(input)) {
+    visible++;
+    if (details && !details.cluster && segment.length > 1 && segment.length <= 64 && segment !== '\r\n') {
+      const points = [...segment].length;
+      if (points > 1) details.cluster = { value:segment, points, units:segment.length };
+    }
+  }
   for (const segment of words.segment(input)) if (segment.isWordLike) wordCount++;
   return pretty({ utf8Bytes: new TextEncoder().encode(input).length, utf16Units: input.length, unicodeCodePoints: codePoints, graphemeClusters: visible, words: wordCount, ...lineCounts(input), whitespaceCodePoints: whitespace, note: '行数按 CRLF / LF / CR 分隔，末尾换行产生空行，空文本为 0 行；字符簇包含空白与换行；单词按 zh-CN 分词，结果取决于运行时 ICU。' });
 }
 
-export async function extendedTransform(id: ExtendedToolId, input: string, options: Options) {
+export async function extendedTransform(id: ExtendedToolId, input: string, options: Options, details?: import('./analysis/run').AnalysisDetails) {
   switch (id) {
     case 'xml': return xml(input, options);
     case 'gzip': return gzip(input, options);
     case 'ipv4': return ipv4(input);
     case 'chmod': return chmod(input);
     case 'ulid': return ulid(input, options);
-    case 'text-stats': return textStats(input);
+    case 'text-stats': return textStats(input,details);
   }
 }

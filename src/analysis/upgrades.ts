@@ -268,13 +268,19 @@ export async function upgrade(id: string, input: string, o: Opt) {
       return inserts(input, o);
     case 'http-code': {
       const cfg = curlConfig(input);
-      return JSON.stringify(cfg, null, 2) + '\n\n' + httpCode(JSON.stringify(cfg), { style: o.style });
+      return JSON.stringify(cfg, null, 2) + '\n\n' + httpCode(JSON.stringify(cfg), { style: o.style,maskHeaders:o.maskHeaders });
     }
     case 'timestamp': {
       const dates = input
         .trim()
         .split(/\r?\n/)
-        .map((s) => timestampDate(s, o.unit));
+        .map((s,i) => {
+          try { return timestampDate(s, o.unit); }
+          catch(error) {
+            const before = input.slice(0,input.length-input.trimStart().length).split('\n').length;
+            throw Error('第 '+(i+before)+' 行 · '+(error as Error).message);
+          }
+        });
       if (dates.length < 2) throw Error('每行一个时刻，至少两行');
       return csv([
         ['行', 'UTC', '距上一行 ms', '距首行 ms'],

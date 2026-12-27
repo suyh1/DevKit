@@ -26,13 +26,6 @@ const fields: Partial<Record<ToolId, Field[]>> = {
   'markdown-table': [{ key: 'mode', label: '转换方向', entries: [['markdown', '转 Markdown'], ['delimited', '转 CSV / TSV']] }, { key: 'delimiter', label: '分隔符', entries: [['comma', 'CSV'], ['tab', 'TSV']] }],
   semver: [{ key: 'range', label: 'npm 版本范围', placeholder: '^1.2.3' }],
   'qr-code': [{ key: 'level', label: '纠错级别', entries: [['L','L'],['M','M'],['Q','Q'],['H','H']] }, { key: 'size', label: '图片尺寸（px）', entries: [['256','256'],['384','384'],['512','512'],['1024','1024']] }],
-  'css-flex': [
-    { key: 'width', label: '容器宽度（px）', min: 120, max: 1200 }, { key: 'gap', label: '间距（px）', min: 0, max: 100 },
-    { key: 'direction', label: '主轴方向', entries: [['row','横向'],['row-reverse','横向反转'],['column','纵向'],['column-reverse','纵向反转']] },
-    { key: 'wrap', label: '换行', entries: [['nowrap','单行'],['wrap','换行'],['wrap-reverse','反向换行']] },
-    { key: 'justify', label: '主轴对齐', entries: [['flex-start','起点'],['center','居中'],['flex-end','终点'],['space-between','两端'],['space-around','环绕'],['space-evenly','等距']] },
-    { key: 'align', label: '交叉轴对齐', entries: [['stretch','拉伸'],['flex-start','起点'],['center','居中'],['flex-end','终点']] },
-  ],
   xml: [{ key: 'mode', label: '处理方式', entries: [['format', '格式化'], ['compact', '压缩']] }, { key: 'indent', label: '缩进', entries: [['2', '2 空格'], ['4', '4 空格']] }],
   gzip: [{ key: 'mode', label: '转换方向', entries: [['compress', '文本 → GZip Base64'], ['decompress', 'GZip Base64 → 文本']] }],
   ulid: [{ key: 'mode', label: '处理方式', entries: [['generate', '生成（输入数量）'], ['parse', '解析（每行一个）']] }],
@@ -130,9 +123,10 @@ function ParameterHelp({ note }: { note: [string, string] }) {
   </div>;
 }
 
-export default function ToolOptions({ toolId, options, busy, onChange, area = 'all' }: {
+export default function ToolOptions({ toolId, options, busy, onChange, keys, area = 'all' }: {
   toolId: ToolId; options: Options; busy: boolean; onChange: (key: string, value: string) => void;
   area?: 'all' | 'input' | 'output' | 'toolbar';
+  keys?: readonly string[];
 }) {
   const zoneList = useId();
   const [showSecret, setShowSecret] = useState(false);
@@ -151,6 +145,7 @@ export default function ToolOptions({ toolId, options, busy, onChange, area = 'a
   const showIndent = toolId !== 'json' || !['stringify', 'compact'].includes(options.mode);
   const notice = toolId === 'url' && options.mode === 'decode' ? '此处保留加号，表单参数请使用 Query 参数转换' : toolId === 'type-json' ? '生成示例值 · 不执行源码或还原真实数据' : toolId === 'hmac' ? '密钥仅在内存，默认不保存工作区' : toolId === 'http-code' ? '只生成代码，不发送请求' : toolId === 'cron' ? 'UTC · 五字段 Unix Cron' : toolId === 'jwt' ? '仅解码，不验证签名或可信性' : toolId === 'url-inspect' ? '保留重复参数，不访问地址' : toolId === 'uuid' ? '安全随机 UUID v4 · 最多 1,000 个' : '';
   const applicable = visibleFields.filter(field => {
+    if (keys && !keys.includes(field.key)) return false;
     const location = field.area ?? (inputFields[toolId]?.includes(field.key) ? 'input' :
       outputFields[toolId]?.includes(field.key) ? 'output' : 'toolbar');
     if (area !== 'all' && area !== location) return false;

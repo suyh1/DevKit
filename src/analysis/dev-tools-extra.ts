@@ -1,9 +1,13 @@
+import { newTrace, visitRule, type RuleTrace } from './route-report';
+import {logError, traceLog, type ParsedLog, type LogDetails} from './log-details';
+import { bodyPosition, messageFields, type ChunkSpan,type MessageLocations } from './message-locations';
+import {lineIndex} from '../documents/source-range';
 import { csv, type Opt } from './tabular';
-import { parseCsv } from '../practical';
+import {templatePath, templateRecords, type RenderRange} from './template-data';
 
 // ── 2. HTTP 原始报文解析 ───────────────────────────────
 
-function decodeChunked(body: string): string {
+function decodeChunked(body: string,spans?:ChunkSpan[]): string {
   const raw = new TextEncoder().encode(body);
   // Decode in place. The write cursor always trails the next chunk header.
   let written = 0;
@@ -22,6 +26,7 @@ function decodeChunked(body: string): string {
     if (size === 0) return new TextDecoder().decode(raw.subarray(0, written));
     pos = sep + sepLen;
     if (pos + size > raw.length) throw Error('分块数据截断，需 ' + size + ' 字节，剩余 ' + (raw.length - pos));
+    spans?.push({offset:written,source:pos,size});
     raw.copyWithin(written, pos, pos + size);
     written += size;
     pos += size;
@@ -32,7 +37,7 @@ function decodeChunked(body: string): string {
   throw Error('分块数据缺少终止块');
 }
 
-function parseMultipart(raw: string, explicitBoundary?: string) {
+function parseMultipart(raw: string, explicitBoundary?: string, mark?:(at:number)=>void) {
   let boundary = explicitBoundary || '';
   if (!boundary) {
     const first = raw.trimStart().split(/\r?\n/, 1)[0];
@@ -45,6 +50,7 @@ function parseMultipart(raw: string, explicitBoundary?: string) {
   for (const line of raw.matchAll(/^--[^\r\n]*$/gm)) {
     const label = line[0].trimEnd();
     if (label !== delimiter && label !== delimiter + '--') continue;
+    const partStart=start;
     const segment = start < 0 ? '' : raw.slice(start, line.index);
     closed = label === delimiter + '--';
     start = line.index + line[0].length;
@@ -62,6 +68,7 @@ function parseMultipart(raw: string, explicitBoundary?: string) {
     const disp = headers['Content-Disposition'] || headers['content-disposition'] || '';
     const name = /name="([^"]*)"/.exec(disp)?.[1] ?? '';
     const filename = /filename="([^"]*)"/.exec(disp)?.[1];
+    mark?.(partStart+(segment.startsWith("\r\n")?2:segment.startsWith("\n")?1:0));
     parts.push({
       name,
       ...(filename !== undefined ? { filename } : {}),
@@ -76,10 +83,16 @@ function parseMultipart(raw: string, explicitBoundary?: string) {
   return { kind: 'multipart', boundary, partCount: parts.length, parts };
 }
 
-function parseSse(raw: string) {
-  const blocks = raw.replace(/\r\n/g, '\n').split(/\n\n+/);
+function parseSse(raw: string,mark?:(at:number)=>void) {
+  const source=raw.replace(/\r\n/g,'\n');
+  const blocks = source.split(/\n\n+/);
+  const real=mark?lineIndex(raw).starts:[];
+  const lines=mark?lineIndex(source):undefined;
+  let cursor=0;
   const events: Record<string, unknown>[] = [];
   for (const block of blocks) {
+    const start=source.indexOf(block,cursor);
+    cursor=start+block.length;
     if (!block.trim()) continue;
     let id: string | undefined;
     let event = 'message';
@@ -100,6 +113,7 @@ function parseSse(raw: string) {
     const data = dataLines.join('\n');
     let parsed: unknown;
     try { parsed = JSON.parse(data); } catch { /* plain text */ }
+    if (lines&&mark) mark(real[lines.line(start)-1]??0);
     events.push({
       index: events.length + 1,
       event,
@@ -113,7 +127,7 @@ function parseSse(raw: string) {
   return { kind: 'sse', eventCount: events.length, events };
 }
 
-export function httpRaw(input: string, o: Opt): string {
+export function httpRaw(input: string, o: Opt,location?:MessageLocations): string {
   const text = input.trim();
   if (!text) throw Error('请输入 HTTP 原始报文、Multipart 内容或 SSE 事件流');
   let mode = o.mode || 'auto';
@@ -122,8 +136,10 @@ export function httpRaw(input: string, o: Opt): string {
     else if (text.startsWith('--') && /Content-Disposition:/i.test(text)) mode = 'multipart';
     else mode = 'http';
   }
-  if (mode === 'sse') return JSON.stringify(parseSse(input), null, 2);
-  if (mode === 'multipart') return JSON.stringify(parseMultipart(input), null, 2);
+  const lines=location?lineIndex(input):undefined;
+  const mark=location&&lines?(at:number)=>location.sections.push(lines.line(at)):undefined;
+  if (mode === 'sse') return JSON.stringify(parseSse(input,mark), null, 2);
+  if (mode === 'multipart') return JSON.stringify(parseMultipart(input,undefined,mark), null, 2);
 
   const split = /\r?\n\r?\n/.exec(input);
   const headText = split ? input.slice(0, split.index) : input;
@@ -145,19 +161,30 @@ export function httpRaw(input: string, o: Opt): string {
     headerMap.set(name.toLowerCase(), value);
   }
 
+  if (location) {
+    const rows=headText.split(/\r?\n/);
+    location.headEnd=rows.length;
+    location.headerLines=rows.flatMap((row,index)=>index&&row.indexOf(':')>0?[index+1]:[]);
+    if(split&&bodyText)location.bodyLine=rows.length+2;
+  }
   const te = headerMap.get('transfer-encoding') || '';
   const chunked = /chunked/i.test(te);
-  if (chunked) bodyText = decodeChunked(bodyText);
+  const spans:ChunkSpan[]=[];
+  const rawBody=bodyText;
+  if (chunked) bodyText = decodeChunked(bodyText,location?spans:undefined);
+  const locate=location?bodyPosition(rawBody,bodyText,location.bodyLine??1,spans,location):undefined;
+  const part=location&&locate?(offset:number)=>location.sections.push(locate(offset)):undefined;
+  if(location)location.body=bodyText;
 
   const ct = headerMap.get('content-type') || '';
   let parsedBody: unknown = bodyText;
   let bodyFormat = 'text';
   const boundaryMatch = /boundary=(?:"([^"]+)"|([^\s;]+))/i.exec(ct);
   if (boundaryMatch && bodyText.trim()) {
-    parsedBody = parseMultipart(bodyText, boundaryMatch[1] || boundaryMatch[2]);
+    parsedBody = parseMultipart(bodyText, boundaryMatch[1] || boundaryMatch[2], part);
     bodyFormat = 'multipart';
   } else if (/text\/event-stream/i.test(ct) && bodyText.trim()) {
-    parsedBody = parseSse(bodyText);
+    parsedBody = parseSse(bodyText,part);
     bodyFormat = 'sse';
   } else if (/json/i.test(ct) || /^\s*[\[{]/.test(bodyText)) {
     try { parsedBody = JSON.parse(bodyText); bodyFormat = 'json'; } catch { /* keep text */ }
@@ -178,6 +205,7 @@ export function httpRaw(input: string, o: Opt): string {
   result.bodyBytes = new TextEncoder().encode(bodyText).length;
   result.chunkedDecoded = chunked;
   result.bodyFormat = bodyFormat;
+  if(location&&locate&&bodyFormat==='json')location.fields=messageFields(bodyText,locate);
   result.body = parsedBody;
   return JSON.stringify(result, null, 2);
 }
@@ -215,7 +243,7 @@ type RenderNode = string | { key: string; helper?: string } | {
 
 function parseTemplate(template: string): RenderNode[] {
   const pattern = /\{\{\s*([^{}]+?)\s*\}\}/gu;
-  const path = /^[\p{L}\p{M}\p{N}_@-]+(?:\.[\p{L}\p{M}\p{N}_@-]+)*$|^\.$/u;
+  const path = templatePath;
   const helpers = new Set(['upper', 'lower', 'trim', 'json', 'camel', 'snake', 'kebab']);
   const root: RenderNode[] = [];
   const stack: { block: Extract<RenderNode, { block: string }>; parent: RenderNode[] }[] = [];
@@ -252,10 +280,11 @@ function parseTemplate(template: string): RenderNode[] {
   return root;
 }
 
-function renderRecords(records: Record<string, unknown>[], template: RenderNode[], separator: string) {
+function renderRecords(records: Record<string, unknown>[], template: RenderNode[], separator: string, ranges?: RenderRange[]) {
   // Limits apply across records and nested loops, including empty-output loops.
   const chunks: string[] = [];
-  let remaining = 4_000_000, steps = 500_000, record = 0;
+  const limit=4_000_000;
+  let remaining = limit, steps = 500_000, record = 0;
   function emit(text: string) {
     if ((remaining -= text.length) < 0) throw Error('渲染结果超过 4,000,000 字符，请减少记录或循环。');
     if (text) chunks.push(text);
@@ -283,55 +312,24 @@ function renderRecords(records: Record<string, unknown>[], template: RenderNode[
   records.forEach((row, index) => {
     record = index + 1;
     if (index) emit(separator);
+    const from = limit - remaining;
     render(template, { ...row, '@index': index, '@index1': record, '@total': records.length });
+    ranges?.push({ from, to: limit - remaining });
   });
   return chunks.join('');
 }
 
-export function templateRender(input: string, o: Opt): string {
+export function templateRender(input: string, o: Opt, ranges?: RenderRange[]): string {
   const tpl = o.target ?? '';
   if (!input.trim()) throw Error('请输入 CSV、TSV 或 JSON 数据');
-  if (!tpl.trim()) throw Error('请在右侧输入渲染模板（使用 {{字段名}} 引用字段）');
-  let records: Record<string, unknown>[] = [];
-  const trimmed = input.trim();
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    const parsed = JSON.parse(trimmed);
-    if (Array.isArray(parsed)) {
-      records = parsed.map((item, i) => (item && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : { value: item, '.': item, '@index': i }));
-    } else if (parsed && typeof parsed === 'object') {
-      records = [parsed as Record<string, unknown>];
-    } else {
-      throw Error('JSON 数据须为对象或对象数组');
-    }
-  } else {
-    const delim = trimmed.split(/\r?\n/, 1)[0].includes('\t') ? '\t' : ',';
-    const [head, ...rows] = parseCsv(trimmed, delim);
-    if (!head || head.length === 0 || rows.length === 0) throw Error('CSV/TSV 至少需要表头和一行数据');
-    const names = head.map(h => h.trim());
-    if (names.some(name => !name) || new Set(names).size !== names.length) throw Error('表头不能为空或重复（已忽略首尾空格）。');
-    records = rows.map((row, index) => {
-      if (row.length !== names.length) throw Error('第 ' + (index + 1) + ' 条记录列数与表头不一致。');
-      return Object.fromEntries(names.map((name, i) => [name, row[i]]));
-    });
-  }
-  if (records.length > 5000) throw Error('单次最多批量渲染 5,000 条记录');
+  if (!tpl.trim()) throw Error('请输入渲染模板（使用 {{字段名}} 引用字段）');
+  const records=templateRecords(input);
   const sepMap: Record<string, string> = { newline: '\n', blank: '\n\n', comma: ',\n', none: '' };
   const sep = sepMap[o.separator || 'newline'] ?? '\n';
-  return renderRecords(records, parseTemplate(tpl), sep);
+  return renderRecords(records, parseTemplate(tpl), sep, ranges);
 }
 
 // ── 4. 离线日志文件结构化分析 ───────────────────────────────────────────────
-
-type ParsedLog = {
-  time: string;
-  level: string;
-  ip: string;
-  method: string;
-  path: string;
-  status: number;
-  latencyMs: number | null;
-  message: string;
-};
 
 function normalizeLogPath(p: string): string {
   return p.split('?')[0].replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '/:uuid').replace(/\/\d+/g, '/:id');
@@ -348,7 +346,7 @@ function parseLogLine(line: string, format: string): ParsedLog | null {
       const latRaw = obj.latencyMs ?? obj.durationMs ?? obj.latency ?? obj.duration ?? obj.request_time;
       const lat = latRaw !== undefined && Number.isFinite(Number(latRaw)) ? Number(latRaw) : null;
       return {
-        time: String(obj.time ?? obj.timestamp ?? obj['@timestamp'] ?? obj.ts ?? ''),
+        kind: 'jsonl', time: String(obj.time ?? obj.timestamp ?? obj['@timestamp'] ?? obj.ts ?? ''),
         level: String(obj.level ?? obj.severity ?? (status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO')).toUpperCase(),
         ip: String(obj.ip ?? obj.remote_addr ?? obj.clientIp ?? ''),
         method: String(obj.method ?? ''),
@@ -369,7 +367,7 @@ function parseLogLine(line: string, format: string): ParsedLog | null {
         /^\s+(\d+\.\d+)\s*$/.exec(suffix);
       const sec = timing ? Number(timing[1]) : null;
       return {
-        time: m[2],
+        kind: 'nginx', time: m[2],
         level: status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO',
         ip: m[1],
         method: m[3],
@@ -391,7 +389,7 @@ function parseLogLine(line: string, format: string): ParsedLog | null {
       const lat = kv.latency_ms || kv.duration_ms || kv.ms || kv.latency || kv.duration;
       const latNum = lat ? Number.parseFloat(lat) : Number.NaN;
       return {
-        time: kv.time || kv.ts || kv.timestamp || '',
+        kind: 'logfmt', time: kv.time || kv.ts || kv.timestamp || '',
         level: (kv.level || kv.lvl || (status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO')).toUpperCase(),
         ip: kv.ip || kv.remote || kv.client || '',
         method: kv.method || '',
@@ -407,7 +405,7 @@ function parseLogLine(line: string, format: string): ParsedLog | null {
   if (app && (format === 'auto' || format === 'syslog')) {
     const latM = /(\d+(?:\.\d+)?)\s*ms\b/i.exec(app[3]);
     return {
-      time: app[1],
+      kind: 'syslog', time: app[1],
       level: app[2],
       ip: '',
       method: '',
@@ -426,7 +424,7 @@ function percentile(sorted: number[], p: number): number {
   return Math.round(sorted[idx] * 100) / 100;
 }
 
-export function logAnalyze(input: string, o: Opt): string {
+export function logAnalyze(input: string, o: Opt, trace?:LogDetails): string {
   const lines = input.split(/\r?\n/);
   if (!input.trim()) throw Error('请输入日志文本');
   const format = o.format || 'auto';
@@ -438,6 +436,7 @@ export function logAnalyze(input: string, o: Opt): string {
     if (!line.trim()) continue;
     total++;
     const item = parseLogLine(line, format);
+    if(trace)traceLog(trace,index+1,item,line,view);
     if (!item) {
       unparsed++;
       if (view === 'unparsed') rejected.push([index + 1, line]);
@@ -453,7 +452,7 @@ export function logAnalyze(input: string, o: Opt): string {
     ]);
   }
   if (view === 'errors') {
-    const errs = parsed.filter((r) => r.level === 'ERROR' || r.level === 'FATAL' || r.status >= 400);
+    const errs = parsed.filter(logError);
     return csv([
       ['时间', '级别', '状态码', '来源 IP', '路径', '耗时 ms', '消息'],
       ...errs.map((r) => [r.time, r.level, r.status || '', r.ip, r.path, r.latencyMs ?? '', r.message]),
@@ -491,7 +490,7 @@ export function logAnalyze(input: string, o: Opt): string {
     const key = r.path ? `${r.method ? r.method + ' ' : ''}${normalizeLogPath(r.path)}` : `[${r.level}] ${r.message.slice(0, 80)}`;
     const g = groups.get(key) ?? { count: 0, errors: 0, latencies: [] };
     g.count++;
-    if (r.status >= 400 || r.level === 'ERROR' || r.level === 'FATAL') g.errors++;
+    if (logError(r)) g.errors++;
     if (r.latencyMs !== null) g.latencies.push(r.latencyMs);
     groups.set(key, g);
   }
@@ -562,7 +561,7 @@ function matchExpressRoute(pattern: string, path: string): Record<string, string
   return params;
 }
 
-export function routeMatch(input: string, o: Opt): string {
+export function routeMatch(input: string, o: Opt, traces?: RuleTrace[]): string {
   const mode = o.mode || 'nginx';
   const rules = input.split(/\r?\n/).map((line, i) => ({ line: i + 1, raw: line.trim() })).filter((r) => r.raw && !r.raw.startsWith('#'));
   const paths = (o.target || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -583,13 +582,16 @@ export function routeMatch(input: string, o: Opt): string {
     });
     for (const p of paths) {
       const pathname = p.split('?')[0];
+      const trace = traces ? newTrace() : undefined;
+      if (trace) traces?.push(trace);
       // 1. Exact =
       const exact = parsedRules.find((r) => r.mod === '=' && r.expr === pathname);
-      if (exact) { rows.push([p, '命中', `#${exact.line} ${exact.raw}`, '精确匹配 (=)，最高优先级并立即终止', '']); continue; }
+      if (exact) { visitRule(trace, exact.line); rows.push([p, '命中', `#${exact.line} ${exact.raw}`, '精确匹配 (=)，最高优先级并立即终止', '']); continue; }
       // 2. Longest prefix (both ^~ and normal)
       let bestPrefix: (typeof parsedRules)[number] | null = null;
       for (const r of parsedRules) {
         if ((r.mod === '' || r.mod === '^~') && pathname.startsWith(r.expr)) {
+          visitRule(trace,r.line);
           if (!bestPrefix || r.expr.length > bestPrefix.expr.length) bestPrefix = r;
         }
       }
@@ -603,6 +605,7 @@ export function routeMatch(input: string, o: Opt): string {
       for (const r of parsedRules) {
         const m = r.regex?.exec(pathname);
         if (m) {
+          visitRule(trace, r.line);
           regexHit = r;
           groups = m.slice(1).map((v, i) => `$${i + 1}=${v ?? ''}`).join(', ');
           break;
@@ -621,10 +624,13 @@ export function routeMatch(input: string, o: Opt): string {
 
   if (mode === 'route') {
     for (const p of paths) {
+      const trace = traces ? newTrace() : undefined;
+      if (trace) traces?.push(trace);
       let matched = false;
       for (const r of rules) {
         const params = matchExpressRoute(r.raw, p);
         if (params) {
+          visitRule(trace,r.line);
           rows.push([p, '命中', `#${r.line} ${r.raw}`, '路由模板顺序命中', Object.keys(params).length ? JSON.stringify(params) : '']);
           matched = true;
           break;
@@ -642,9 +648,11 @@ export function routeMatch(input: string, o: Opt): string {
     return { ...r, negate, re: globToRegex(expr) };
   });
   for (const p of paths) {
+    const trace = traces ? newTrace() : undefined;
+    if (trace) traces?.push(trace);
     let hit: (typeof compiled)[number] | null = null;
     for (const r of compiled) {
-      if (r.re.test(p)) hit = r;
+      if (r.re.test(p)) { visitRule(trace, r.line); hit = r; }
     }
     if (!hit) rows.push([p, '未命中', '', '未匹配任何通配规则', '']);
     else if (hit.negate) rows.push([p, '已排除', `#${hit.line} ${hit.raw}`, '被取反规则排除 (!)', '']);
@@ -700,7 +708,7 @@ function maskSecret(s: string): string {
   return `${s.slice(0, 3)}***${s.slice(-3)} (${s.length}字符)`;
 }
 
-export function secretScan(input: string, o: Opt): string {
+export function secretScan(input: string, o: Opt, types?: string[]): string {
   if (!input) throw Error('请输入需要扫描的文本或配置文件');
   const redact = o.mode === 'redact';
   const piiIds = new Set(['CN_ID', 'CN_MOBILE', 'BANK_CARD']);
@@ -720,6 +728,7 @@ export function secretScan(input: string, o: Opt): string {
     for (; scanOffset < offset; scanOffset++) {
       if (input[scanOffset] === '\n') { lineNo++; lineStart = scanOffset + 1; }
     }
+    types?.push('credential');
     findings.push([lineNo, offset - lineStart + 1, '高', '私钥内容块', '***', '立即轮换密钥并移出明文配置']);
     return block.replace(/[^\r\n]/g, ' ');
   });
@@ -734,8 +743,11 @@ export function secretScan(input: string, o: Opt): string {
         if (rule.validate && !rule.validate(value)) continue;
         if (/^\[REDACTED:/.test(value)) continue;
         if (redact) line = line.slice(0, start) + replaceSecret(value, rule.id) + line.slice(end);
-        else findings.push([index / 2 + 1, start + 1, rule.severity, rule.label, maskSecret(value),
+        else {
+          types?.push(piiIds.has(rule.id)?'pii':'credential');
+          findings.push([index / 2 + 1, start + 1, rule.severity, rule.label, maskSecret(value),
           rule.severity === '高' ? '立即轮换密钥并移出明文配置' : '发送或提交前建议脱敏']);
+        }
       }
     }
     lines[index] = line;

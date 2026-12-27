@@ -1,0 +1,130 @@
+.report-desk .doc-settings input.type-name {
+  width: 11rem;
+}
+.report-desk .type-directory {
+  max-width: min(19ch, 100%);
+  padding-block: 3px;
+  font-size: 13px;
+}
+.report-desk .doc-settings:has(.type-name) {
+  font-size: 13px;
+}
+.report-desk .doc-settings > label:has(input[type='checkbox']) {
+  gap: 5px;
+}
+.report-desk .doc-code footer code {
+  color: var(--accent);
+  max-width: 100%;
+}
+
+.type-options-line {
+  padding: 9px var(--rp-pad);
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  gap: 14px;
+}
+.type-options-line label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.type-options-line .sample-java p {
+  margin: 6px 0;
+  color: var(--muted);
+}
+.sample-candidates > .text-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.sample-candidates .action-popover {
+  width: min(330px, 90vw);
+  max-height: 42vh;
+  overflow: auto;
+  padding: 8px;
+}
+.sample-candidates .action-popover input {
+  width: 100%;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.sample-candidates .action-popover button {
+  display: block;
+  padding: 8px;
+  text-align: start;
+  width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sample-candidates .action-popover button[aria-current='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.doc-code .output-body > .sample-tree,
+.doc-code .editor-body > .sample-tree {
+  width: 100%;
+  min-width: 0;
+}
+.sample-tree > .json-viewer {
+  width: 100%;
+  min-height: 90px;
+  max-height: 55vh;
+  height: auto;
+}
+.sample-tree .json-tree {
+  max-height: 42vh;
+}
+
+.type-settings, .type-settings > button {
+  min-width: 0;
+  max-width: 100%;
+}
+.type-settings > button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.type-settings .action-popover {
+  width: min(328px, calc(100vw - 16px));
+  max-height: min(420px, 65dvh);
+  padding: 14px;
+  gap: 11px;
+  overflow: auto;
+}
+.type-settings .action-popover > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.type-settings .action-popover > label:has(.type-name) {
+  justify-content: space-between;
+}
+.type-settings .action-popover > select {
+  width: 100%;
+}
+.type-settings .action-popover > span {
+  color: var(--muted);
+}
+.document-desk[data-tool='json-code'] .rp-shortcuts {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.document-desk[data-tool='json-code'] .rp-shortcuts .task-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.document-desk[data-tool='json-code'] .rp-shortcuts .run-actions {
+  margin-inline-start: auto;
+}
+.document-desk[data-tool='json-code'] .rp-shortcuts .run-button {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.document-desk[data-tool='json-code'] .rp-shortcuts :is(.cancel-run:disabled, kbd) {
+  display: none;
+}

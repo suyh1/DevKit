@@ -1,0 +1,59 @@
+.task-pane.text-workspace-shell > .document-desk:has(> .doc-rail) {
+  grid-template-columns: clamp(232px, 19%, 310px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.task-pane.text-workspace-shell > .document-desk:not([data-compact]):has(> .doc-rail) > .rp-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+.doc-rail section {
+  padding: 11px 14px;
+  border-top: 1px solid var(--line);
+}
+.doc-rail > header {
+  border-bottom: none;
+}
+.doc-rail section > h3 {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+  margin: 0 6px 6px;
+}
+.doc-rail section > .text-button {
+  justify-content: space-between;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: 8px;
+  font-size: 14px;
+  padding: 8px 6px;
+}
+.doc-rail .rp-line {
+  gap: 5px;
+}
+.doc-rail :is(.doc-edit-tools, .doc-results) > .icon-button {
+  width: auto;
+  display: inline-flex;
+  padding: 6px;
+  height: 32px;
+  font-size: 13px;
+  gap: 5px;
+  color: var(--accent);
+}
+.doc-rail :is(.doc-edit-tools, .doc-results) > .icon-button::after {
+  content: attr(aria-label);
+}
+.doc-rail details {
+  font-size: 13px;
+  max-width: 100%;
+  padding-inline: 6px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.doc-rail details > p {
+  margin: 6px 0;
+}

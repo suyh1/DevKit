@@ -56,7 +56,6 @@
 .task-pane .text-workbench .editor-card, .task-pane .text-workbench .editor-title, .task-pane .text-workbench .editor-footer button {
   transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out;
 }
-.task-pane .color-workbench { container: color-tool / inline-size; min-width: 0; width: 100%; }
 .task-pane .text-workbench .editor-card[data-mode-hidden=true] { display: none; }
 .task-pane .experience-layout[data-single=true] { grid-template-columns: minmax(0, 1fr); }
 .task-pane .text-workbench :is(.workbench-controls, .workbench-controls > div, .run-actions, .document-tabs, .editor-title, .editor-actions) {
@@ -163,3 +162,48 @@
 
 .task-pane .visual-workbench.motion-shadow-workbench { grid-template-columns: minmax(0, 1fr); }
 .task-pane .motion-shadow-workbench > .segmented-control { min-width: 0; max-width: 100%; }
+
+/* A maximized editor belongs to the active task. Keep the other tasks mounted. */
+.app[data-editor-focus] > main > :is(.topbar, .app-statusbar),
+.app[data-editor-focus] .task-pane:not([hidden]) > :not(.text-workbench) { display:none; }
+.app[data-editor-focus] .task-pane:not([hidden]) {
+  display:flex; flex-direction:column; min-height:0; height:100%;
+  max-width:none; padding:10px 14px; overflow:hidden; scrollbar-gutter:auto;
+}
+.app[data-editor-focus] .text-workbench[data-focus] {
+  display:flex; flex-direction:column; flex:1 1 0; min-height:0; max-width:none; gap:6px;
+}
+.task-pane .text-workbench[data-focus] .tool-document {
+  flex:1 1 0; display:flex; flex-direction:column; min-height:0; padding:2px; gap:8px;
+  overflow:auto;
+}
+.task-pane .text-workbench[data-focus]:not(.document-desk) .tool-document > :not(.toolbar,.editors,.task-error,.document-tabs) { display:none; }
+.task-pane .text-workbench[data-focus] .tool-document .experience-layout {
+  flex:1 1 0; min-height:220px; grid-template: minmax(0,1fr) / minmax(0,1fr);
+}
+.task-pane .text-workbench[data-focus] .experience-layout[data-focus] > .editor-card {
+  grid-area:1 / 1; display:flex; flex-direction:column; min-height:0; height:100%;
+}
+.task-pane .text-workbench[data-focus] .experience-layout[data-focus] > .editor-card[data-mode-hidden=true] { display:none; }
+.task-pane .text-workbench[data-focus] .experience-layout[data-focus] .editor-body {
+  flex:1 1 0; height:auto; min-height:120px; max-height:none;
+}
+.task-pane .text-workbench[data-focus] .toolbar {
+  flex:none; border:0; box-shadow:none; padding:0; background:none; min-height:0;
+}
+.focus-title { flex:1 1 140px; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; }
+.text-workbench .type-options { min-width:0; }
+.type-options > button { max-width:100%; gap:10px; }
+.type-options > button span { max-width:38ch; color:var(--muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.type-options .action-popover { width:min(380px, calc(100vw - 24px)); padding:16px; }
+.type-options .action-popover .options { display:grid; gap:14px; }
+.type-options .action-popover .option { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; }
+.type-options .action-popover :is(input,select) { width:100%; min-width:0; }
+.app[data-editor-focus] .open-tabs-menu > button { white-space:nowrap; width:auto; }
+.task-pane .text-workbench[data-narrow] .mobile-task-actions { flex:none; align-items:center; }
+.task-pane .text-workbench[data-narrow] .mobile-task-actions .task-status { display:inline-flex; gap:4px; align-items:center; white-space:nowrap; }
+.task-pane .text-workbench[data-narrow] :is(.workbench-controls,.document-tabs) .task-status { display:none; }
+@container text-tool (max-width:520px) {
+  .task-pane .text-workbench[data-narrow] .mobile-task-actions .task-status { display:none; }
+  .task-pane .text-workbench[data-narrow] :is(.workbench-controls,.document-tabs) .task-status { display:inline-flex; }
+}

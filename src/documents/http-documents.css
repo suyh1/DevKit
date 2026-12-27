@@ -1,0 +1,105 @@
+.http-code-pair .code-builder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  min-height: 0;
+  background: var(--surface);
+}
+.code-builder .code-modes {
+  padding: 8px var(--rp-pad) 0;
+}
+.code-builder .request-form {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  gap: 12px;
+  padding: 12px var(--rp-pad);
+}
+.code-builder :is(.request-form, .request-json)[hidden] {
+  display: none;
+}
+.code-builder .request-input-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 3px;
+}
+.code-builder .request-input-tabs button {
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 6px 9px;
+  color: var(--muted);
+}
+.code-builder .request-input-tabs button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 1px 3px #0001;
+}
+.code-builder .http-address {
+  align-items: center;
+}
+.code-builder .http-address label:first-child {
+  flex-basis: 6rem;
+}
+.code-builder .http-address input,
+.code-builder .http-address select {
+  font: 13px/1.5 var(--font-mono, monospace);
+}
+.code-builder .http-body {
+  display: grid;
+  gap: 8px;
+}
+.code-builder .http-body-editor {
+  height: auto;
+  min-height: 0;
+}
+.task-pane.text-workspace-shell .document-desk .doc-code .http-body-editor .editor-body {
+  height: clamp(80px, var(--code-height), min(44dvh, 420px));
+}
+.code-builder .http-body .feature-toolbar {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.code-builder .http-auth {
+  grid-template-columns: minmax(0, 1fr);
+  display: grid;
+  gap: 12px;
+}
+.code-builder .add-code-body {
+  justify-self: start;
+  align-self: flex-start;
+}
+.code-builder .http-auth-editor {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+.code-builder .preview-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.task-pane.text-workspace-shell .document-desk .doc-code .request-json .editor-body {
+  height: clamp(124px, var(--code-height), min(52dvh, 640px));
+}
+.task-pane.text-workspace-shell .document-desk .doc-code[data-expanded='true'] .request-json .editor-body {
+  height: calc(100dvh - 210px);
+}
+.document-desk .curl-view {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.curl-dialog .trial-source footer strong {
+  overflow-wrap: anywhere;
+}
+.curl-dialog .trial-code .editor-body {
+  height: clamp(124px, var(--code-height), min(46dvh, 560px));
+  min-height: 0;
+}
+.curl-dialog .trial-code .code-editor {
+  height: 100%;
+}

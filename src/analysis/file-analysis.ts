@@ -1,16 +1,27 @@
+import { comparePath, comparisonCsv, type ArchivePath } from './archive-comparison';
 import { largeReport, largeReports } from './large-reports';
 import { csv, type Opt } from './tabular';
 import { inspectBinaryStruct } from './binary-struct';
 import { lineCounts } from '../line-counts';
 export type FileReport = {
+  /** Opaque, transient data interpreted only by the providing plugin. */
+  details?: unknown;
   summary: string;
+  certificate?: { index:number; count:number; checkedAt:number; host:string; match:boolean; pem:boolean };
   rows: string;
+  logs?: import('./log-details').LogDetails;
+  recordCount?: number;
   data?: string;
   ext?: string;
   blob?: Blob;
   choices?: string[];
   columnNames?: string[];
   sourceText?: string;
+  archive?: ArchivePath[];
+  bytesSource?: Blob;
+  signature?: {mime?:string;ext?:string;prefix:Uint8Array};
+  structure?: {template:string;format:string;fields:import('./binary-struct').FieldRow[]};
+  repair?: {original:string; encoding:string;sourceLength:number;outputLength:number;crlf:number;lf:number;cr:number};
 };
 export type ArchiveEntry = { name: string; size: number; packed: number; crc: number };
 function directoryEnd(bytes: ArrayBuffer) {
@@ -88,28 +99,21 @@ async function zip(file: File, right?: File): Promise<FileReport> {
         ]),
       ]),
     };
-  const left = groups(a, false),
-    b = groups(await readDirectory(right), false),
-    rows: unknown[][] = [['状态', '路径', '旧字节', '新字节', '增长字节']];
-  for (const k of new Set([...left.keys(), ...b.keys()])) {
-    const x = left.get(k) ?? [],
-      y = b.get(k) ?? [],
-      before = x.reduce((s, e) => s + e.size, 0),
-      after = y.reduce((s, e) => s + e.size, 0);
-    const status =
-      x.length > 1 || y.length > 1
-        ? '重复路径'
-        : !x.length
-          ? '新增'
-          : !y.length
-            ? '删除'
-            : x[0].crc !== y[0].crc || before !== after
-              ? '变更'
-              : '';
-    if (status) rows.push([status, k, before, after, after - before]);
-  }
-  return { summary: rows.length - 1 + ' 项差异 · 按路径、大小和 CRC32 比较，重复路径不自动配对', rows: csv(rows) };
+  const left = groups(a, false), b = groups(await readDirectory(right), false);
+  const archive = Array.from(new Set([...left.keys(), ...b.keys()]), (path) =>
+    comparePath(path, left.get(path) ?? [], b.get(path) ?? []));
+  // Keep the original diff CSV in archive order. The view can additionally
+  // show unchanged files, both CRCs and the reason for a zero-byte change.
+  const changes = archive.filter(item => item.state !== '相同');
+  return {
+    summary: changes.length + ' 项差异 · 按路径、大小和 CRC32 比较，重复路径不自动配对',
+    rows: comparisonCsv(changes), archive,
+  };
 }
+export function certificateBlocks(text: string) {
+  return text.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
+}
+
 export async function analyzeFile(id: string, file: File, o: Opt, right?: File): Promise<FileReport> {
   if (file.size > 128 * 1024 * 1024 || (right?.size ?? 0) > 128 * 1024 * 1024)
     throw Error('单个文件上限 128 MiB');
@@ -128,6 +132,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
         exe: ['dll'],
       };
     return {
+      signature:{ext:type?.ext,mime:type?.mime,prefix:raw},
       summary: type
         ? type.mime +
           ' · ' +
@@ -163,6 +168,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
         }
     }
     let text = decoded ?? new TextDecoder(encoding).decode(raw);
+    const original=text.slice(0,20000),sourceLength=text.length;
     if (o.repair === 'gbk') {
       const { default: iconv } = await import('iconv-lite');
       const recovered = iconv.encode(text, 'gb18030');
@@ -201,6 +207,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
         ['CRLF', crlf], ['LF', lf], ['CR', cr],
         ...(replacement < 0 ? [] : [['首个替代符位置（UTF-16，从 1 开始）', replacement + 1]]),
       ]),
+      repair:{original,encoding,sourceLength,outputLength:text.length,crlf,lf,cr},
       sourceText: text.slice(0, 20000),
       blob: new Blob([out]),
       ext: 'txt',
@@ -209,7 +216,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
   if (id === 'cert-inspect') {
     await import('reflect-metadata');
     const { X509Certificate, SubjectAlternativeNameExtension } = await import('@peculiar/x509');
-    const certificates = new TextDecoder().decode(raw).match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
+    const certificates = certificateBlocks(new TextDecoder().decode(raw));
     const count = certificates?.length ?? 1;
     const index = Number(o.certificateIndex?.trim() || 1);
     if (!Number.isInteger(index) || index < 1 || index > count) throw Error('证书序号需在 1 到 ' + count + ' 之间');
@@ -237,6 +244,7 @@ export async function analyzeFile(id: string, file: File, o: Opt, right?: File):
     const now = Date.now();
     const remaining = +cert.notAfter - now;
     return {
+      certificate: {index,count,checkedAt:now,host:o.host?.trim()??'',match:!!host&&match,pem:!!certificates},
       summary:
         '证书 ' + index + ' / ' + count + ' · ' + (now < +cert.notBefore ? '尚未生效' : remaining <= 0 ? '已过期' : '在有效期内'),
       rows: csv([

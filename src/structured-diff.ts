@@ -44,7 +44,8 @@ export function filterDiffPaths(rows: JsonChange[], rules: string) {
   return { ignored: rows.length - changes.length, changes };
 }
 // Compare source tokens, never JS numbers: 9007199254740993 remains distinct.
-export function structuredDiff(left: string, right: string, arrayKey = ''): JsonChange[] {
+export function structuredDiff(left: string, right: string, arrayKey = '',
+  positions?: Map<JsonChange, [number | null, number | null]>): JsonChange[] {
   if (arrayKey.length > 100) throw new Error('数组标识字段最多 100 字符。');
   const changes: JsonChange[] = [];
   const a = jsonTree(left), b = jsonTree(right);
@@ -73,17 +74,21 @@ export function structuredDiff(left: string, right: string, arrayKey = ''): Json
     return result;
   }
   function compare(a: JsonNode | undefined, b: JsonNode | undefined, path: string) {
-    if (!a) { changes.push({ kind: 'added', path, after: b!.raw }); return; }
-    if (!b) { changes.push({ kind: 'removed', path, before: a.raw }); return; }
-    if (a.kind !== b.kind) { changes.push({ kind: 'changed', path, before: a.raw, after: b.raw }); return; }
+    function add(row: JsonChange, before = a, after = b) {
+      changes.push(row);
+      positions?.set(row, [before?.start ?? null, after?.start ?? null]);
+    }
+    if (!a) { add({ kind: 'added', path, after: b!.raw }); return; }
+    if (!b) { add({ kind: 'removed', path, before: a.raw }); return; }
+    if (a.kind !== b.kind) { add({ kind: 'changed', path, before: a.raw, after: b.raw }); return; }
     if (a.kind === 'value') {
       const equal = a.raw.startsWith('"') && b.raw.startsWith('"') ? JSON.parse(a.raw) === JSON.parse(b.raw) : a.raw === b.raw;
-      if (!equal) changes.push({ kind: 'changed', path, before: a.raw, after: b.raw });
+      if (!equal) add({ kind: 'changed', path, before: a.raw, after: b.raw });
     } else if (a.kind === 'array' && arrayKey && [...a.children, ...b.children].every(child => child.node.kind === 'object')) {
       const l = identity(a, path), r = identity(b, path);
       for (const [id, item] of l) {
         const next = r.get(id);
-        if (next && next.index !== item.index) changes.push({ kind: 'moved', path: `${path}[${next.index}]`, from: `${path}[${item.index}]` });
+        if (next && next.index !== item.index) add({ kind: 'moved', path: `${path}[${next.index}]`, from: `${path}[${item.index}]` }, item.node, next.node);
         compare(item.node, next?.node, `${path}[${next?.index ?? item.index}]`);
       }
       for (const [id, item] of r) if (!l.has(id)) compare(undefined, item.node, `${path}[${item.index}]`);

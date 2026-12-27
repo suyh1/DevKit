@@ -3,7 +3,7 @@ import type { FileReport } from './file-analysis';
 
 // ── Binary Struct Inspector (ELF / PE / Mach-O / PNG / IPv4-TCP / Modbus / RESP / Custom) ──
 
-type FieldRow = { offset: string; length: number; name: string; hex: string; value: string; note: string };
+export type FieldRow = { offset: string; length: number; name: string; hex: string; value: string; note: string };
 
 const toHex = (bytes: Uint8Array, sep = ' ') =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join(sep);
@@ -383,6 +383,7 @@ export function inspectBinaryStruct(bytes: ArrayBuffer, o: Opt): FileReport {
       ['偏移', '长度', '字段名', '十六进制', '解码值', '说明 / 校验'],
       ...result.fields.map((f) => [f.offset, f.length, f.name, f.hex, f.value, f.note]),
     ]),
+    structure: {template,...result},
     sourceText: buildHexDump(raw),
     ext: 'csv',
   };

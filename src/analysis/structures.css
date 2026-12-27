@@ -1,0 +1,100 @@
+.structure-work,
+.structure-editors,
+.structure-data,
+.structure-target,
+.structure-compare {
+  display: grid;
+  align-items: start;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.structure-editors,
+.structure-compare,
+.structure-work[data-scalar='true'] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+}
+.structure-work[data-scalar='true'] .structure-editors,
+.structure-compare[data-short='true'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.structure-point {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  padding: 12px var(--rp-pad);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.structure-point:last-child {
+  border-bottom: 0;
+}
+.structure-point[data-child] {
+  padding-inline-start: calc(var(--rp-pad) + 22px);
+  font-weight: 400;
+}
+.structure-point b {
+  font-weight: 600;
+}
+.structure-point code,
+.structure-point small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.structure-point small,
+.structure-point span {
+  grid-column: 1/-1;
+}
+.structure-point span {
+  white-space: pre-wrap;
+}
+.structure-point:hover {
+  background: var(--soft);
+}
+.structure-point[aria-pressed='true'] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.structure-detail > strong,
+.structure-detail > code {
+  display: block;
+  padding: 14px var(--rp-pad);
+  overflow-wrap: anywhere;
+}
+.structure-detail > strong {
+  font-size: 28px;
+}
+.structure-detail > code {
+  font-size: 15px;
+  padding-top: 0;
+}
+.structure-target {
+  position: sticky;
+  top: 4px;
+}
+.structure-actions {
+  font-size: 13px;
+}
+.structure-data .inspection-table pre {
+  max-width: 100%;
+  max-height: 330px;
+  overflow: auto;
+  padding: 14px;
+  font: 13px/1.6 var(--font-mono, monospace);
+}
+.inspection-table > summary {
+  overflow-wrap: anywhere;
+}
+@container report (max-width:725px) {
+  .structure-target {
+    position: static;
+  }
+}

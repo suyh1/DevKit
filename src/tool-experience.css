@@ -43,7 +43,8 @@
 }
 .workflow-generate .generator-config>small { margin:0; }
 .workflow-generate .run-actions { margin:0; display:grid; grid-template-columns:auto minmax(0,1fr); container: generator-actions / inline-size; }
-.workflow-generate .cancel-run:disabled { visibility:hidden; }
+/* Keep the primary action still when a generator becomes cancellable. */
+.run-actions .cancel-run:disabled { visibility:hidden; }
 .workflow-generate .run-button { width:100%; }
 @container generator-actions (max-width: 248px) {
   .workflow-generate .run-button kbd { display:none; }
@@ -176,16 +177,6 @@
 .task-pane .text-workbench .option:focus-within > span:first-child { color: var(--accent); }
 .task-pane .text-workbench .toolbar .toolbar-hint { display: flex; gap: 6px; align-items: center; }
 .task-pane .text-workbench .toolbar-hint > svg { flex: none; }
-.task-pane .text-workbench .otp-source { align-content: start; gap: 10px; }
-.task-pane .text-workbench .otp-source > label { min-width: 0; color: var(--muted); font-size: 12px; }
-.task-pane .text-workbench .otp-source input {
-  width: 100%; min-height: 38px; border: 1px solid var(--line); border-radius: 7px;
-  padding: 6px 10px; background: var(--surface); color: var(--text); font: 14px/1.5 var(--font-mono);
-}
-.task-pane .text-workbench .otp-source input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.task-pane .text-workbench .otp-source .text-button:last-child:not([aria-pressed]) {
-  border-inline-start: 2px solid var(--warning); padding-inline: 8px; white-space: normal; text-align: start;
-}
 .task-pane [data-tool="pseudonym"] .field-salt,
 .task-pane [data-tool="json-path"] .field-path,
 .task-pane [data-tool="spring-config"] .field-env,

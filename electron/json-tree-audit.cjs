@@ -12,7 +12,8 @@ module.exports = async function jsonTreeAudit({ js, wait, pane = '.task-pane:not
     await wait(`${path}?.textContent === ${JSON.stringify(target)} && document.activeElement === ${selected}`);
     assert.ok(await js(`(() => {
       const item = ${selected}.getBoundingClientRect(), scroll = ${find('.json-data-scroll')}.getBoundingClientRect();
-      return item.top >= ${find('.json-columns')}.getBoundingClientRect().bottom - 1 && item.bottom <= scroll.bottom + 1;
+      const heading = ${find('.json-columns')}.getBoundingClientRect();
+      return item.top >= Math.max(scroll.top, heading.bottom) - 1 && item.bottom <= scroll.bottom + 1;
     })()`), 'The selected field should be visible below the column headings at ' + target);
   };
   const press = async key => {
@@ -32,10 +33,17 @@ module.exports = async function jsonTreeAudit({ js, wait, pane = '.task-pane:not
     input.dispatchEvent(new Event('change', { bubbles: true }));
   }`);
   await wait(`${find('.input-card')}.textContent.includes('tree-6000.json')`);
-  await js(`${find('.run-actions .run-button')}.click()`);
-  await wait(`!!${find('.status-success')} && ${count} === 1`);
-  await js(`${selected}.click()`);
-  await wait(`${count} === 101 && ${pager}?.querySelector('select').options.length === 60`);
+  const run = find('.run-actions .run-button');
+  await wait(`${run}?.getClientRects().length && !${run}.disabled`);
+  await js(`${run}.click()`);
+  await wait(`!!${find('.status-success')} && ${count} === 101`);
+  if (!await js(`${tree}.checkVisibility()`)) {
+    await js(`[...${find('.rp-shortcuts')}.querySelectorAll('button')].find(b => b.textContent === '结构树').click()`);
+    await wait(`${tree}.checkVisibility()`);
+  }
+  await wait(`${pager}?.querySelector('select').options.length === 60`);
+  await js(`${selected}.focus()`);
+  await press('Home');
   await at('$');
   await js(`${pager}.querySelector('[aria-label="下一页"]').click()`);
   await at('$[100]');
@@ -76,8 +84,17 @@ module.exports = async function jsonTreeAudit({ js, wait, pane = '.task-pane:not
   await press('ArrowLeft');
   await at('$');
   await search('row-5999');
-  await wait(`${count} === 2 && !${pager} && ${tree}.textContent.includes('row-5999')`);
+  // In the inspector, search selects a match without removing the surrounding rows.
+  await wait(`${find('.json-matches')}.textContent.includes('1 / 1 个匹配') && ${path}.textContent === '$[5999]'`);
+  assert.equal(await js(`${selected}.querySelector('.json-field-value').textContent`), '"row-5999"');
   await search('');
+  await wait(`!${find('.json-matches')} && ${count} === 100 && ${path}.textContent === '$[5999]'`);
+  await js(`${selected}.focus()`);
+  await press('Home');
+  await at('$');
+  await press('ArrowLeft');
   await wait(`${count} === 1 && !${pager}`);
-  await js(`${find('[aria-label="编辑原文"]')}.click()`);
+  const source = find('.output-card .document-tabs button[value=input]');
+  await js(`(${source}.checkVisibility() ? ${source} : ${find('.rp-shortcuts button:first-child')}).click()`);
+  await wait(`${find('.input-card .cm-content')}.checkVisibility()`);
 };

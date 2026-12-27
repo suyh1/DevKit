@@ -1,6 +1,6 @@
 // Expand JavaScript replacement tokens against each match, checking the output
 // budget before appending repeated captures, prefixes or suffixes.
-export function replaceMatches(input: string, pattern: RegExp, template: string) {
+export function replaceMatches(input: string, pattern: RegExp, template: string, ranges?: {from:number;to:number}[]) {
   const chunks: string[] = [];
   let size = 0, count = 0, end = 0;
   function append(value: string) {
@@ -12,6 +12,7 @@ export function replaceMatches(input: string, pattern: RegExp, template: string)
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(input))) {
     count++;
+    if (ranges && count<=1000) ranges.push({from:match.index, to:match.index+match[0].length});
     append(input.slice(end, match.index));
     end = match.index + match[0].length;
     tokens ??= template.split(match.groups

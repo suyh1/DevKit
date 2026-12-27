@@ -62,26 +62,31 @@ async function convertYaml(input: string, options: Options): Promise<string> {
   return options.mode === 'json-yaml' ? stringify(value, { lineWidth: 0, aliasDuplicateObjects: false }) : json;
 }
 
-export function parseCsv(input: string, delimiter: string, preserveBlankRecords = false, maxRows = 100_000): string[][] {
+export function parseCsv(input: string, delimiter: string, preserveBlankRecords = false, maxRows = 100_000,
+  onRecord?: (firstLine: number, lastLine: number) => void,
+  onCell?: (from: number, to: number) => void): string[][] {
   const text = input.replace(/^\uFEFF/, '');
   if (!text) throw new Error('请输入 CSV 或 TSV 内容。');
   const rows: string[][] = []; let row: string[] = [], field = '', state: 'plain' | 'quoted' | 'closed' = 'plain', started = false;
-  const cell = () => { row.push(field); field = ''; state = 'plain'; };
-  const line = () => { cell(); rows.push(row); row = []; started = false; if (rows.length > maxRows) throw new Error('最多支持 '+maxRows.toLocaleString('en-US')+' 行，请缩小输入。'); };
+  let firstLine = 1, physicalLine = 1;
+  let cellStart = 0;
+  const cell = (end: number) => { onCell?.(cellStart,end); cellStart=end+1; row.push(field); field = ''; state = 'plain'; };
+  const line = (end: number) => { cell(end); onRecord?.(firstLine, physicalLine); rows.push(row); row = []; started = false; if (rows.length > maxRows) throw new Error('最多支持 '+maxRows.toLocaleString('en-US')+' 行，请缩小输入。'); };
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if (state === 'quoted') {
+      if (char === '\n' || (char === '\r' && text[i + 1] !== '\n')) physicalLine++;
       if (char === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else state = 'closed'; }
       else field += char;
       continue;
     }
-    if (char === delimiter) { cell(); started = true; }
-    else if (char === '\n' || char === '\r') { if (char === '\r' && text[i + 1] === '\n') i++; if (started || field || row.length || preserveBlankRecords) line(); }
+    if (char === delimiter) { cell(i); started = true; }
+    else if (char === '\n' || char === '\r') { if (started || field || row.length || preserveBlankRecords) line(i); if (char === '\r' && text[i + 1] === '\n') i++; cellStart=i+1; firstLine = ++physicalLine; }
     else if (char === '"' && !field && state === 'plain') { state = 'quoted'; started = true; }
     else { if (state === 'closed' || char === '"') throw new Error(`CSV 第 ${rows.length + 1} 条记录的引号格式不正确。`); field += char; started = true; }
   }
   if (state === 'quoted') throw new Error('CSV 引号未闭合。');
-  if (started || field || row.length) line();
+  if (started || field || row.length) line(text.length);
   if (!rows.length) throw new Error('没有可转换的记录。');
   return rows;
 }
@@ -148,7 +153,7 @@ function passwords(options: Options): string {
   }).join('\n');
 }
 
-export async function practicalTransform(id: PracticalToolId, input: string, options: Options): Promise<string> {
+export async function practicalTransform(id: PracticalToolId, input: string, options: Options, details?: import('./analysis/run').AnalysisDetails): Promise<string> {
   if (id === 'yaml') return convertYaml(input, options);
   if (id === 'csv-json') return csvToJson(input, options);
   if (id === 'url-inspect') return inspectUrl(input);
@@ -159,13 +164,23 @@ export async function practicalTransform(id: PracticalToolId, input: string, opt
     const { format } = await import('sql-formatter');
     const language = options.dialect || 'sql';
     if (!['sql', 'mysql', 'postgresql', 'sqlite', 'transactsql', 'plsql'].includes(language)) throw new Error('不支持的 SQL 方言。');
-    return format(input, { language: language as 'sql', keywordCase: options.keywordCase === 'lower' ? 'lower' : options.keywordCase === 'preserve' ? 'preserve' : 'upper', tabWidth: options.indent === '4' ? 4 : 2 });
+    try {
+      return format(input, { language: language as 'sql', keywordCase: options.keywordCase === 'lower' ? 'lower' : options.keywordCase === 'preserve' ? 'preserve' : 'upper', tabWidth: options.indent === '4' ? 4 : 2 });
+    } catch (error) {
+      const position = error instanceof Error && /\bat line (\d+) column (\d+)/i.exec(error.message);
+      if (position) throw new Error('SQL 在第 '+position[1]+' 行第 '+position[2]+' 列附近无法解析，请核对方言、引号或括号。');
+      throw error;
+    }
   }
   const target = options.target ?? '';
   if (options.mode === 'json') {
     const { structuredDiff, filterDiffPaths } = await import('./structured-diff');
-    const changes = structuredDiff(input, target, options.arrayKey || '');
-    return JSON.stringify(options.ignorePaths?.trim() ? filterDiffPaths(changes, options.ignorePaths) : changes, null, 2);
+    const positions = details ? new Map<import('./structured-diff').JsonChange, [number | null, number | null]>() : undefined;
+    const changes = structuredDiff(input, target, options.arrayKey || '', positions);
+    const result = options.ignorePaths?.trim() ? filterDiffPaths(changes, options.ignorePaths) : changes;
+    if (details && positions)
+      details.diff = (Array.isArray(result) ? result : result.changes).map(row => positions.get(row)!);
+    return JSON.stringify(result, null, 2);
   }
   if (target.length > 500_000 || input.length > 500_000) throw new Error('对比文本每侧最多支持 500,000 字符。');
   const { createTwoFilesPatch } = await import('diff');

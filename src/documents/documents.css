@@ -1,0 +1,225 @@
+.task-pane.text-workspace-shell > .document-desk {
+  width: 100%;
+}
+.task-pane.text-workspace-shell > .document-desk:not([data-compact]) .rp-scroll {
+  display: contents;
+}
+.app[data-editor-focus] .task-pane.text-workspace-shell > .document-desk[data-focus] {
+  flex: 1 1 0;
+  max-width: none;
+  overflow: auto;
+  grid-template-rows: auto;
+  min-height: 0;
+}
+.report-desk.document-desk:not([data-compact]) .rp-shortcuts {
+  display: none;
+}
+.document-desk .doc-run .run-actions {
+  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.document-desk .doc-pair {
+  display: grid;
+  align-items: start;
+  gap: 14px;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+}
+.document-desk .doc-pair[data-split='true'] {
+  grid-template-columns: var(--doc-ratio) minmax(0, 1fr);
+  gap: 12px;
+}
+.doc-divider {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: var(--doc-ratio);
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.doc-divider:after {
+  position: absolute;
+  content: '';
+  inset: 0 4px;
+  max-height: 56px;
+  background: var(--line);
+  border-radius: 4px;
+  margin: auto;
+}
+.doc-divider:is(:hover, :focus-visible, :active):after {
+  background: var(--accent);
+}
+.doc-code > header > .rp-line {
+  gap: 4px;
+}
+.doc-filename {
+  max-width: min(55%, 450px);
+  font-size: 13px;
+  color: var(--muted);
+}
+.doc-filename summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-filename[open] {
+  max-width: 100%;
+}
+.doc-filename p {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.task-pane.text-workspace-shell .document-desk .doc-code .editor-body {
+  width: 100%;
+  min-height: 0;
+  flex: none;
+  height: clamp(78px, var(--code-height), min(57dvh, 680px));
+}
+.task-pane.text-workspace-shell .document-desk .doc-code[data-expanded='true'] .editor-body {
+  height: calc(100dvh - 245px);
+  min-height: 260px;
+}
+.doc-code .cm-editor .cm-line.cm-related-line {
+  background-color: var(--tint);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.doc-code .cm-editor .cm-content {padding-block: 13px 14px}
+.doc-code .cm-editor .cm-scroller, .doc-code .cm-line {
+  line-height: 1.6;
+}
+.doc-code .cm-line .cm-code-unit {
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.doc-code > footer {
+  min-height: 36px;
+}
+.document-desk .doc-dictionary {
+  color: var(--muted);
+  font-size: 13px;
+}
+.document-desk .doc-dictionary > .text-button {
+  font-weight: 550;
+}
+:is(.doc-rules, .doc-local-archive) > .action-popover:popover-open {
+  width: min(355px, calc(100vw - 32px));
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+  line-height: 1.55;
+}
+.doc-rules > .action-popover label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.doc-rules .action-popover textarea {
+  resize: vertical;
+  min-height: 80px;
+  max-height: 35dvh;
+}
+.doc-local-archive .action-popover p {
+  padding: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container report (max-width:700px) {
+  .doc-filename {
+    max-width: 100%;
+  }
+  .document-desk .doc-run {
+    gap: 6px;
+  }
+  .document-desk .doc-run kbd {
+    display: none;
+  }
+}
+.config-mark {
+  overflow-wrap:anywhere;
+  max-inline-size:min(100%,42ch);
+}
+.toml-dialog .patch-documents {grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}
+.toml-dialog .patch-documents > [hidden] {display:none}
+.toml-dialog footer > span {min-width:0;flex:1 1 10rem;overflow-wrap:anywhere}
+
+.doc-element-path { overflow-wrap:anywhere;max-width:100%; }
+.doc-preferences:not(:has(strong)){min-width:0;width:fit-content}
+.json-editor-settings .action-popover:not(:has(strong)){width:fit-content;min-width:150px}
+.doc-path-entry { flex:1 1 28rem;min-width:min(100%,16rem) }
+.doc-path-entry label { display:flex;flex:1 1 12rem;align-items:center;gap:10px;min-width:0 }
+.doc-path-entry label input.text-control {flex:1;min-width:0;font:14px var(--font-mono)}
+.doc-path-samples .action-popover button {display:block;text-align:start;padding:9px 12px}
+.doc-matches {min-width:0;max-height:min(64dvh,650px);overflow:auto;scroll-padding:6px}
+.doc-matches > .rp-line {padding:14px}
+.doc-matches article {border-bottom:1px solid var(--line);padding:10px 15px}
+.doc-matches article:last-child {border-bottom:0}
+.doc-matches article[data-selected=true] {background:var(--tint);box-shadow:inset 3px 0 var(--accent)}
+.doc-matches article>button {display:grid;align-items:start;text-align:left;gap:7px;width:100%;height:auto;min-width:0;padding:5px 2px;white-space:normal;overflow-wrap:anywhere;background:transparent;color:var(--text)}
+.doc-matches article > button span {font-size:12px;color:var(--accent)}
+.doc-matches article > button strong {font-size:clamp(20px,1.6vw,28px);line-height:1.35;max-height:12rem;overflow:auto;white-space:pre-wrap;font-weight:600}
+.doc-matches code {font:13px/1.6 var(--font-mono);white-space:pre-wrap}
+
+.doc-code .output-body > :is(.doc-matches,.json-viewer,.sheet-inline-json,.schema-fields,.doc-reading,.env-changes) {width:100%;min-width:0}
+.doc-settings .doc-path-entry label input.text-control {max-width:none}
+.doc-path-entry {max-width:58rem}
+.doc-matches article .rp-line {justify-content:flex-start}
+
+.schema-rows {max-height:min(47vh,520px);overflow:auto}
+.schema-rows > .rp-line {padding:1px 12px;border-bottom:1px solid var(--line);gap:2px;flex-wrap:nowrap}
+.schema-rows > [data-selected=true],.schema-rows > div:hover {background:var(--tint)}
+.report-desk .rp-line .schema-name {flex:1;display:flex;align-items:center;justify-content:flex-start;gap:12px;min-width:0;padding:7px 5px;background:none;color:var(--text);text-align:left;min-height:39px}
+.schema-leaf {width:30px}
+.schema-name code,.schema-issue code,.schema-cause code {overflow-wrap:anywhere;white-space:pre-wrap}
+.schema-name small {color:var(--accent);font:12px var(--font-mono);background:var(--soft);border:1px solid var(--line);padding:3px 6px;border-radius:6px}
+.schema-name span {color:var(--muted);font-size:12px;white-space:nowrap}
+.schema-name span[data-required=true] {color:var(--accent);font-weight:550}
+.schema-issue,.schema-cause {padding:10px 16px;font-size:13px}
+.schema-cause {margin:10px;background:var(--soft);border-radius:10px}
+.schema-cause p {color:var(--muted);font-size:13px;margin:5px 0 0}
+.schema-issue code {flex:1 1 16rem;min-width:0}
+
+.setting-direction {color:var(--text);font-size:13px}
+.setting-values {padding:13px 16px;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.setting-values pre {white-space:pre-wrap;max-height:24vh;overflow:auto;font:13px/1.65 var(--font-mono);margin:5px 0 0;overflow-wrap:anywhere}
+.setting-pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.setting-pair pre {background:var(--soft);padding:10px 14px;border-radius:7px}
+.setting-escapes {padding:5px 0;gap:14px}
+.setting-escapes mark{background:var(--tint);color:var(--accent);padding:2px 4px;border-radius:5px}
+.doc-settings select[aria-label="定位配置键"] {max-width:min(26ch,100%)}
+
+.record-link {padding:10px 15px;font-size:13px}
+.record-link label {display:flex;align-items:center;gap:8px}
+.record-link input[type=number] {width:6rem;min-width:0}
+.record-link p {color:var(--muted);margin:3px 0 0;font-size:13px}
+
+
+.doc-focused-actions:empty { display: none; }
+/* Fill only the explicitly maximized editor. Its scroll container keeps the
+   title, restore button and current selection accessible at every text size. */
+.app[data-editor-focus] .task-pane .document-desk[data-focus]:is([data-tool='json-code'],[data-tool='json'],[data-tool='xml']) > .tool-document {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.document-desk[data-focus]:is([data-tool='json-code'],[data-tool='json']) .rp-scroll > .doc-pair,
+.document-desk[data-focus][data-tool='json'] .doc-code-stack {
+  flex: 1 1 0;
+  align-items: stretch;
+  min-height: 255px;
+  grid-template-rows: minmax(0, 1fr);
+}
+.document-desk[data-focus]:is([data-tool='json-code'],[data-tool='json'],[data-tool='xml']) .doc-code[data-expanded='true'] {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 255px;
+}
+.task-pane.text-workspace-shell .document-desk[data-focus]:is([data-tool='json-code'],[data-tool='json'],[data-tool='xml']) .doc-code[data-expanded='true'] > .editor-body {
+  flex: 1 1 0;
+  min-height: 135px;
+  height: auto;
+}

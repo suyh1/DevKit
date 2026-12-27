@@ -1,0 +1,107 @@
+.contract-summary h2 {
+  font-size: clamp(17px, 1.5cqi, 22px);
+  user-select: text;
+}
+.contract-summary h2 .contract-tag {
+  color: var(--success);
+  padding: 3px 8px;
+  font-size: 13px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  vertical-align: middle;
+  margin-inline-end: 5px;
+}
+.contract-summary .contract-tag[data-impact='true'] {
+  color: var(--error);
+}
+.contract-summary > ul {
+  margin: 10px 0 10px 14px;
+  max-height: 20vh;
+  overflow: auto;
+  padding-inline-start: 21px;
+  user-select: text;
+}
+.contract-summary > ul > li:only-child {
+  list-style: none;
+  margin-inline-start: -19px;
+}
+.contract-summary > p {
+  color: var(--text);
+  padding: 10px var(--rp-pad);
+}
+.contract-files {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.contract-files:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 14px;
+}
+.contract-files .rp-code {
+  max-height: 27vh;
+}
+.contract-issues {
+  display: grid;
+  align-content: start;
+  max-height: 23vh;
+  overflow: auto;
+  padding: 0 12px 8px;
+}
+.contract-issues button.text-button {
+  padding: 7px 9px;
+  text-align: start;
+  justify-content: flex-start;
+  white-space: normal;
+  height: auto;
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.contract-issues b {
+  margin-inline-end: 12px;
+}
+.contract-issues button[aria-current='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+.contract-preview {
+  padding: 14px;
+  max-height: 35vh;
+  overflow: auto;
+  position: relative;
+  user-select: text;
+}
+.contract-preview > div {
+  padding: 8px 10px;
+  margin-top: 10px;
+}
+.contract-preview > div[data-current='true'] {
+  background: var(--tint);
+  border-radius: 8px;
+}
+.contract-preview ul {
+  margin: 5px 0 0;
+}
+@container report (max-width: 720px) {
+  .contract-files {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.contract-more {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 5px var(--rp-pad);
+}
+.contract-more > div {
+  overflow: auto;
+  max-height: 20vh;
+}
+.contract-more code {
+  display: block;
+}
+
+.report-desk[data-tool='openapi-diff'] .rp-pair-files{align-items:start}

@@ -1,17 +1,20 @@
-import { toolClient } from './tool-clients';
+import { resultRoutes, toolClient, type ResultSource } from './tool-clients';
+import DocumentDesk from './documents/DocumentDesk';
+import { documentTools } from './documents/document-context';
+import ReportDesk from './analysis/ReportDesk';
+import { reportTools } from './analysis/report-context';
 import { useActiveCatalog } from './active-catalog';
 import ActionPopover from './ActionPopover';
 import FloatingDetails from './FloatingDetails';
 import type { Notify } from './ToastStack';
 import ToolRecipes from './ToolRecipes';
-import FileChecksums from './FileChecksums';
 import './workbench-extensions.css';
 import ResultSelection from './ResultSelection';
 import SegmentedControl from './SegmentedControl';
 import { MotionDetails, MotionDrop, MotionButton, MotionPresence } from './Motion';
 import { copyText } from './motion-primitives';
 import { modShortcut } from './platform-keys';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent } from 'react';
 import { ArrowLeftRight, ArrowRight, Check, Copy, Download, ClipboardPaste, FlaskConical, Trash2, WrapText, LoaderCircle, AlertCircle, TerminalSquare, Upload, Undo2, Maximize2, Minimize2, Columns2, Rows2, Square, Send, CircleDashed, RefreshCw, CircleStop } from 'lucide-react';
 import CodeEditor from './CodeEditor';
@@ -19,12 +22,10 @@ import type { EditorLanguage } from './CodeEditor';
 import FileMeta from './FileMeta';
 import ToolOptions, { hasPanelOptions } from './ToolOptions';
 import ToolInput from './ToolInput';
-import HttpRequestInput from './HttpRequestInput';
 import ToolResult from './ToolResult';
 import { defaultOptions, tools } from './tools';
 import { byAnalysis, stateDiagramExtension } from './analysis/catalog';
-import UpgradePanel, {Base64Files} from './analysis/UpgradePanel';
-import RegexCases from './analysis/Cases';
+import UpgradePanel from './analysis/UpgradePanel';
 import FileWorkbench from './analysis/FileWorkbench';
 import {largeReports} from './analysis/large-reports';
 import TableFields from './analysis/TableFields';
@@ -32,17 +33,17 @@ import VisualResults from './analysis/VisualResults';
 import AnalysisTable, { AliasPreview } from './analysis/AnalysisTable';
 import type { Options, ToolId } from './tools';
 import type { Preferences, Task } from './workbench';
-import { changeToolOption, pairedAnalysisSample } from './workbench';
+import { changeToolOption } from './workbench';
+import { taskExample } from './task-example';
 import { readText, saveText } from './files';
 import { developerPresentation } from './tool-presentation';
-import { focusVisible, useContentWidth } from './surface-layout';
+import { canFocusResult, focusVisible, useContentWidth } from './surface-layout';
 import { editorSplit, toolFamily } from './tool-layout';
-import './tool-layout.css';
 import { experienceFor } from './tool-experience';
 import { suggestedRecordPath } from './detection';
 import { resultInputOptions } from './tool-routing';
 
-type Props = { onDebug?: (config: string) => void; task: Task; preferences: Preferences; onEdit: (patch: Partial<Task>) => void; onRun: () => void; onCancel: () => void; onNotice: Notify; onSend: (tool: ToolId, text: string, options: Options) => void };
+type Props = { headingActions?: React.ReactNode; cursor?: import('./paused-tasks').TaskCursor; onMaximize?: (id: string, enabled: boolean) => void; onDebug?: (config: string) => void; task: Task; preferences: Preferences; onEdit: (patch: Partial<Task>) => void; onRun: () => void; onCancel: () => void; onNotice: Notify; onSend: (tool: ToolId, text: string, options: Options) => void };
 const statusLabels = { idle: '等待处理', running: '正在处理', success: '已完成', stale: '结果待更新', error: '处理失败', cancelled: '已取消' };
 const statusIcons = { idle: CircleDashed, running: LoaderCircle, success: Check, stale: RefreshCw, error: AlertCircle, cancelled: CircleStop };
 const previewTools = ['json', 'yaml', 'csv-json', 'json-csv', 'jwt', 'regex', 'url-inspect', 'password', 'uuid', 'diff', 'hash', 'hmac', 'timestamp', 'radix', 'css-unit'];
@@ -53,7 +54,7 @@ function countLines(value: string) {
   return lines;
 }
 
-export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCancel, onNotice, onSend, onDebug }: Props) {
+export default function ToolWorkspace({ task, headingActions, cursor, preferences, onEdit, onRun, onCancel, onNotice, onSend, onDebug, onMaximize }: Props) {
   const active = task.toolId, busy = task.status === 'running';
   const tool = tools.find(item => item.id === active)!;
   const experience = experienceFor(active, task.options), workflow = experience.workflow;
@@ -64,13 +65,34 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const [documentTab, setDocumentTab] = useState('input'), [expected, setExpected] = useState('');
   const [undo, setUndo] = useState<Task | null>(null), [fileBusy, setFileBusy] = useState(false), [dragging, setDragging] = useState(false);
   const [destination, setDestination] = useState<ToolId>('base64');
-  const [showOtpSecret, setShowOtpSecret] = useState(false);
+  const [invalidDraft, setInvalidDraft] = useState(false);
   const [swaps, setSwaps] = useState(0);
   const inputFile = useRef<HTMLInputElement>(null), split = useRef<HTMLDivElement>(null);
   const edited = useRef<{ text: string; lines: number } | undefined>(undefined);
   const inputLines = useMemo(() => edited.current?.text === task.input ? edited.current.lines : countLines(task.input), [task.input]);
   const outputLines = useMemo(() => countLines(task.output), [task.output]);
   const sourceEditor = useRef<import('@codemirror/view').EditorView | null>(null);
+  function bindSourceEditor(view: import('@codemirror/view').EditorView | null) {
+    const before = sourceEditor.current;
+    if (!view && before && cursor) {
+      const { anchor, head } = before.state.selection.main;
+      cursor.position = { anchor, head, top: before.scrollDOM.scrollTop, left: before.scrollDOM.scrollLeft };
+    }
+    sourceEditor.current = view;
+    if (!view || !cursor?.focus) return;
+    const position = cursor.position;
+    if (position) {
+      const length = view.state.doc.length;
+      view.dispatch({ selection: { anchor: Math.min(position.anchor, length), head: Math.min(position.head, length) } });
+      view.scrollDOM.scrollTop = position.top;
+      view.scrollDOM.scrollLeft = position.left;
+    }
+    requestAnimationFrame(() => {
+      if (view !== sourceEditor.current || view.dom.closest('[hidden],[inert]')) return;
+      view.focus();
+      cursor.focus = false;
+    });
+  }
   const [errorOffset, setErrorOffset] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
@@ -88,6 +110,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const rightFile = useRef<HTMLInputElement>(null);
   const secondKey = active === 'json-schema' ? 'schema' : 'target';
   const analysis = byAnalysis.get(active);
+  const documentPanel = documentTools.has(active) || !!toolClient(active)?.Document;
   const reportOptions = toolClient(active)?.reportOptions?.(task.options);
   const compareFiles = active === 'diff' || (active === 'env' && task.options.mode === 'compare') || !!analysis?.second;
   const analysisExtension = active === 'secret-scan' && task.options.mode === 'redact' ? 'txt'
@@ -98,6 +121,9 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const secondLabel = reportOptions?.secondary || analysis?.second || ( active === 'json-schema' ? 'JSON Schema' : active === 'env' ? '右侧配置' : '修改后文本');
   const presentation = developerPresentation(active, task.options);
   const inputLanguage: EditorLanguage = presentation?.input ?? (active === 'yaml' ? task.options.mode === 'toml-yaml' ? 'toml' : task.options.mode === 'json-yaml' ? 'json' : 'yaml' : active === 'sql' ? 'sql' : ['json', 'json-code', 'json-csv'].includes(active) ? 'json' : 'text');
+  useLayoutEffect(() => {
+    if (cursor) cursor.language = inputLanguage;
+  }, [cursor, inputLanguage]);
   const outputLanguage: EditorLanguage = presentation?.output ?? (active === 'yaml' ? task.options.mode === 'yaml-toml' ? 'toml' : task.options.mode === 'yaml-json' ? 'json' : 'yaml' : active === 'sql' || analysisExtension === 'sql' ? 'sql' : active === 'diff' ? 'diff' : analysisExtension === 'json' || ['json', 'jwt', 'regex', 'csv-json', 'url-inspect'].includes(active) ? 'json' : 'text');
   const canPreview = (active === 'pseudonym' || tableOutput || reportOptions?.preview || (presentation?.preview ?? previewTools.includes(active))) && !(active === 'yaml' && outputLanguage !== 'json') && !!task.output;
   const currentResult = task.status === 'success';
@@ -107,6 +133,26 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   // Match the text-tool container query, including while resizing out of
   // narrow mode. Measuring the inner scroller would include its scrollbar.
   const workbench = useRef<HTMLDivElement>(null);
+  const restoreScroll = useRef(false);
+  useLayoutEffect(() => {
+    if (!focus) return;
+    const pane = workbench.current?.closest<HTMLElement>('.task-pane');
+    const body = workbench.current?.querySelector<HTMLElement>('.tool-document');
+    const position = [pane?.scrollTop ?? 0, body?.scrollTop ?? 0];
+    onMaximize?.(task.id, true);
+    if (pane) pane.scrollTop = 0;
+    if (body) body.scrollTop = 0;
+    return () => {
+      onMaximize?.(task.id, false);
+      if (!restoreScroll.current) return;
+      restoreScroll.current = false;
+      // Preserve CodeMirror's selection and scroll by keeping both views mounted.
+      requestAnimationFrame(() => {
+        if (pane && !pane.hidden) pane.scrollTop = position[0];
+        if (body?.isConnected) body.scrollTop = position[1];
+      });
+    };
+  }, [focus, onMaximize, task.id]);
   const width = useContentWidth(workbench);
   const divider = editorSplit(width, ratio);
   const narrow = !!width && !divider.available;
@@ -117,19 +163,32 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   const compareSteps = narrow && workflow === 'compare';
   const compareTab = focus || (documentTab === 'target' && workflow !== 'compare' ? 'input' : documentTab);
   const lastStatus = useRef(task.status);
+  const runOrigin = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const origin = runOrigin.current;
+    if (!origin) return;
+    // Disabling the active button blurs it. Respect any intervening focus change.
+    if (busy) {
+      const moved = () => { runOrigin.current = null; };
+      document.addEventListener('focusin', moved, { once: true });
+      return () => document.removeEventListener('focusin', moved);
+    }
+    runOrigin.current = null;
+    if (document.activeElement === document.body && !origin.disabled && origin.getClientRects().length) {
+      focusVisible(origin);
+    }
+  }, [busy]);
+  const [revealResult, setRevealResult] = useState(false);
   useEffect(() => {
     const wasBusy = lastStatus.current === 'running';
     lastStatus.current = task.status;
     if (task.status === 'success') {
       setDocumentTab('output');
-      if (workflow === 'format' && focus === 'input') setFocus('');
-      if (wasBusy && narrow && split.current?.getClientRects().length) {
-        const frame = requestAnimationFrame(() => {
-          const panel = split.current?.querySelector<HTMLElement>('.output-card');
-          if (panel && !panel.contains(document.activeElement)) focusVisible(panel, 'start');
-        });
+      if (focus === 'input') setFocus('');
+      if ((wasBusy || focus === 'input') && (narrow || focus === 'input') && split.current?.getClientRects().length) {
+        // Wait for the next commit: the result may still be inert until focus mode exits.
+        setRevealResult(true);
         setFocus('');
-        return () => cancelAnimationFrame(frame);
       }
     } else if (task.status === 'error') {
       setDocumentTab('input');
@@ -151,6 +210,12 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     if (target === 'json-path') options.path = recordPath;
     onSend(target, task.output, options);
   }
+  const resultSource = { task, blocked: busy || fileBusy, destinations, send: sendResult };
+  const liveResult = useRef<ResultSource | undefined>(undefined);
+  useLayoutEffect(() => {
+    liveResult.current = resultSource;
+    return () => { liveResult.current = undefined; };
+  });
   function jumpTo(area: 'input' | 'target' | 'output') {
     setDocumentTab(area);
     setFocus('');
@@ -173,9 +238,9 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     try {
       const { text, encoding } = await readText(file);
       setUndo(task);
-      if (right) onEdit({ options: { ...task.options, target: text, targetFileName: file.name, targetEncoding: encoding } });
+      if (right) onEdit({ options: { ...task.options, [secondKey]: text, targetFileName: file.name, targetEncoding: encoding } });
       else onEdit({ input: text, fileName: file.name, encoding });
-      setDocumentTab('input'); onNotice(`已导入 ${file.name} · ${encoding}`, 'success');
+      setDocumentTab('input'); if (!reportTools.has(active)&&!documentPanel) onNotice(`已导入 ${file.name} · ${encoding}`, 'success');
     } catch (error) { onNotice(error instanceof Error ? error.message : '文件导入失败', 'error'); }
     finally { setFileBusy(false); }
   }
@@ -197,56 +262,59 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
   function editInput(input: string) { onEdit({ input }); }
   function sample() {
     setUndo(task); setDocumentTab('input');
-    const paired = pairedAnalysisSample(task);
-    if (paired) { onEdit(paired); return; }
-    const alternate: Record<string, string> = {
-      'json:parse': JSON.stringify('{"name":"DevKit","offline":true}'),
-      'base64:decode': '5L2g5aW9IERldktpdA==', 'url:decode': '%E4%BD%A0%E5%A5%BD%20DevKit',
-      'html:decode': '&lt;strong&gt;DevKit &amp; 你好&lt;/strong&gt;',
-      'unicode:decode': '\\u4F60\\u597D DevKit', 'gzip:decompress': 'H4sIAAAAAAACA/NIzcnJBwCCidH3BQAAAA==',
-      'query-string:encode': '{"name":"开发者","tag":["java","react"]}',
-      'env:encode': '{"APP_NAME":"DevKit","PORT":"8080"}',
-      'properties:encode': '{"app.name":"DevKit","welcome":"你好"}',
-      'yaml:json-yaml': '{"name":"DevKit","offline":true}',
-      'yaml:toml-yaml': '[app]\nname = "DevKit"\nports = [80, 81]',
-      'diff:json': '{"id":9007199254740993,"name":"张三","enabled":false}',
-      'state-rbac-verify:rbac': '{"rules":[{"effect":"allow","role":"开发者","action":"read","resource":"文档"}]}',
-      'log-analyze:jsonl': '{"level":"INFO","method":"GET","path":"/health","status":200,"latencyMs":42}',
-      'log-analyze:logfmt': 'level=INFO method=GET path=/health status=200 latency_ms=42',
-      'log-analyze:syslog': '2026-11-29 10:00:00 INFO Health check completed in 42 ms',
-    };
-    const variant = active + ':' + (active === 'log-analyze' ? task.options.format : task.options.mode);
-    onEdit({ input: alternate[variant] ?? presentation?.sample ?? tool.sample, ...(active === 'diff' && task.options.mode === 'json' ? { options: { ...task.options, targetFileName: '', targetEncoding: '', target: '{"id":9007199254740993,"name":"李四","enabled":true}' } } : {}), fileName: undefined, encoding: undefined });
+    onEdit(taskExample(task));
   }
   const runShortcut = modShortcut('↵');
   const findShortcut = modShortcut('F');
   const pasteShortcut = modShortcut('V');
   const editorProps = { wrap: wrapping, tabSize: Number(preferences.indent) };
-  const optionArea = (area: 'toolbar' | 'input' | 'output') => <ToolOptions area={area} toolId={active} options={task.options} busy={busy || fileBusy} onChange={(key, value) => {
+  const optionArea = (area: 'all' | 'toolbar' | 'input' | 'output', keys?: readonly string[]) => <ToolOptions keys={keys} area={area} toolId={active} options={task.options} busy={busy || fileBusy} onChange={(key, value) => {
     if (active === 'ulid' && key === 'mode') setUndo(task);
     onEdit(changeToolOption(task, key, value));
   }} />;
-  const options = optionArea('toolbar');
-  const panelOptions = (area: 'input' | 'output') => hasPanelOptions(active, area)
+  const options=optionArea('toolbar');
+  const panelOptions = (area: 'input' | 'output') => active !== 'json-code' && hasPanelOptions(active, area)
     ? <div className="document-options">{optionArea(area)}</div> : null;
-  const runLabel = experience.action;
+  const runLabel = active === 'text' ? (['dedupe','sort','trim'].includes(task.options.mode) ? '整理行' : ['upper','lower'].includes(task.options.mode) ? '转换大小写' : '转换命名')
+    : active === 'xml' ? task.options.mode === 'compact' ? '压缩 XML' : '整理 XML'
+    : active === 'secret-scan' && task.options.mode === 'redact' ? '生成脱敏文本'
+    : active === 'csv-json' ? '转为 JSON'
+    : active === 'json-csv' ? task.options.delimiter === 'tab' ? '转为 TSV' : '转为 CSV'
+    : (active === 'env' || active === 'properties') && task.options.mode === 'decode' ? '转为 JSON'
+    : active === 'yaml' ? '转为 ' + outputLanguage.toUpperCase()
+    : active === 'repro-anonymize' ? (task.options.mode==='restore'?'生成还原正文':'生成脱敏正文') : experience.action;
   const run = <div className="run-actions">
-    {active === 'http-code' && onDebug && <button className="secondary-button" disabled={busy} onClick={() => onDebug(task.input)}>在 HTTP 调试中打开</button>}
     {(generated || busy) && <button className="secondary-button cancel-run" disabled={!busy} onClick={onCancel}><Square size={13} />取消</button>}
-    <MotionButton trackBusy outcome={task.status === "success" ? "success" : task.status === "error" ? "error" : ""} busy={busy} className="run-button" disabled={busy || fileBusy} onClick={onRun}>
+    <MotionButton trackBusy outcome={task.status === "success" ? "success" : task.status === "error" ? "error" : ""} busy={busy} className="run-button" disabled={busy || fileBusy || invalidDraft} onClick={event => {
+      runOrigin.current = document.activeElement === event.currentTarget ? event.currentTarget : null;
+      onRun();
+    }}>
       {busy ? <LoaderCircle size={15} className="spin" /> : <ArrowRight size={15} />}{busy ? '正在处理' : runLabel}<kbd>{runShortcut}</kbd>
     </MotionButton>
   </div>;
   const inputActions = !generated && <><button className="icon-button" title="导入文本文件" aria-label="导入文本文件" disabled={busy || fileBusy} onClick={() => inputFile.current?.click()}><Upload size={14} /></button><button className="icon-button" title="粘贴" aria-label="粘贴输入内容" disabled={busy || fileBusy} onClick={async () => { try { const text = await navigator.clipboard.readText(); setUndo(task); editInput(text); } catch { onNotice(`请在编辑器内使用 ${pasteShortcut} 粘贴。`); } }}><ClipboardPaste size={14} /></button><button className="icon-button" title="清空输入（可撤销）" aria-label="清空输入" disabled={busy || fileBusy} onClick={() => { setUndo(task); onEdit({ input: '', fileName: undefined, encoding: undefined }); }}><Trash2 size={14} /></button></>;
   const maximize = (area: string) => {
     const label = (focus === area ? "还原" : "最大化") + (area === "input" ? "输入区" : "结果区");
-    return <button className="icon-button" title={label} aria-label={label} onClick={() => setFocus(focus === area ? '' : area)}>{focus === area ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>;
+    return <button className="icon-button" title={label} aria-label={label} onClick={() => {
+      restoreScroll.current = focus === area;
+      setFocus(focus === area ? '' : area);
+    }}>{focus === area ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>;
   };
   const inputHidden = focus === "output" || !focus && (workflow === "format" && compareTab === "output" || compareSteps && compareTab !== "input");
   const outputHidden = focus === "input" || !focus && (
     (compareSteps || workflow === "format") && compareTab !== 'output' ||
     !!family && (!generated || narrow) && !hasOutput && compareTab !== 'output' && !task.error
   );
+  useLayoutEffect(() => {
+    if (!revealResult || focus || outputHidden) return;
+    const panel = split.current?.querySelector<HTMLElement>('.output-card');
+    if (!panel?.getClientRects().length) { setRevealResult(false); return; }
+    const frame = requestAnimationFrame(() => {
+      setRevealResult(false);
+      if (canFocusResult(workbench.current) && !panel.contains(document.activeElement)) focusVisible(panel, 'start');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus, outputHidden, compareTab, task.status, revealResult]);
   const targetHidden = !!focus || compareSteps && compareTab !== 'target';
   const formatSettings = ['json','sql','xml'].includes(active) || !!toolClient(active)?.formatSettings;
   const editorSettings = formatSettings && <ActionPopover className="json-editor-settings" label="编辑器设置" triggerClassName="secondary-button" trigger="编辑器设置" keepOpen>
@@ -254,19 +322,35 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
       </ActionPopover>;
   const StatusIcon = statusIcons[task.status];
   const status = <span className={`task-status status-${task.status}`} role="status"><StatusIcon size={14} aria-hidden="true" />{statusLabels[task.status]}{currentResult && task.elapsed !== null && ` · ${task.elapsed || '<1'} ms`}</span>;
+  const resultRouting = (task.output || currentResult) && <ActionPopover className="result-routing-popover" triggerClassName="secondary-button result-routing-trigger" label="发送到其他工具" trigger={<><Send size={13} /><span>发送到</span></>}><div className="result-routing"><span><Send size={13} />{tool.name} · 整份结果</span><select aria-label="结果发送目标" value={selectedDestination} onChange={event => setDestination(event.target.value as ToolId)}>{destinations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><p>{experienceFor(selectedDestination, { ...defaultOptions[selectedDestination], ...resultInputOptions(active, task.options, selectedDestination, outputLanguage) }).action}</p><button type="button" className="secondary-button" disabled={!currentResult || task.output.length > 2_000_000} onClick={() => sendResult(selectedDestination)}>在新任务中打开<ArrowRight size={13} /></button>{!currentResult ? <small>请重新处理后使用结果</small> : task.output.length > 2_000_000 && <small>超过 2,000,000 字符，请缩小结果后再发送。</small>}</div></ActionPopover>;
+  const resultActions=<>{active!=='json-map' && nextStep && <button type="button" className="result-next" onClick={() => sendResult(nextStep)}>{nextStep === 'json-csv' ? '转为 CSV' : '提取记录'}<ArrowRight size={13} /></button>}{resultRouting}<MotionButton variant="copy" className="icon-button" title={active==='template-render'?'复制合并后的全文':'复制结果'} aria-label={active==='template-render'?'复制合并后的全文':'复制结果'} disabled={!currentResult} onClick={() => void copy(task.output)}><Copy size={14} /></MotionButton><button className="icon-button" title={active==='json-code'?'下载完整文件':'另存结果'} aria-label="导出结果文件" disabled={!currentResult} onClick={() => void download()}><Download size={14} /></button></>;
+  const controls = {
+    task, run, status, headingActions, onRun, onEdit, onCancel,
+    saveUndo: () => setUndo(task), onSample: sample, busy: busy || fileBusy,
+    undo: undo ? () => {
+      onEdit({input:undo.input,options:undo.options,fileName:undo.fileName,encoding:undo.encoding});
+      setUndo(null);
+    } : undefined,
+    inputActions, resultActions, wrap: wrapping, toggleWrap: () => setWrap(!wrapping),
+    tabSize: editorProps.tabSize, copy, download, load, inputFile, targetFile: rightFile, hint: experience.hint,
+  };
+  if (documentPanel) return <DocumentDesk {...controls} resultRouting={resultRouting} toolDescription={tool.description}
+    routes={resultRoutes(resultSource, () => liveResult.current)} renderOptions={keys => optionArea('all', keys)}
+    bindInput={bindSourceEditor} inputLanguage={inputLanguage} outputLanguage={outputLanguage} onNotice={onNotice}
+    onMaximize={onMaximize} errorOffset={errorOffset} onSend={onSend} options={options}
+    onDebug={onDebug} invalidDraft={invalidDraft} onValidityChange={setInvalidDraft}
+    layout={layout ?? preferences.layout} setLayout={setLayout}
+  />;
+  if (analysis && reportTools.has(active)) return <ReportDesk {...controls} spec={analysis}
+    asCsv={text=>onSend('json-csv',text.trimStart().startsWith('[')?text:'['+text+']',{})}
+  />;
   const inputPanel = <section tabIndex={-1} aria-busy={fileBusy || busy} data-mode-hidden={inputHidden} inert={inputHidden} className={`editor-card input-card ${dragging ? 'dragging' : ''}`} onDragOver={event => { event.preventDefault(); if (!busy && !fileBusy && !generated) setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDropCapture={event => dropFile(event)}>
     <MotionDrop active={dragging} /><div className="editor-title"><div className="editor-label"><span className="panel-dot" /><strong key={swaps} className={swaps ? "swap-left" : undefined}>{experience.input}</strong>{!compact && !generated && <small>{inputLanguage.toUpperCase()}</small>}</div><div className="editor-actions">{inputActions}{maximize('input')}</div></div>
     {!formatSettings && panelOptions('input')}
     <input ref={inputFile} type="file" hidden aria-label="选择输入文件" accept={analysis ? undefined : ".json,.jsonl,.ndjson,.yaml,.yml,.csv,.tsv,.sql,.txt,.log,.xml,.md,.js,.ts,.java,.css,.html,.patch,.env,.properties,.scss,.jsx,.tsx,.sh"} onChange={event => { void load(event.target.files?.[0]); event.target.value = ''; }} />
     {generated ? <div className="generator-config"><h2>{active === 'password' ? '按需构造随机密码' : '批量生成唯一标识'}</h2>{options}{active !== 'password' && <label>生成数量<input aria-label={`${active.toUpperCase()} 生成数量`} type="number" min="1" max="1000" disabled={busy} value={task.input} onChange={event => editInput(event.target.value)} /><small>每次 1–1,000 个</small></label>}{run}<small>{active === 'ulid' ? 'ULID 含可见时间，不用于密码或令牌。' : '使用系统安全随机源，生成结果默认不落盘。'}</small></div> : <>
       {task.fileName && <FileMeta name={task.fileName} encoding={task.encoding || '文本'} />}
-      {compact ? <div className="compact-form" onKeyDown={event => { if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement && event.target.type !== 'checkbox' && !busy && !fileBusy) { event.preventDefault(); onRun(); } }}>{active !== 'cron' && <div className="compact-options">{options}</div>}<ToolInput id={active} value={task.input} options={task.options} label={experience.input} placeholder={experience.placeholder} disabled={busy || fileBusy} onChange={editInput} /><div className="compact-run">{run}</div>{active === 'cron' && <details className="cron-preview-options"><summary>预览设置</summary>{options}</details>}</div> : active === 'otp-debug' ? <div className="otp-source"><label>密钥或 otpauth URI
-        <input type={showOtpSecret ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={task.input} readOnly={busy} onChange={e => editInput(e.target.value)} /></label>
-        <button type="button" className="text-button" aria-pressed={showOtpSecret} onClick={() => setShowOtpSecret(!showOtpSecret)}>{showOtpSecret ? '隐藏密钥' : '显示密钥'}</button>
-        {showOtpSecret && <button type="button" className="text-button" disabled={busy || !task.input.trim()} onClick={async () => {
-          try { const { otpBinding } = await import('./analysis/geo-security-extra'); await copy(otpBinding(task.input, task.options)); }
-          catch { onNotice('无法生成绑定链接，请检查密钥与参数。', 'error'); }
-        }}>单独复制绑定链接（含密钥）</button>}</div> : active === 'http-code' ? <HttpRequestInput value={task.input} disabled={busy || fileBusy} onChange={editInput} {...editorProps} /> : <div className="editor-body"><CodeEditor onReady={view => { sourceEditor.current = view; }} label={active === 'diff' ? '原始文本' : '输入内容'} language={inputLanguage} value={task.input} onChange={text => {
+      {compact ? <div className="compact-form" onKeyDown={event => { if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement && event.target.type !== 'checkbox' && !busy && !fileBusy) { event.preventDefault(); onRun(); } }}>{active !== 'cron' && <div className="compact-options">{options}</div>}<ToolInput id={active} value={task.input} options={task.options} label={experience.input} placeholder={experience.placeholder} disabled={busy || fileBusy} onChange={editInput} /><div className="compact-run">{run}</div>{active === 'cron' && <details className="cron-preview-options"><summary>预览设置</summary>{options}</details>}</div> : <div className="editor-body"><CodeEditor onReady={bindSourceEditor} label={active === 'diff' ? '原始文本' : '输入内容'} language={inputLanguage} value={task.input} onChange={text => {
           const doc = sourceEditor.current?.state.doc;
           edited.current = doc ? { text, lines: doc.lines } : undefined;
           editInput(text);
@@ -275,7 +359,7 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     <div className="editor-footer"><span>{generated ? '本地生成' : `${inputLines} 行 · ${task.input.length.toLocaleString()} 字符`}</span><div>{undo && <button disabled={busy || fileBusy} onClick={() => { onEdit({ input: undo.input, options: undo.options, fileName: undo.fileName, encoding: undo.encoding }); setUndo(null); }}><Undo2 size={13} />撤销</button>}{!generated && <button disabled={busy || fileBusy} onClick={sample}><FlaskConical size={13} />示例</button>}</div></div>
   </section>;
   const outputPanel = <section tabIndex={-1} data-mode-hidden={outputHidden} inert={outputHidden} className="editor-card output-card" data-result-state={task.status}><div className="editor-title"><div className="editor-label"><span className="panel-dot" /><strong>{experience.output}</strong>{task.status === 'stale' && task.output && <small className="previous-result">待更新</small>}{canPreview && <SegmentedControl className="result-view-choice" label="结果视图" value={showPreview ? 'preview' : 'source'}
-      options={[{ value: 'source', label: '源码' }, { value: 'preview', label: '预览', disabled: !currentResult }]} onChange={value => setPreview(value === 'preview')} />}</div><div className="editor-actions">{nextStep && <button type="button" className="result-next" onClick={() => sendResult(nextStep)}>{nextStep === 'json-csv' ? '转为 CSV' : '提取记录'}<ArrowRight size={13} /></button>}{(task.output || currentResult) && <ActionPopover className="result-routing-popover" triggerClassName="secondary-button result-routing-trigger" label="发送到其他工具" trigger={<><Send size={13} /><span>发送到</span></>}><div className="result-routing"><span><Send size={13} />来源：{tool.name} · {experience.output}</span><select aria-label="结果发送目标" value={selectedDestination} onChange={event => setDestination(event.target.value as ToolId)}>{destinations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button className="secondary-button" disabled={!currentResult || task.output.length > 2_000_000} onClick={() => sendResult(selectedDestination)}>在新任务中打开 · {experienceFor(selectedDestination, { ...defaultOptions[selectedDestination], ...resultInputOptions(active, task.options, selectedDestination, outputLanguage) }).action}<ArrowRight size={13} /></button>{!currentResult && <small>请重新处理后使用结果</small>}</div></ActionPopover>}<MotionButton variant="copy" className="icon-button" title="复制结果" aria-label="复制结果" disabled={!currentResult} onClick={() => void copy(task.output)}><Copy size={14} /></MotionButton><button className="icon-button" title="另存结果" aria-label="导出结果文件" disabled={!currentResult} onClick={() => void download()}><Download size={14} /></button>{maximize('output')}</div></div>
+      options={[{ value: 'source', label: '源码' }, { value: 'preview', label: '预览', disabled: !currentResult }]} onChange={value => setPreview(value === 'preview')} />}</div><div className="editor-actions">{resultActions}{maximize('output')}</div></div>
     {panelOptions('output')}
     {active === 'json-schema' && task.options.mode !== 'validate' && currentResult && <button className="secondary-button" onClick={() => onEdit({ options: { ...task.options, mode: 'validate', schema: task.output } })}>用此 Schema 校验样本</button>}
     {active === 'regex' && task.options.mode === 'replace' && currentResult && <p className="preview-note">{task.matchCount} 个匹配</p>}
@@ -285,10 +369,12 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
     {currentResult && workflow === 'codec' && <div className="conversion-summary"><span>输入 {task.input.length.toLocaleString()} 字符</span><ArrowRight size={13} /><span>输出 {task.output.length.toLocaleString()} 字符</span><small>差值 {task.output.length - task.input.length >= 0 ? '+' : ''}{(task.output.length - task.input.length).toLocaleString()}</small></div>}
     <div className="editor-footer"><span>{task.output.length.toLocaleString()} 字符 · {outputLanguage.toUpperCase()}</span>{currentResult ? <span className="success-text"><Check size={12} />当前结果</span> : task.output && <span className="previous-result">上次结果</span>}</div>
   </section>;
-  return <div className={`text-workbench workflow-${workflow}`} ref={workbench} data-tool={active} data-family={family} data-format-settings={formatSettings || undefined} data-narrow={narrow || undefined}>
+  return <div className={`text-workbench workflow-${workflow}`} ref={workbench} data-focus={focus || undefined} data-tool={active} data-family={family} data-format-settings={formatSettings || undefined} data-narrow={narrow || undefined}>
     <div className="tool-document">
-    {active === 'hash' && <FileChecksums />}
-    {!generated && !compact && <div className="toolbar">{options}{run}</div>}
+    {!generated && !compact && <div className="toolbar">
+      {focus && <strong className="focus-title" title={task.fileName || tool.name}>{tool.name}{task.fileName && ` · ${task.fileName}`}</strong>}
+      {options}{!narrow && run}
+    </div>}
     {largeReports.has(active) && <FloatingDetails className="workbench-disclosure"><summary>直接分析大文件（单文件最多 128 MiB）</summary><FileWorkbench id={active} preset={task.options}/></FloatingDetails>}
     {analysis && <TableFields id={active} input={task.input} options={task.options} onChange={(key,value)=>onEdit({options:{...task.options,[key]:value}})}/>}
     {analysis && (active==='css-grid'||active==='json-map'||currentResult) && <VisualResults onSelectArea={(from, to) => {
@@ -339,12 +425,11 @@ export default function ToolWorkspace({ task, preferences, onEdit, onRun, onCanc
       {adjustable && <div className="split-handle" role="separator" aria-label="调整输入与结果宽度" aria-orientation="vertical" aria-valuemin={divider.minimum} aria-valuemax={divider.maximum} aria-valuenow={Math.round(divider.ratio)} title="拖动调整左右宽度，双击重置 50%" tabIndex={0} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); setRatio(Math.max(divider.minimum, Math.min(divider.maximum, divider.ratio + (event.key === 'ArrowLeft' ? -2 : 2)))); } }} onDoubleClick={() => setRatio(50)} onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); if (split.current) split.current.dataset.resizing = "true"; }} onPointerMove={event => { if (!event.currentTarget.hasPointerCapture(event.pointerId) || !split.current) return; const rect = split.current.getBoundingClientRect(); setRatio(Math.max(divider.minimum, Math.min(divider.maximum, (event.clientX - rect.left) / rect.width * 100))); }} onPointerUp={event => event.currentTarget.releasePointerCapture(event.pointerId)} onLostPointerCapture={() => { if (split.current) delete split.current.dataset.resizing; }}><span /></div>}
       {outputPanel}
     </div>
-    {active==='regex'&&<RegexCases options={task.options}/>}
-    <UpgradePanel id={active} current={task.input}/>{active==='base64'&&<Base64Files/>}
+    <UpgradePanel id={active} current={task.input}/>
     <ToolRecipes input={task.input} />
     <MotionDetails className="tool-help"><summary>使用提示与边界</summary><p>{experience.hint}</p><p>{tool.description}</p><p>输入上限 2,000,000 字符。正则任务超时 3 秒，其他文本任务 10 秒；可主动取消。JSON 结构预览保留数字原文与重复字段，支持最多 8,000 节点。</p><p>代码编辑器支持 {findShortcut} 查找、撤销与重做；按 Esc 再按 Tab 离开编辑区。拖入文件会替换当前输入，可通过底部“撤销”恢复。</p></MotionDetails>
     </div>
-    <nav className="mobile-task-actions" aria-label="当前任务快捷操作"><button type="button" onClick={() => jumpTo('input')}>{generated ? '参数' : '输入'}</button>
+    <nav className="mobile-task-actions" aria-label="当前任务快捷操作">{narrow && status}<button type="button" onClick={() => jumpTo('input')}>{generated ? '参数' : '输入'}</button>
       {compareSteps && <button type="button" onClick={() => jumpTo('target')}>{active === 'json-schema' ? '定义' : '对照'}</button>}
       <button type="button" onClick={() => jumpTo('output')}>结果</button>{busy
         ? <button type="button" onClick={onCancel}>取消处理</button>

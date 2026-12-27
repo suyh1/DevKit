@@ -1,5 +1,5 @@
 import type { Opt } from './tabular';
-export function grid(input: string, o: Opt) {
+export function readGrid(input: string, o: Opt) {
   const rows = input
     .trim()
     .split(/\r?\n/)
@@ -26,6 +26,11 @@ export function grid(input: string, o: Opt) {
   });
   for (const [name, [x, y, r, b, n]] of bounds)
     if ((r - x + 1) * (b - y + 1) !== n) throw Error('区域 ' + name + ' 必须为一个矩形');
+  return { rows, tracks, gap, bounds };
+}
+
+export function grid(input: string, o: Opt) {
+  const { rows, tracks, gap, bounds } = readGrid(input, o);
   return (
     '.grid {\n  display: grid;\n  gap: ' +
     gap +

@@ -16,16 +16,17 @@ module.exports = async function resultDetails({ js, wait, fill, click, pane }) {
   }
   async function preview(source, name) {
     await importJson(source, name);
-    await js(`${inPane('.run-actions .run-button')}.click()`);
+    await js(`${inPane('.doc-settings .run-button')}.click()`);
     await wait(`!!${inPane('.status-success')} && !!${inPane('[role=tree]')}`);
   }
 
   await preview('{"data":{"orderId":6432738691796608475,"total":9007199254740993},"items":[null]}', 'order.json');
   const tree = pane + ' [role=tree]';
+  await js(`${inPane('.json-field-key[title="$.data"]')}.click()`);
   await wait(`document.querySelector(${JSON.stringify(tree)})?.textContent.includes("6432738691796608475")`);
   const fields = await js(`[...document.querySelectorAll(${JSON.stringify(tree + ' .json-field-value')})]
     .map(el => ({ x: el.getBoundingClientRect().left, height: el.getBoundingClientRect().height }))`);
-  assert.ok(fields.length >= 5 && fields.every(field => field.x === fields[0].x && field.height === 24));
+  assert.ok(fields.length >= 5 && fields.every(field => field.x === fields[0].x && field.height === fields[0].height && field.height >= 24));
   async function copyRaw(value, path, mode = 'normal') {
     // A receipt must belong to this click, even when identical copies follow one another.
     await js(`document.querySelectorAll('.app-toast [aria-label="关闭通知"]').forEach(b=>b.click())`);
@@ -101,7 +102,7 @@ module.exports = async function resultDetails({ js, wait, fill, click, pane }) {
   await click('结构视图', pane + ' .preview-toolbar');
 
   await preview(JSON.stringify(Array.from({ length: 200 }, (_, i) => 'row-' + i)), 'rows.json');
-  await js(`${inPane('.json-field[aria-expanded=false]')}.click()`);
+  await wait(`!!${inPane('.json-field-value.string')}`);
   await js(`{
     const value = ${inPane('.json-field-value.string')};
     value.scrollIntoView({block: 'center'});
@@ -116,7 +117,7 @@ module.exports = async function resultDetails({ js, wait, fill, click, pane }) {
 
   const content = 'x'.repeat(9000);
   await importJson(JSON.stringify(content), 'long.json');
-  await js(`${inPane('.recipe-panel')}.open=true`);
+  await click('工具处理流程',pane);
   await click('用当前原文运行', pane + ' .recipe-panel');
   await wait(`!!${inPane('.recipe-result summary')}`);
   await js(`${inPane('.recipe-result summary')}.click()`);
@@ -126,9 +127,10 @@ module.exports = async function resultDetails({ js, wait, fill, click, pane }) {
   await js(`${inPane('.recipe-result button[aria-label="复制完整输出"]')}.click()`);
   await wait(`${inPane('.recipe-panel')}.textContent.includes('已复制完整结果')`);
   assert.equal(await clipboard.readText(), JSON.stringify(content));
+  await js(`${inPane('[data-scene=batch]')}.click()`);
+  await wait(`!!${inPane('.recipe-exchange')}`);
   await js(`(() => {
     const panel = ${inPane('.recipe-exchange')};
-    panel.open = true;
     const input = panel.querySelector('input[multiple]'), dt = new DataTransfer();
     for (let i = 0; i < 10; i++) dt.items.add(new File([i === 4 ? '{' : '{}'], 'same.json'));
     input.files = dt.files;
@@ -138,6 +140,6 @@ module.exports = async function resultDetails({ js, wait, fill, click, pane }) {
   await click('运行所选 10 份', pane + ' .recipe-panel');
   await wait(`${inPane('.recipe-panel')}.textContent.includes('已处理 10 份，失败 1 份')`);
   await click('仅重试此文件', pane + ' .recipe-panel');
-  await wait(`${inPane('.recipe-panel')}.textContent.includes('已处理 10 份，失败 1 份') && !${inPane('.recipe-panel fieldset')}.disabled`);
+  await wait(`${inPane('.recipe-panel')}.textContent.includes('已处理 10 份，失败 1 份') && !${inPane('.recipe-panel .recipe-body')}.disabled`);
   assert.equal(await js(`${inPane('.recipe-exchange')}.querySelectorAll(':scope > ol > li').length`), 10);
 };

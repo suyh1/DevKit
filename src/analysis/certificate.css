@@ -1,0 +1,285 @@
+.certificate-desk .cert-controls {
+  gap: 10px;
+  font-size: 14px;
+}
+.certificate-desk .inspection-source {
+  flex: 1 1 24rem;
+}
+.certificate-desk .inspection-source strong {
+  min-width: 0;
+  max-width: min(42ch, 100%);
+  font-size: 14px;
+}
+.certificate-desk .inspection-source strong > span:last-child {
+  flex: none;
+}
+.certificate-desk .cert-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 30ch;
+  white-space: nowrap;
+}
+.cert-index input.text-control {
+  width: 7em;
+}
+.cert-index select {
+  max-width: 100%;
+}
+.certificate-desk .cert-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.certificate-desk .cert-cards > .report-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(14px, 1.1vw, 22px);
+  gap: 16px;
+  align-content: start;
+}
+.cert-cards h2 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0;
+}
+.cert-cards .rp-line > svg {
+  color: var(--accent);
+}
+.cert-cards .cert-valid {
+  background: linear-gradient(105deg, var(--success-tint), var(--surface) 85%);
+  --validity: var(--success);
+}
+.cert-cards .cert-valid[data-valid='false'] {
+  background: linear-gradient(105deg, var(--warning-tint), var(--surface) 85%);
+  --validity: var(--warning);
+}
+.cert-cards .cert-valid .rp-line > svg {
+  color: var(--validity);
+}
+.cert-badge {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: var(--soft);
+}
+.cert-valid[data-valid='true'] .cert-badge,
+.cert-domain[data-state='match'] .cert-badge {
+  color: var(--success);
+  background: var(--success-tint);
+}
+.cert-valid[data-valid='false'] .cert-badge,
+.cert-domain[data-state='mismatch'] .cert-badge {
+  color: var(--warning);
+  background: var(--warning-tint);
+}
+.cert-cards .cert-days strong {
+  font-size: clamp(26px, 2.05vw, 36px);
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.cert-days span,
+.cert-bounds span,
+.cert-domain label span,
+.cert-cards p {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.55;
+  margin: 0;
+}
+.cert-valid meter {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  background: var(--line);
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.cert-valid meter::-webkit-meter-bar {
+  background: var(--line);
+  border: none;
+}
+.cert-valid meter::-webkit-meter-optimum-value {
+  background: var(--validity);
+}
+.cert-bounds {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.cert-bounds > div {
+  display: grid;
+  gap: 4px;
+}
+.cert-bounds time {
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+}
+.cert-domain label {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.cert-domain input.text-control {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 7px;
+}
+.cert-domain button.text-button {
+  justify-self: start;
+}
+.cert-identity dl {
+  display: grid;
+  margin: 0;
+}
+.cert-identity dl div {
+  display: grid;
+  grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
+  gap: 16px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.cert-identity dl div:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+.cert-identity dl div:last-child {
+  padding-bottom: 0;
+}
+.cert-identity dt {
+  color: var(--muted);
+}
+.cert-identity dd {
+  margin: 0;
+  font-family: var(--mono, monospace);
+  text-align: end;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cert-identity dd details {
+  max-height: 14rem;
+  overflow: auto;
+}
+.cert-identity dd span {
+  display: block;
+}
+.cert-identity dd summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.cert-print code {
+  font: 500 15px/2.1 var(--mono, monospace);
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+.cert-print code span {
+  display: inline-block;
+  white-space: nowrap;
+}
+.cert-download {
+  font-size: 13px;
+  color: var(--muted);
+}
+.cert-download strong {
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.certificate-desk .file-error {
+  padding: 12px 14px;
+  border: 1px solid var(--danger);
+  font-size: 14px;
+  border-radius: 10px;
+  color: var(--danger);
+}
+@container report (max-width: 960px) {
+  .certificate-desk .cert-cards {
+    gap: 10px;
+  }
+  .certificate-desk .cert-cards > .report-card {
+    padding: 14px;
+    gap: 12px;
+  }
+  .cert-cards h2 {
+    font-size: 15px;
+  }
+  .cert-identity dl div {
+    gap: 8px;
+    font-size: 13px;
+    grid-template-columns: 86px 1fr;
+    padding: 10px 0;
+  }
+  .cert-bounds time {
+    font-size: 13px;
+  }
+  .cert-print code {
+    font-size: 14px;
+    padding: 10px 12px;
+  }
+  .certificate-desk .cert-controls .inspection-source {
+    flex-basis: 100%;
+  }
+}
+@container report (max-width: 715px) {
+  .certificate-desk .cert-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cert-fullname {
+  max-width: 100%;
+  min-width: 0;
+}
+.cert-fullname summary {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+  min-width: 0;
+}
+.cert-fullname summary::after {
+  content: '⌄';
+  font-size: 13px;
+  color: var(--accent);
+}
+.cert-fullname[open] summary::after {
+  transform: rotate(180deg);
+}
+.cert-fullname p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  user-select: text;
+}
+.cert-print code {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12ch, max-content));
+  align-content: start;
+}
+.cert-print code span {
+  width: 12ch;
+  max-width: 100%;
+}
+@container report (min-width: 1150px) {
+  .cert-print code {
+    grid-template-columns: repeat(4, 12ch);
+  }
+}
+@container report (min-width: 720px) and (max-width: 960px) {
+  .cert-identity dd {
+    font-size: 13px;
+  }
+  .cert-identity dl div {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+}

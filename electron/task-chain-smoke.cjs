@@ -10,13 +10,15 @@ module.exports = async function taskChain(win, capture) {
       if (await js('Boolean(' + expression + ')')) return;
       await new Promise(resolve => setTimeout(resolve, 80));
     }
+    await capture?.('task-chain-failure');
+    console.error(await js('({className:document.activeElement.className,selected:getSelection()?.toString().length})'));
     throw Error('任务链检查失败 ' + expression);
   };
   const pane = 'document.querySelector(".task-pane:not([hidden])")';
   const title = name => wait(pane + '?.querySelector("h1")?.textContent === ' + JSON.stringify(name));
   const run = async () => {
     await js(pane + '.querySelector(".run-button").click()');
-    await wait(pane + '.querySelector(".output-card")?.dataset.resultState === "success"');
+    await wait(pane + '.querySelector(".task-status.status-success")');
   };
   const closeChain = async () => {
     for (let remaining = 2; remaining >= 0; remaining--) {
@@ -28,6 +30,20 @@ module.exports = async function taskChain(win, capture) {
     win.setContentSize(width, 844);
     await wait('!!document.querySelector(".smart-open input[type=file]")');
     await capture?.('workbench-' + width);
+    await js(`{
+      const data = new DataTransfer();
+      data.items.add(new File(['{"count":3}'], 'valid.json'));
+      data.items.add(new File([], 'empty.txt'));
+      document.querySelector('.smart-open').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));
+    }`);
+    await wait('document.querySelectorAll(".intake-selection .intake-file").length===2');
+    await js('document.querySelector(\'[aria-label="识别文件 empty.txt"]\').click()');
+    await wait('document.querySelector(".intake-file[data-current] [role=alert]")?.textContent.includes("没有可识别")');
+    await capture?.('file-selection-' + width);
+    await js('document.querySelector(\'[aria-label="识别文件 valid.json"]\').click()');
+    await wait('document.querySelector(".smart-open textarea").value.includes("count") && !document.querySelector(".smart-open [role=alert]")');
+    await js('[...document.querySelectorAll(".smart-open button")].find(b=>b.textContent==="清空").click()');
+    await wait('document.activeElement.matches(".smart-open textarea") && !document.querySelector(".intake-selection")');
     await js('document.querySelector(".directory-index button:last-child").click()');
     await wait('!!document.querySelector(".home-catalog:not([inert]) .tool-card") && [...document.querySelectorAll(".home-catalog .tool-card")].every(e=>e.classList.contains("category-color"))');
     await js('document.querySelector(".overview-back").click()');
@@ -41,6 +57,16 @@ module.exports = async function taskChain(win, capture) {
     await wait('[...document.querySelectorAll(".smart-suggestion strong")].some(e=>e.textContent==="JSON 格式化")');
     await js('[...document.querySelectorAll(".smart-suggestion")].find(b=>b.querySelector("strong").textContent==="JSON 格式化").click()');
     await title('JSON 格式化');
+    const editor = pane + '.querySelector(".input-card .cm-content")';
+    await wait(editor);
+    await js(editor + '.focus()');
+    win.webContents.sendInputEvent({type:'keyDown',keyCode:'Right',modifiers:['shift']});
+    win.webContents.sendInputEvent({type:'keyUp',keyCode:'Right',modifiers:['shift']});
+    await wait('getSelection().toString() === "{"');
+    await js('document.querySelector(".home-tab").focus();document.querySelector(".home-tab").click()');
+    await wait('document.querySelector(".home-draft")?.checkVisibility()');
+    await js('document.querySelector(".home-draft").focus();document.querySelector(".home-draft").click()');
+    await wait('document.activeElement === ' + editor + ' && getSelection().toString() === "{"');
     await run();
     await js(pane + '.querySelector(".result-next").click()');
     await title('JSON 路径提取');
@@ -54,8 +80,11 @@ module.exports = async function taskChain(win, capture) {
     await capture?.('task-chain-' + width);
     await js(pane + '.querySelector(".trail-step button").click()');
     await title('JSON 格式化');
-    await js('[...'+pane+'.querySelectorAll(".document-tabs button")].find(b=>b.textContent==="编辑原文")?.click()');
-    await js('[...'+pane+'.querySelectorAll(".editor-footer button")].find(b=>b.textContent==="示例").click()');
+    await js(pane + '.querySelector(".rp-input-menu > button").click()');
+    const sample = '[...'+pane+'.querySelectorAll(".rp-input-menu :popover-open button")].find(b=>b.textContent.trim()==="填入示例")';
+    await wait(sample);
+    await js(sample + '.click()');
+    await wait('!' + pane + '.querySelector(".task-status.status-success")');
     await js('document.querySelector(".top-search").click()');
     await wait('!!document.querySelector(".command-dialog[open] input")');
     await js(`{
@@ -95,7 +124,7 @@ module.exports = async function taskChain(win, capture) {
       })()`);
       await title('JSON 转 CSV');
       assert.equal(await js(pane + '.querySelectorAll(".trail-step").length'), 3);
-      assert.equal(await js(pane + '.querySelector(".output-card").dataset.resultState'), 'stale');
+      assert.equal(await js(pane + '.querySelector(".task-status")?.classList.contains("status-stale")'), true);
       await closeChain();
     }
     await js('document.querySelector(".smart-open-actions .text-button")?.click()');

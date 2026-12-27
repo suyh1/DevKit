@@ -14,6 +14,9 @@ export type TaskStatus = 'idle' | 'running' | 'success' | 'error' | 'stale' | 'c
 export type Task = {
   id: string; toolId: ToolId; provider?:string; input: string; output: string; options: Options;
   fileOnly?:boolean;
+  /** Kept in memory for comparing an edited document with its generated text. */
+  generatedOutput?: string;
+  details?: import('./analysis/run').AnalysisDetails;
   revision?: number;
   source?: { id: string; revision: number; toolId: ToolId };
   originFile?: string;
@@ -53,19 +56,35 @@ export function sameTaskProvider(task: Pick<Task,'toolId'|'provider'>) {
   return !task.provider || task.provider===taskProvider(task.toolId);
 }
 export function createTask(toolId: ToolId, indent = '2', input?: string): Task {
-  return { id: crypto.randomUUID(), toolId, provider:taskProvider(toolId), fileOnly:byAnalysis.get(toolId)?.ext==='file', input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options: { ...defaultOptions[toolId], ...toolClient(toolId)?.defaults, ...(Object.hasOwn(defaultOptions[toolId] ?? {}, 'indent') ? { indent } : {}) }, error: '', elapsed: null, status: 'idle' };
+  const spec = byAnalysis.get(toolId);
+  const options: Options = { ...defaultOptions[toolId], ...toolClient(toolId)?.defaults };
+  if (Object.hasOwn(defaultOptions[toolId] ?? {}, 'indent')) options.indent = indent;
+  if (toolId === 'diff') options.target = '';
+  for (const key of spec?.sampleOnly ?? []) options[key] = '';
+  return {
+    id: crypto.randomUUID(), toolId, provider:taskProvider(toolId), fileOnly:spec?.ext==='file',
+    input: input ?? (['uuid', 'ulid'].includes(toolId) ? '5' : ''), output: '', options,
+    error: '', elapsed: null, status: 'idle',
+  };
 }
 export function editTask(task: Task, patch: Partial<Task>): Task {
+  if (typeof patch.output === 'string' && Object.keys(patch).length === 1 && task.status === 'success' &&
+      byAnalysis.get(task.toolId)?.editableOutput) {
+    const original = task.generatedOutput ?? task.output;
+    return { ...task, output: patch.output, generatedOutput: patch.output === original ? undefined : original,
+      revision: (task.revision ?? 0) + 1, saved: false };
+  }
   return { ...task, ...patch, saved: false, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
 }
 // Populate both panes only when the user requests an example.
 export function pairedAnalysisSample(task: Task): Partial<Task> | undefined {
   const analysis = byAnalysis.get(task.toolId);
-  if (!analysis?.sampleTarget) return;
+  if (!analysis?.sampleTarget && !analysis?.sampleOnly?.length) return;
+  const fields = Object.fromEntries((analysis.sampleOnly ?? []).map(key => [key, analysis.options[key]]));
   const sample = toolClient(task.toolId)?.reportOptions?.(task.options).sampleOptions;
   return {
     input: analysis.sample, fileName: undefined, encoding: undefined,
-    options: { ...task.options, target:analysis.sampleTarget, ...sample, targetFileName: '', targetEncoding: '' },
+    options: { ...task.options, target:analysis.sampleTarget ?? '', ...fields, ...sample, targetFileName: '', targetEncoding: '' },
   };
 }
 export function changeToolOption(task: Task, key: string, value: string): Partial<Task> {

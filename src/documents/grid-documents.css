@@ -1,0 +1,44 @@
+.grid-note {
+  width: 100%;
+}
+.grid-board {
+  min-width: 0;
+  align-self: start;
+}
+.grid-board .preview-note {
+  margin: 0;
+}
+.document-desk[data-tool='css-grid'] .grid-gap input.text-control {
+  width: 8ch;
+  appearance: textfield;
+}
+.document-desk[data-tool='css-grid'] .grid-ratios.text-control {
+  width: 14ch;
+}
+.document-desk[data-tool='css-grid'] .grid-board h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.grid-note strong {
+  font: 600 15px/1.45 var(--font-mono);
+  color: var(--text);
+}
+.grid-note span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.grid-documents .doc-code > footer {
+  padding-block: 5px;
+}
+.grid-documents .output-card:not([data-expanded='true']) .editor-body {
+  max-height: 57dvh;
+}
+@container report (max-width:900px) {
+  .grid-documents .output-card:not([data-expanded='true']) .editor-body {
+    max-height: 46dvh;
+  }
+  .grid-board .grid-canvas {
+    max-height: 45dvh;
+    padding: 10px;
+  }
+}

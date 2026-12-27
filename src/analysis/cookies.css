@@ -1,0 +1,179 @@
+.cookie-fields,
+.cookie-field,
+.cookie-mini-input {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cookie-fields,
+.cookie-mini-input {
+  padding: 13px var(--rp-pad);
+}
+.cookie-fields .cookie-field {
+  font-size: 13px;
+  gap: 5px;
+}
+.cookie-field > span,
+.cookie-mini > span,
+.cookie-mini-input span,
+.cookie-field > small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.cookie-field > small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.cookie-field.cookie-method {
+  width: 7rem;
+}
+.cookie-options,
+.cookie-actions {
+  align-items: end;
+}
+.cookie-actions .cookie-at {
+  flex: 1 1 205px;
+}
+.cookie-field > input {
+  width: 100%;
+}
+.cookie-forms .rp-editor {
+  box-shadow: none;
+  border: 0;
+}
+.cookie-forms .rp-editor > header {
+  min-height: 28px;
+  border: none;
+  padding: 0;
+}
+.cookie-forms .rp-editor h2 {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.cookie-forms .rp-editor > footer {
+  display: none;
+}
+.task-pane.text-workspace-shell .report-desk:not([data-full]) .cookie-forms .rp-editor > .editor-body {
+  height: clamp(76px, calc(1.6em * var(--rp-lines, 1) + 30px), 35vh);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.report-desk[data-full] .cookie-forms {
+  grid-template-columns: 1fr;
+}
+.report-desk[data-full] .cookie-forms > .report-card:last-child {
+  display: none;
+}
+.cookie-forms .rp-editor h2 {
+  user-select: text;
+}
+.cookie-mini,
+.cookie-mini-input {
+  font-size: 13px;
+}
+.cookie-mini-input code {
+  color: var(--text);
+}
+.cookie-check {
+  border-top: 1px solid var(--line);
+  padding: 10px var(--rp-pad);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+.cookie-check:first-of-type {
+  border: 0;
+}
+.cookie-check .response-badge[data-failed='true'] {
+  color: var(--error);
+  background: var(--error-tint);
+}
+.cookie-outcome {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  user-select: text;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.cookie-outcome strong {
+  font: 600 14px var(--font-mono);
+}
+.cookie-check .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-size: 13px;
+  min-height: 30px;
+  white-space: normal;
+  text-align: start;
+}
+.cookie-check details {
+  margin-inline-start: auto;
+  font-size: 13px;
+}
+.cookie-check summary {
+  color: var(--accent);
+  padding: 5px 0;
+}
+.cookie-check details[open] {
+  flex: 1 1 100%;
+}
+.cookie-check dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 10px;
+  padding: 10px 0;
+  user-select: text;
+}
+.cookie-check dt {
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.cookie-check dd {
+  font-family: var(--font-mono);
+}
+@container report (max-width:1020px) {
+  .cookie-fields {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .cookie-forms .report-card > header,
+  .cookie-decisions > header {
+    min-height: 34px;
+    padding-block: 4px;
+  }
+  .cookie-forms .cookie-actions {
+    align-items: center;
+    gap: 6px;
+  }
+  .cookie-forms .cookie-actions .rp-end {
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .cookie-forms .cookie-actions :is(.run-actions, .run-button, .task-status) {
+    flex-shrink: 0;
+  }
+  .cookie-forms .cookie-actions .run-button kbd {
+    display: none;
+  }
+  .cookie-actions .cookie-field.cookie-at {
+    flex-basis: 190px;
+  }
+  .cookie-forms .cookie-field {
+    gap: 2px;
+  }
+  .cookie-check {
+    padding-block: 5px;
+    gap: 7px;
+  }
+  .cookie-check .cookie-outcome {
+    gap: 7px;
+  }
+}

@@ -1,3 +1,4 @@
+import {isOperation, contractSource, type ContractSummary,type ContractIssue} from './contract-source';
 import { csv } from './csv';
 import type { Opt } from './tabular';
 type HarEntry = {
@@ -217,17 +218,25 @@ type Spec = {
   openapi: string;
   paths: Record<string, Record<string, Operation> & { parameters?: Parameter[] }>;
 };
-export async function contract(input: string, o: Opt) {
-  const blocks = await contractBlocks(input, o);
+export async function contract(input: string, o: Opt, summarize?:(result:ContractSummary)=>void) {
+  const blocks = await contractBlocks(input, o, summarize);
   return (
     '# OpenAPI 兼容性报告\n\n' +
     (blocks.join('\n\n') || '本次检查未发现操作、请求参数或响应字段的不兼容变化。')
   );
 }
-export async function contractBlocks(input: string, o: Opt) {
-  const { parse } = await import('yaml'),
-    a: Spec = parse(input),
-    b: Spec = parse(o.target);
+export async function contractBlocks(input:string, o:Opt, summarize?:(result:ContractSummary)=>void) {
+  const {parseDocument,LineCounter}=await import('yaml')
+  function read(source:string) {
+   const lines=new LineCounter()
+   const doc=parseDocument(source,{lineCounter:lines})
+   if(doc.errors.length)throw doc.errors[0]
+   return {doc,lines,data:doc.toJS() as Spec}
+  }
+  const before=read(input),after=read(o.target)
+  const a=before.data,b=after.data
+  const changes:ContractIssue[]=[]
+  let line=3
   if (!a?.openapi || !b?.openapi || !a.paths || !b.paths) throw Error('请提供两份 OpenAPI 3 JSON 或 YAML');
   const external = new Set<string>();
   for (const [label, spec] of [['原版', a], ['新版', b]] as const) {
@@ -266,9 +275,7 @@ export async function contractBlocks(input: string, o: Opt) {
   }
   const blocks: string[] = [];
   for (const [path, item] of Object.entries(a.paths))
-    for (const method of Object.keys(item).filter((k) =>
-      /^(get|post|put|delete|options|patch|head|trace)$/.test(k),
-    )) {
+    for (const method of Object.keys(item).filter(isOperation)) {
       const left = deref(item[method], a),
         next = b.paths[path],
         right = deref(next?.[method], b),
@@ -337,10 +344,21 @@ export async function contractBlocks(input: string, o: Opt) {
           }
         }
       }
-      if (issues.length)
-        blocks.push(
-          '## ' + method.toUpperCase() + ' ' + path + '\n\n' + issues.map((i) => '- ' + i).join('\n'),
-        );
+      if (issues.length) {
+        const title=method.toUpperCase()+' '+path
+        const block='## '+title+'\n\n'+issues.map(i=>'- '+i).join('\n')
+        blocks.push(block)
+        if(summarize){
+          changes.push({title,path,removed:!right,issues,line})
+          line+=block.split('\n').length+1
+        }
+      }
     }
+  if(summarize){
+    const left=await contractSource(input,before.doc,before.lines,a)
+    const right=await contractSource(o.target,after.doc,after.lines,b)
+    const oldNames=new Set(left.names)
+    summarize({left:left.summary,right:right.summary,changes,added:right.names.filter(name=>!oldNames.has(name))})
+  }
   return blocks;
 }

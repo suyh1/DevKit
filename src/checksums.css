@@ -1,0 +1,269 @@
+.checksum-work,
+.checksum-panel,
+.check-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.checksum-work,
+.checksum-panel {
+  container: checks / inline-size;
+}
+.checksum-panel .pc-modal-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.checksum-panel .pc-modal-body > * {
+  flex: none;
+}
+.checksum-panel .pc-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+.checksum-panel .rp-line,
+.checksum-work .rp-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 10px;
+}
+.checksum-panel .rp-end {
+  margin-inline-start: auto;
+}
+.check-start {
+  padding: 28px;
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.check-start h2,
+.check-sources h3,
+.check-start p,
+.checksum-results h2 {
+  font-size: 15px;
+  margin: 0;
+}
+.check-start p,
+.check-pick small,
+.check-feedback {
+  font-size: 14px;
+  color: var(--muted);
+}
+.check-feedback:empty {
+  display: none;
+}
+.check-feedback b {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.check-sources {
+  display: grid;
+  align-items: start;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.check-sources section,
+.check-one label {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  align-content: start;
+  font-size: 14px;
+}
+.check-sources section > .text-button {
+  justify-self: start;
+}
+.check-sources [role='alert'],
+.check-one [data-bad='true'] {
+  color: var(--error);
+}
+.check-one,
+.check-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  font-size: 14px;
+}
+.check-one label {
+  flex: 1 1 400px;
+}
+.check-one input.text-control {
+  width: 100%;
+  font: 14px/1.4 var(--font-mono);
+}
+.check-one strong {
+  color: var(--success);
+  align-self: end;
+  padding-block: 9px;
+}
+.check-pick {
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--soft);
+  padding: 17px;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px 10px;
+  align-items: center;
+  color: var(--accent);
+  font-size: 15px;
+}
+.check-pick small {
+  grid-column: 2;
+}
+.check-pick:hover {
+  background: var(--tint);
+}
+.check-pick:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.checksum-results {
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow: clip;
+}
+.checksum-results > .rp-line {
+  padding: 14px 18px;
+}
+.check-labels,
+.check-track {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(7rem, 0.65fr) minmax(14rem, 1.2fr) minmax(7em, 0.7fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  min-width: 0;
+  width: 100%;
+}
+.check-labels {
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 13px;
+}
+.check-scroll {
+  max-height: min(63dvh, 780px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.in-dialog .check-scroll {
+  max-height: min(39dvh, 450px);
+}
+.check-track {
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  background: none;
+  color: var(--text);
+  white-space: normal;
+  font-size: 14px;
+  min-height: 60px;
+}
+.check-item + .check-item {
+  border-top: 1px solid var(--line);
+}
+.check-item[data-expanded='true'],
+.check-track:hover {
+  background: var(--tint);
+}
+.check-track:focus-visible {
+  outline-offset: -3px;
+}
+.check-track span:first-child,
+.check-track code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.check-track b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.check-track code,
+.check-full code {
+  font: 14px/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.check-track svg {
+  flex: none;
+}
+.check-track strong {
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  justify-self: start;
+}
+.check-track strong[data-state='清单一致'] {
+  background: var(--success-tint);
+  color: var(--success);
+}
+.check-track strong:is([data-state='清单不一致'], [data-state='缺少文件']),
+.check-counts [data-warn='true'] {
+  background: var(--warning-tint);
+  color: var(--warning);
+}
+.check-full {
+  padding: 0 18px 10px;
+  font-size: 14px;
+}
+.check-full p {
+  margin: 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.checksum-results footer {
+  font-size: 13px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+@container checks (max-width: 780px) {
+  .check-labels {
+    display: none;
+  }
+  .check-track {
+    grid-template-columns: minmax(0, 1fr) minmax(8em, auto);
+    gap: 7px;
+    padding: 12px;
+  }
+  .check-track > code:before {
+    content: 'HEX · 64 字符';
+    color: var(--muted);
+    font: 12px var(--font-ui);
+  }
+  .check-sources {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container checks (max-width: 480px) {
+  .check-track {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .check-track > code {
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .check-labels {
+    display: none;
+  }
+  .check-full {
+    padding-inline: 12px;
+  }
+}

@@ -11,6 +11,9 @@ export interface AnalysisSpec {
   description: string;
   sample: string;
   sampleTarget?: string;
+  sampleOnly?: string[];
+  editableOutput?: boolean;
+  sources?: [string,string];
   ext: string;
   largeFile?:boolean;
   table?:{columns:number;details:number;label:string};
@@ -26,6 +29,7 @@ export function stateDiagramExtension(options: Options) {
 export const analysisTools = [
   define({
     id: 'reconcile',
+    sampleOnly: ['target'],
     inputLabel: '基准表', outputLabel: '对账明细', action: '核对两表',
     name: '双表业务键对账',
     english: 'Table Reconciliation',
@@ -59,7 +63,7 @@ export const analysisTools = [
     description: '按一列或多列分组，统计数量、合计、均值和极值，导出透视表。',
     sample: '城市,商品,金额\n杭州,梨,12\n北京,梨,9\n杭州,苹果,16',
     ext: 'csv',
-    options: { keys: '城市', value: '金额', aggregate: 'sum' },
+    options: { keys: '城市', value: '金额', aggregate: 'sum', precision: '', headers: 'first' },
     labels: {
       keys: '分组字段（逗号分隔）',
       value: '数值列',
@@ -114,7 +118,8 @@ export const analysisTools = [
   }),
   define({
     id: 'intervals',
-    inputLabel: '第一组时间区间', outputLabel: '交集、并集与空档', action: '计算区间',
+    sampleOnly: ['target'],
+    inputLabel: 'A 组', outputLabel: '交集、并集与空档', action: '计算区间',
     name: '时间区间集合',
     english: 'Time Interval Sets',
     category: '时间与数值',
@@ -123,10 +128,11 @@ export const analysisTools = [
     ext: 'csv',
     options: { target: '2026-01-01T10:00Z / 2026-01-01T13:00Z' },
     labels: {},
-    second: '第二组区间',
+    second: 'B 组',
   }),
   define({
     id: 'git-ignore',
+    sampleOnly: ['target'],
     inputLabel: '忽略规则', outputLabel: '路径与命中规则', action: '检查路径',
     name: 'Git 忽略规则解释',
     english: 'gitignore',
@@ -140,6 +146,8 @@ export const analysisTools = [
   }),
   define({
     id: 'npm-lock-diff',
+    sources: ['旧锁文件','新锁文件'],
+    sampleOnly: ['target'],
     inputLabel: '基准 package-lock.json', outputLabel: '依赖版本差异', action: '比较依赖版本',
     name: 'npm 依赖版本比较',
     english: 'package-lock diff',
@@ -156,6 +164,7 @@ export const analysisTools = [
   }),
   define({
     id: 'changelog',
+    editableOutput: true,
     inputLabel: '提交记录', outputLabel: 'Markdown 更新说明', action: '整理更新说明',
     name: 'Git 中文更新说明',
     english: 'Conventional Changelog',
@@ -169,6 +178,8 @@ export const analysisTools = [
   }),
   define({
     id: 'sbom-diff',
+    sampleOnly: ['target'],
+    sources: ['旧清单','新清单'],
     inputLabel: '基准 CycloneDX 清单', outputLabel: '组件与许可证差异', action: '比较组件',
     name: 'SBOM 组件比较',
     english: 'CycloneDX Diff',
@@ -204,7 +215,7 @@ export const analysisTools = [
     english: 'Design Tokens',
     category: '颜色与设计',
     description: '将分层令牌或 DTCG $value 转成 CSS 变量，支持维度和引用，检查名称冲突。',
-    sample: '{"color":{"brand":{"$value":"#185abd"}},"space":{"md":{"$value":{"value":16,"unit":"px"}}}}',
+    sample: JSON.stringify({ color: { brand: { $value: '#185abd' } }, space: { md: { $value: { value: 16, unit: 'px' } } } }, null, 2),
     ext: 'css',
     options: { format: 'css' },
     labels: {
@@ -217,6 +228,7 @@ export const analysisTools = [
   }),
   define({
     id: 'i18n-diff',
+    sampleOnly: ['target'],
     inputLabel: '基准语言资源', outputLabel: '字段与消息差异', action: '校对资源',
     name: '多语言资源校对',
     english: 'ICU Locale Diff',
@@ -256,6 +268,7 @@ export const analysisTools = [
   }),
   define({
     id: 'spring-config',
+    sampleOnly: ['target','env'],
     inputLabel: '基础配置', outputLabel: '生效值与覆盖来源', action: '分析覆盖来源',
     name: 'Spring 配置覆盖溯源',
     english: 'Spring Profile YAML',
@@ -290,6 +303,8 @@ export const analysisTools = [
   }),
   define({
     id: 'openapi-diff',
+    sampleOnly: ['target'],
+    sources:['旧契约','新契约'],
     inputLabel: '基准接口契约', outputLabel: '操作兼容性报告', action: '比较接口契约',
     name: 'OpenAPI 兼容性比较',
     english: 'API Contract Diff',
@@ -438,6 +453,7 @@ export const analysisTools = [
   }),
   define({
     id: 'template-render',
+    sampleOnly: ['target'],
     inputLabel: 'CSV、TSV 或 JSON 数据', outputLabel: '逐条渲染结果', action: '渲染模板',
     name: '模板批量渲染生成器',
     english: 'Batch Template Renderer',
@@ -489,6 +505,7 @@ export const analysisTools = [
   }),
   define({
     id: 'route-match',
+    sampleOnly: ['target'],
     inputLabel: '匹配规则', outputLabel: '路径命中与依据', action: '测试匹配',
     name: '路由与通配符匹配测试',
     english: 'Route & Glob Matcher',
@@ -537,7 +554,7 @@ export const analysisTools = [
     description: '按 Twitter、Discord、Sonyflake 或自定义位宽拆解 64 位雪花 ID 时间与节点信息，或批量生成连续 ID。',
     sample: '175928847299117063',
     ext: 'csv',
-    options: { mode: 'parse', preset: 'twitter', datacenter: '1', worker: '1', epoch: '1288834974657', dcBits: '5', workerBits: '5', seqBits: '12' },
+    options: { mode: 'parse', preset: 'twitter', datacenter: '1', worker: '1', baseTimestamp:'', startSequence:'0', epoch: '1288834974657', dcBits: '5', workerBits: '5', seqBits: '12' },
     labels: {
       mode: [
         ['parse', '解析雪花 ID'],
@@ -551,6 +568,8 @@ export const analysisTools = [
       ],
       datacenter: '数据中心 ID',
       worker: '机器 ID',
+      baseTimestamp: '毫秒时间戳',
+      startSequence: '起始序列号',
       epoch: '自定义纪元毫秒',
       dcBits: '数据中心位宽',
       workerBits: '机器位宽',
@@ -659,6 +678,7 @@ export const analysisTools = [
   }),
   define({
     id: 'state-rbac-verify',
+    sampleOnly: ['target'],
     inputLabel: '状态机或权限策略定义', outputLabel: '死角与冲突报告', action: '验证逻辑',
     name: '状态机与权限策略验证',
     english: 'FSM & RBAC Policy Verifier',

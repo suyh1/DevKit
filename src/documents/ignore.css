@@ -1,0 +1,77 @@
+.ignore-paths header span {
+  overflow-wrap: anywhere;
+  max-width: 40%;
+}
+.ignore-paths header input[type='search'] {
+  width: 10rem;
+}
+.path-list,
+.path-reason ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(38vh, 400px);
+  overflow: auto;
+}
+.path-list button,
+.path-reason button {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(4rem, 1fr) auto auto;
+  align-items: center;
+  background: none;
+  text-align: start;
+  width: 100%;
+  min-height: 38px;
+  color: var(--text);
+  border-block-end: 1px solid var(--line);
+  padding: 7px 14px;
+}
+.path-list button:is(:hover, [aria-pressed='true']),
+.path-reason button:is(:hover, [aria-current]) {
+  background: var(--tint);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ignore-paths code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.6 var(--font-mono);
+}
+.path-list span,
+.path-reason span,
+.path-reason p,
+.path-list p {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 5px 0;
+}
+.path-list strong {
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 550;
+}
+.path-list [data-decision='保留'] {
+  color: var(--success, #16834c);
+}
+.path-list [data-decision='无效'] {
+  color: var(--danger);
+}
+.path-reason,
+.path-add,
+.path-list p {
+  padding: 11px 14px;
+  font-size: 13px;
+}
+.path-reason ol {
+  margin-top: 8px;
+  max-height: 24vh;
+}
+.path-reason button {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 33px;
+  padding: 2px 8px;
+}
+.path-add input.text-control {
+  flex: 1;
+  min-width: 120px;
+}

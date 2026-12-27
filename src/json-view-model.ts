@@ -38,6 +38,23 @@ export function initialExpansion(root: JsonNode) {
   return expanded;
 }
 
+/** Select the closest existing value. Missing properties resolve to their
+ * parent, and duplicate object members never silently select a sibling. */
+export function jsonPointerSelection(root: JsonNode, pointer: string) {
+  let current = root;
+  const open = new Set<number>();
+  if (pointer && pointer.startsWith('/')) {
+    for (const token of pointer.slice(1).split('/')) {
+      const name = token.replaceAll('~1', '/').replaceAll('~0', '~');
+      const children = current.children.filter(child => child.key === name);
+      open.add(current.start);
+      if (children.length !== 1) break;
+      current = children[0].node;
+    }
+  }
+  return { start: current.start, open };
+}
+
 export function matchingRows(rows: ViewRow[], query: string) {
   const matches = new Set<number>();
   for (const row of rows) {
@@ -76,4 +93,36 @@ export function jsonTreePage(visible: ViewRow[], selected: number) {
   const page = Math.floor(Math.max(0, index - 1) / treePageSize);
   const start = treePageStart(page);
   return { page, pages, start, active: visible[index], items: visible.slice(start, treePageStart(page + 1)) };
+}
+
+// The editor uses the row ordinal as well as the display path. Identical
+// object keys may have different source locations and original number tokens.
+export type JsonSelection = { node: JsonNode; key: string; path: string; index: number; pointer: string };
+export function inspectRow(row: ViewRow, index: number): JsonSelection {
+  const parts: string[] = [];
+  for (let step: ViewRow | null = row; step?.parent; step=step.parent) {
+    parts.push(step.key.replaceAll('~','~0').replaceAll('/','~1'));
+  }
+  return { node:row.node, key:row.key, path:row.path, index, pointer:parts.reverse().map(v=>'/'+v).join('') };
+}
+export function inspectionStart(node:JsonNode, selected?: ViewRow) {
+  const open = new Set([node.start]);
+  if (selected) {
+    for (let parent = selected.parent; parent; parent = parent.parent) open.add(parent.node.start);
+    return { start: selected.node.start, open };
+  }
+  const array = node.children.find(child=>child.node.kind==='array'&&child.node.children.length>0&&child.node.children.length<=10)?.node;
+  if (array) open.add(array.start);
+  return { start: (array??node.children[0]?.node??node).start, open };
+}
+export function findValueRow(rows:ViewRow[],offset:number){
+  let left=0,right=rows.length;
+  while(left<right){
+    const mid=(left+right)>>>1;
+    if(rows[mid].node.start<=offset)left=mid+1;
+    else right=mid;
+  }
+  const current=rows[Math.max(0,left-1)];
+  if(current&&offset<current.node.end&&current.node.kind==='value')return current;
+  return rows[left]??current;
 }

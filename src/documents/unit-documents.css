@@ -1,0 +1,185 @@
+.document-desk[data-tool='css-unit'] .rp-settings :is(input.text-control, select) {
+  font-variant-numeric: tabular-nums;
+  min-height: 34px;
+  height: auto;
+}
+.document-desk[data-tool='css-unit'] .rp-settings input.text-control {
+  width: 9ch;
+  appearance: textfield;
+}
+.document-desk[data-tool='css-unit'] .rp-settings select {
+  min-width: 76px;
+}
+.document-desk[data-tool='css-unit'] .rp-settings .unit-pair {
+  gap: 6px;
+}
+.unit-summary {
+  font-size: 14px;
+  color: var(--muted);
+}
+.doc-rail .unit-summary > .text-button {
+  justify-content: flex-start;
+}
+.unit-sheet {
+  font-variant-numeric: tabular-nums;
+}
+.unit-scroll {
+  overflow: auto;
+  max-height: min(620px, 61dvh);
+  overscroll-behavior-x: contain;
+  scroll-padding-top: 46px;
+}
+.unit-sheet table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  table-layout: fixed;
+  min-width: 340px;
+}
+.unit-sheet :is(th, td) {
+  height: 46px;
+  padding: 5px clamp(8px, 1.8cqw, 24px);
+  text-align: right;
+  font: 14px/1.4 var(--font-mono);
+  border-bottom: 1px solid var(--line);
+}
+.unit-sheet th {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+.unit-sheet th:first-child {
+  text-align: left;
+  width: clamp(62px, 9%, 112px);
+}
+.unit-sheet thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--soft);
+  height: 38px;
+}
+.unit-sheet :is(th, td):last-child {
+  width: clamp(60px, 12%, 140px);
+}
+.unit-sheet tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.unit-sheet tbody tr:is(:hover, :focus-within, [data-current='true']) {
+  background: var(--tint);
+}
+.unit-sheet tr[data-current='true'] th {
+  color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.unit-sheet td label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 100%;
+}
+.unit-sheet td input.text-control {
+  text-align: right;
+  height: 32px;
+  font: inherit;
+  width: clamp(94px, 12cqw, 164px);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 8px;
+}
+.unit-sheet td input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.unit-equation {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.unit-equation code {
+  color: var(--text);
+  font-size: 14px;
+  user-select: text;
+}
+.doc-patch.clamp-dialog {
+  width: min(92vw, 784px);
+  --rp-pad: 16px;
+}
+.clamp-endpoints {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+}
+.clamp-endpoints fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  border: 1px solid var(--line);
+  padding: 10px 14px 15px;
+  border-radius: 12px;
+}
+.clamp-endpoints legend {
+  font-size: 14px;
+  padding: 0 6px;
+  font-weight: 600;
+}
+.clamp-endpoints label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+}
+.clamp-endpoints label span {
+  color: var(--muted);
+}
+.clamp-endpoints label input.text-control {
+  width: 100%;
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.clamp-preview {
+  font-variant-numeric: tabular-nums;
+}
+.clamp-preview input[type='range'] {
+  display: block;
+  min-height: 30px;
+  margin: 12px 16px 0;
+  width: calc(100% - 32px);
+  accent-color: var(--accent);
+}
+.clamp-type {
+  line-height: 1.18;
+  padding: 18px 16px;
+  user-select: text;
+  font-weight: 500;
+}
+.clamp-preview .clamp-formula {
+  border-top: 1px solid var(--line);
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--muted);
+  justify-content: space-between;
+  gap: 12px;
+}
+.clamp-preview .clamp-formula strong {
+  font-size: 15px;
+  color: var(--text);
+}
+.clamp-preview .clamp-formula pre {
+  margin: 0;
+  white-space: pre-wrap;
+  user-select: text;
+  font: 14px/1.5 var(--font-mono);
+  color: var(--text);
+}
+@container report (max-width:720px) {
+  .unit-sheet :is(th, td) {
+    padding-inline: 7px;
+  }
+  .unit-sheet :is(th, td):last-child {
+    padding-inline-end: 12px;
+  }
+}

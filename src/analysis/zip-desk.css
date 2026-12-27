@@ -1,0 +1,193 @@
+.task-pane.text-workspace-shell > .zip-desk {
+  width: 100%;
+}
+.zip-desk .rp-scroll {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.zip-sources {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  gap: 10px 18px;
+}
+.zip-source {
+  gap: 6px;
+  font-size: 13px;
+}
+.zip-source > .local-file-picker[data-expanded='true'] {
+  width: 100%;
+}
+.zip-source:has(.local-file-picker[data-expanded='true']) {
+  flex: 1 0 100%;
+}
+.zip-source > strong {
+  max-width: min(32ch, 100%);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zip-source > small,
+.zip-source > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.zip-source .local-file-picker[data-expanded='false'] .file-drop-target {
+  color: var(--accent);
+  padding: 3px 7px;
+  min-height: 32px;
+}
+.zip-desk .file-run-actions {
+  margin: 0 0 0 auto;
+}
+.zip-result-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+.zip-result-grid[data-pair='true'] {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 26%);
+}
+.zip-reason dl {
+  padding: var(--rp-pad);
+  display: grid;
+  gap: 16px;
+}
+.zip-reason dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.zip-reason dd {
+  white-space: pre-wrap;
+  user-select: text;
+  max-height: 16dvh;
+  overflow: auto;
+  margin-block-start: 4px;
+}
+.zip-reason > p {
+  margin: 0 var(--rp-pad) var(--rp-pad);
+  padding: 11px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--text);
+}
+.zip-reason > header {
+  align-items: baseline;
+}
+.zip-reason h2 {
+  flex: 1 1 min(175px, 100%);
+}
+.zip-state {
+  display: inline-flex;
+  font-size: 13px;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.zip-state[data-value='变更'] {
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--warning);
+}
+.zip-state[data-value='删除'] {
+  background: color-mix(in srgb, var(--error) 10%, transparent);
+  color: var(--error);
+}
+.zip-state[data-value='新增'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.zip-inventory > .rp-table {
+  scroll-padding-inline: 10px;
+  max-height: min(62dvh, 620px);
+}
+.zip-inventory .rp-table :is(td, th) {
+  padding: 8px 14px;
+  vertical-align: middle;
+}
+.zip-inventory input[type='search'] {
+  width: min(210px, 100%);
+}
+.zip-states {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  gap: 3px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.zip-states button {
+  font-size: 13px;
+  padding: 4px 10px;
+  min-height: 28px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+.zip-states button[aria-pressed='true'] {
+  color: var(--text);
+  box-shadow: var(--shadow);
+  background: var(--surface);
+  font-weight: 600;
+}
+.zip-path {
+  background: none;
+  color: var(--text);
+  padding: 3px 0;
+  display: block;
+  width: 100%;
+  text-align: start;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.zip-inventory tr:has(.zip-path) {
+  cursor: pointer;
+}
+.zip-result-grid[data-pair='true'] table {
+  min-width: 600px;
+  table-layout: fixed;
+}
+.zip-result-grid[data-pair='true'] :is(td, th) {
+  width: 14%;
+  max-width: none;
+}
+.zip-result-grid[data-pair='true'] :is(td, th):nth-child(2) {
+  width: 30%;
+}
+.zip-inventory > footer {
+  gap: 6px;
+  min-height: 49px;
+}
+.zip-inventory > footer .analysis-pagination {
+  margin: 0;
+}
+@container report (max-width:1040px) {
+  .zip-result-grid[data-pair='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .zip-reason dl {
+    grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  }
+  .zip-inventory .rp-table :is(td, th) {
+    padding-inline: 10px;
+  }
+  .zip-inventory > .rp-table {
+    max-height: 45dvh;
+  }
+}
+@container report (max-width:650px) {
+  .zip-result-grid[data-pair='false'] table {
+    min-width: 36rem;
+  }
+  .zip-inventory .rp-table th,
+  .zip-inventory .rp-table td code {
+    white-space: nowrap;
+  }
+  .zip-source > strong {
+    max-width: min(185px, 48vw);
+  }
+}

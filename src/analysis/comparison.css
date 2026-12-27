@@ -1,0 +1,120 @@
+.rp-pair-files {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+  flex: 1 1 680px;
+}
+.rp-pair-files > .rp-line {
+  min-width: 0;
+  gap: 5px;
+}
+.rp-pair-files .rp-file {
+  max-width: min(100%, 240px);
+  min-width: 0;
+}
+.rp-pair-files > .rp-line > span,
+.lock-count,
+.dependency-scope {
+  color: var(--muted);
+  font-size: 13px;
+}
+.rp-pair-files button:first-child {
+  color: var(--text);
+  font-weight: 600;
+}
+.report-desk .dependency-scope {
+  gap: 12px;
+}
+.dependency-scope label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dependency-scope select {
+  max-width: min(46vw, 22rem);
+}
+.dependency-scope input.text-control {
+  width: 13rem;
+  max-width: 100%;
+}
+.lock-package code,
+.lock-versions code,
+.lock-path code {
+  font: 13px/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.lock-package h2 code {
+  font-size: 15px;
+  font-weight: 600;
+}
+.lock-package .rp-table td {
+  width: 25%;
+  min-width: 80px;
+}
+.lock-package .rp-table button {
+  white-space: normal;
+  text-align: start;
+}
+.change-kind {
+  font-size: 13px;
+  font-weight: 520;
+  color: var(--accent);
+}
+.change-kind[data-change='新增'] {
+  color: var(--success, #148457);
+}
+.change-kind:is([data-change='移除'], [data-change='删除']) {
+  color: var(--danger);
+}
+.lock-path,
+.lock-versions {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+.lock-versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 20vh;
+  overflow: auto;
+}
+.lock-versions code {
+  background: var(--tint);
+  padding: 3px 6px;
+  border-radius: 5px;
+}
+.lock-excerpts p {
+  color: var(--muted);
+  margin: 12px;
+  font-size: 13px;
+}
+@container (max-width:630px) {
+  .rp-pair-files {
+    grid-template-columns: 1fr;
+  }
+  .lock-package .rp-table td {
+    min-width: 68px;
+  }
+}
+
+.component-report .rp-table code {
+  font: 13px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.component-report .rp-table :is(td, th) {
+  width: 25%;
+  min-width: 72px;
+}
+.component-report .change-kind[data-change='许可变更'] {
+  color: var(--warning, var(--text));
+}
+.inventory-item {
+  padding: 6px 14px;
+  font-size: 13px;
+}

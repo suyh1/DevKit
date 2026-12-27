@@ -1,0 +1,209 @@
+.rp-settings .base-pair {
+  gap: 8px;
+}
+.base-pair label.rp-line,
+.base-group.rp-line {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.base-group input {
+  margin: 0;
+}
+.base-lengths {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--tint);
+}
+.base-lengths > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.base-lengths dd {
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.base-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.base-grid[data-stacked] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.base-grid .base-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.base-grid .base-entry header > span {
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.task-pane .document-desk .base-entry textarea.text-control {
+  display: block;
+  width: calc(100% - 2 * var(--rp-pad));
+  min-width: 0;
+  margin: 12px var(--rp-pad);
+  height: auto;
+  field-sizing: content;
+  min-height: 44px;
+  max-height: 32dvh;
+  font: 600 23px/1.46 var(--mono, monospace);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: vertical;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 4px 0;
+}
+.task-pane .document-desk .base-entry textarea.text-control:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.base-entry textarea::placeholder {
+  font-size: 18px;
+  font-weight: 400;
+}
+.base-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.base-primary,
+.base-other {
+  padding: 14px var(--rp-pad);
+  min-width: 0;
+}
+.base-primary {
+  display: grid;
+  gap: 11px;
+  background: linear-gradient(114deg, var(--tint), var(--surface) 88%);
+}
+.base-primary .rp-line span,
+.base-other .rp-line span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.base-primary .rp-line strong {
+  font-size: 12px;
+  color: var(--accent);
+}
+.base-result h2 {
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 0;
+  font-size: 16px;
+}
+.base-result code {
+  display: block;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 30dvh;
+  font: 600 17px/1.55 var(--mono, monospace);
+}
+.base-primary code {
+  font-size: clamp(26px, 2vw, 36px);
+  line-height: 1.35;
+}
+.base-other {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(10rem, auto) minmax(0, 1fr);
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+}
+.base-other code {
+  text-align: end;
+}
+.base-others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.base-others .base-other {
+  /* Leave the longest value a full row when its unbroken width needs it. */
+  flex: 1 1 max-content;
+  max-width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  align-content: start;
+}
+.base-others .base-other code {
+  text-align: start;
+}
+@container report (max-width: 950px) {
+  .base-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .base-primary {
+    gap: 6px;
+  }
+  .base-primary,
+  .base-other {
+    padding-block: 10px;
+  }
+  .task-pane .document-desk .base-entry textarea.text-control {
+    margin-block: 8px;
+    font-size: 20px;
+    min-height: 36px;
+  }
+}
+@container report (max-width: 530px) {
+  .base-other {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .base-other code {
+    text-align: start;
+  }
+}
+
+@container report (max-width: 950px) {
+  .base-others {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .base-grid[data-stacked] .base-result {
+    gap: 10px;
+  }
+  .base-grid[data-stacked] .base-entry footer {
+    display: none;
+  }
+  .base-grid[data-stacked] .base-entry header {
+    padding-block: 5px;
+  }
+  .base-grid[data-stacked] .base-entry textarea.text-control {
+    margin-block: 7px;
+  }
+  .base-grid[data-stacked] .base-result .report-card > footer {
+    padding-block: 7px;
+  }
+  .base-grid[data-stacked] .base-other {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 12px;
+    padding-block: 7px;
+  }
+  .base-grid[data-stacked] .base-other code {
+    font-size: 15px;
+  }
+  .base-grid[data-stacked] .base-other > .rp-line {
+    gap: 7px;
+  }
+}

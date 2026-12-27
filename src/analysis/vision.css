@@ -1,0 +1,237 @@
+.task-pane.text-workspace-shell > .vision-desk {
+  width: 100%;
+  max-width: 1650px;
+  gap: 12px;
+}
+.vision-desk .vision-source {
+  gap: 8px 12px;
+}
+.vision-desk .vision-source:not(:has(.vision-file)) .local-file-picker {
+  width: 100%;
+}
+.vision-desk .vision-source > .local-file-picker {
+  flex: none;
+  max-width: 100%;
+}
+.vision-desk .vision-source .local-file-picker[data-expanded='false'] .file-drop-target {
+  padding: 5px 9px;
+}
+.vision-desk .vision-source [data-expanded='false'] small {
+  display: none;
+}
+.vision-source > img {
+  object-fit: contain;
+  border-radius: 7px;
+}
+.vision-desk .vision-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  max-width: min(40cqw, 44rem);
+}
+.vision-file strong {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  user-select: text;
+}
+.vision-file span,
+.vision-actions > span,
+.vision-desk [role='status'] {
+  color: var(--muted);
+  font-size: 13px;
+}
+.vision-source .vision-actions {
+  justify-content: flex-end;
+}
+.vision-desk [role='status'] {
+  overflow-wrap: anywhere;
+}
+.vision-comparison {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.vision-comparison[data-inspect='true'] {
+  grid-template-columns: minmax(0, 1fr) clamp(18rem, 27%, 25rem);
+}
+.vision-inspector.report-card {
+  gap: 16px;
+  padding: 20px;
+}
+.vision-desk .vision-inspector select {
+  width: 100%;
+  max-width: 100%;
+}
+.vision-inspector label {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.vision-inspector input[type='range'] {
+  padding: 0;
+  border: 0;
+  accent-color: var(--accent);
+  width: 100%;
+}
+.vision-desk .vision-stage > header {
+  padding: 8px 14px;
+}
+.vision-desk .vision-zoom {
+  gap: 4px;
+}
+.vision-zoom button[aria-label='使用原始尺寸'] {
+  font-variant-numeric: tabular-nums;
+}
+.vision-desk .vision-zoom .text-button[aria-pressed='true'] {
+  background: var(--tint);
+  border-radius: 7px;
+}
+.vision-view {
+  position: relative;
+  --vision-cell: color-mix(in srgb, var(--muted) 6%, var(--surface));
+  background: conic-gradient(
+      var(--vision-cell) 0 25%,
+      transparent 25% 50%,
+      var(--vision-cell) 50% 75%,
+      transparent 75%
+    )
+    0/20px 20px;
+}
+.vision-labels {
+  position: absolute;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  top: 12px;
+  left: 16px;
+  right: 16px;
+  z-index: 1;
+  pointer-events: none;
+}
+.vision-labels span {
+  display: block;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tint) 94%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.vision-viewport {
+  overflow: auto;
+  height: clamp(315px, calc(100dvh - 378px), 930px);
+  overscroll-behavior: contain;
+  border: 1px solid transparent;
+}
+.vision-viewport:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.vision-viewport > .vision-pan {
+  width: max-content;
+  min-width: 100%;
+  height: max-content;
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+.vision-layers {
+  position: relative;
+  user-select: none;
+}
+.vision-layers img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  pointer-events: none;
+}
+.vision-boundary {
+  position: absolute;
+  inset: 0;
+  cursor: ew-resize;
+  touch-action: none;
+  outline: none;
+}
+.vision-boundary i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--accent);
+  transform: translateX(-50%);
+}
+.vision-boundary i svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  padding: 5px;
+  box-sizing: content-box;
+  box-shadow: var(--shadow);
+}
+.vision-boundary:focus-visible i svg {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.vision-stage .vision-statistics {
+  margin-inline-start: auto;
+}
+.vision-statistics summary {
+  color: var(--accent);
+  padding: 4px;
+}
+.vision-statistics p {
+  user-select: text;
+  line-height: 1.8;
+}
+.vision-statistics[open] {
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+@container report (max-width: 940px) {
+  .vision-desk .vision-file {
+    max-width: 50%;
+  }
+  .vision-desk .vision-stage > header {
+    padding: 7px 10px;
+  }
+  .vision-viewport {
+    height: clamp(280px, calc(100dvh - 361px), 680px);
+  }
+  .vision-desk .vision-source {
+    gap: 6px;
+  }
+  .vision-zoom .icon-button {
+    width: 28px;
+    height: 30px;
+  }
+  .vision-desk .vision-zoom {
+    gap: 2px;
+  }
+}
+@container report (max-width: 690px) {
+  .vision-desk .vision-source .vision-actions,
+  .vision-desk .vision-zoom {
+    margin-inline-start: 0;
+    justify-content: flex-start;
+  }
+  .vision-desk .vision-file {
+    max-width: calc(100% - 54px);
+  }
+  .vision-desk .vision-source .vision-actions > span {
+    max-width: 100%;
+    width: 100%;
+  }
+}

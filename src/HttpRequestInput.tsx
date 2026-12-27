@@ -1,19 +1,20 @@
 import { TextInput } from './TextControl';
 import SegmentedControl from './SegmentedControl';
 import { MotionGroup } from './Motion';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import CodeEditor from './CodeEditor';
 import HttpKeyValues from './HttpKeyValues';
 import {
   basicAuthorization,
   createRequestReader,
+  generatorMethod,
   httpHeaderEntries,
   queryRows,
   withAuthorization,
   withHeaderRows,
   withHttpBody,
   withRequestField,
-  withQueryRows
+  withQueryRows,
 } from './http-builder';
 import type { HttpRow } from './http-builder';
 import './http-builder.css';
@@ -26,7 +27,9 @@ export default function HttpRequestInput({
   wrap,
   tabSize,
   onValidityChange,
-  advanced = false
+  quick,
+  generator,
+  advanced = false,
 }: {
   value: string;
   disabled: boolean;
@@ -35,24 +38,42 @@ export default function HttpRequestInput({
   tabSize: number;
   onValidityChange?: (invalid: boolean) => void;
   advanced?: boolean;
+  generator?: {
+    editor: typeof import('./documents/DocumentCode').EditorBody;
+    importCurl: ReactNode;
+    onReady: NonNullable<import('./CodeEditor').CodeEditorProps['onReady']>;
+  };
+  quick?: {
+    submit: ReactNode;
+    settings: ReactNode;
+    upload: ReactNode;
+    attachment: boolean;
+    response: ReactNode;
+    feedback: ReactNode;
+  };
 }) {
   const [mode, setMode] = useState<'form' | 'json'>('form');
-  const [tab, setTab] = useState('params'),
+  const [tab, setTab] = useState(generator ? 'headers' : 'params'),
     [error, setError] = useState('');
   const [params, setParams] = useState<HttpRow[]>([]),
     [headers, setHeaders] = useState<HttpRow[]>([]),
     [form, setForm] = useState<HttpRow[]>([]);
   const [body, setBody] = useState(''),
     [kind, setKind] = useState<BodyKind>('json');
-  const [authKind, setAuthKind] = useState('bearer'),
+  const [authKind, setAuthKind] = useState('none'),
     [token, setToken] = useState(''),
     [username, setUsername] = useState(''),
     [password, setPassword] = useState('');
+  const detachedBody = useRef<string | undefined>(undefined);
+  const [addBody, setAddBody] = useState(false);
   const emitted = useRef<string | null>(null);
   const read = useMemo(() => createRequestReader(advanced), [advanced]);
   const { config, reason } = useMemo(() => {
-    try { return { config: read(value) }; }
-    catch (error) { return { reason: error instanceof Error ? error.message : '配置无效' }; }
+    try {
+      return { config: read(value) };
+    } catch (error) {
+      return { reason: error instanceof Error ? error.message : '配置无效' };
+    }
   }, [read, value]);
   function sync(source: string) {
     try {
@@ -60,7 +81,7 @@ export default function HttpRequestInput({
       setParams(queryRows(typeof url === 'string' ? url : ''));
       setHeaders(headers);
       const raw = fields.get('body')?.raw;
-      const type = headers.find(row => row.key.toLowerCase() === 'content-type')?.value ?? '';
+      const type = headers.find((row) => row.key.toLowerCase() === 'content-type')?.value ?? '';
       const nextKind = type.includes('application/x-www-form-urlencoded')
         ? 'form'
         : type.includes('json')
@@ -69,9 +90,12 @@ export default function HttpRequestInput({
             ? 'text'
             : 'json';
       const text = raw ? (raw.startsWith('"') ? (JSON.parse(raw) as string) : raw) : '';
+      detachedBody.current = undefined;
+      setAddBody(false);
       setBody(text);
       setKind(nextKind);
       setForm(nextKind === 'form' ? formRows(text) : []);
+      setAuthKind('none');
       setToken('');
       setUsername('');
       setPassword('');
@@ -100,7 +124,7 @@ export default function HttpRequestInput({
     if (config) attempt(() => withRequestField(config, key, next));
   }
   function syncHeader(source: string, name: string) {
-    const active = read(source).headers?.filter(row => row.key.toLowerCase() === name.toLowerCase()) ?? [];
+    const active = read(source).headers?.filter((row) => row.key.toLowerCase() === name.toLowerCase()) ?? [];
     // A body/auth change must not discard unrelated, temporarily invalid header rows.
     setHeaders((current) => {
       const index = current.findIndex((row) => row.enabled && row.key.toLowerCase() === name.toLowerCase());
@@ -111,6 +135,7 @@ export default function HttpRequestInput({
   }
   function changeBody(text: string, nextKind = kind) {
     if (!config) return;
+    if (generator) setAddBody(true);
     setBody(text);
     attempt(() => {
       const next = withHttpBody(config, text, nextKind);
@@ -140,26 +165,89 @@ export default function HttpRequestInput({
   function formRows(text: string): HttpRow[] {
     return [...new URLSearchParams(text)].map(([key, value]) => ({ key, value, enabled: true }));
   }
-  return (
-    <div className="request-builder">
-      <MotionGroup className="request-input-tabs">
-        <button
-          aria-pressed={mode === 'form'}
-          onClick={() => {
-            if (mode !== 'form') sync(value);
-            setMode('form');
-          }}
+  const hasAuth = headers.some((row) => row.enabled && row.key.toLowerCase() === 'authorization');
+  const method = String(config?.method || 'GET').toUpperCase();
+  const payload = config?.fields.get('body')?.raw;
+  const bodyAllowed = !['GET', 'HEAD'].includes(method);
+  const withBody = !!payload && !['null', '""'].includes(payload);
+  function changeMethod(next: string) {
+    if (!generator || !config) {
+      update('method', next);
+      return;
+    }
+    const changed = generatorMethod(config, next, detachedBody.current);
+    detachedBody.current = changed.detached;
+    emit(changed.source);
+  }
+  const address = config && (
+    <div className="http-address">
+      <label>
+        <span className={quick || generator ? 'sr-only' : undefined}>HTTP 方法</span>
+        <select
+          aria-label="HTTP 方法"
+          disabled={disabled}
+          value={String(config.method || 'GET').toUpperCase()}
+          onChange={(event) => changeMethod(event.target.value)}
         >
-          请求表单
-        </button>
-        <button aria-pressed={mode === 'json'} disabled={bodyPending} onClick={() => setMode('json')}>
-          配置 JSON
-        </button>
-      </MotionGroup>
+          {[
+            ...new Set([
+              'GET',
+              'POST',
+              'PUT',
+              'PATCH',
+              'DELETE',
+              'HEAD',
+              'OPTIONS',
+              String(config.method || 'GET').toUpperCase(),
+            ]),
+          ].map((method) => (
+            <option key={method}>{method}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <span className={quick || generator ? 'sr-only' : undefined}>请求 URL</span>
+        <TextInput
+          aria-label="请求 URL"
+          spellCheck={false}
+          autoComplete="off"
+          disabled={disabled}
+          value={typeof config.url === 'string' ? config.url : ''}
+          onChange={(event) => {
+            const next = withRequestField(config, 'url', event.target.value);
+            setParams(queryRows(event.target.value));
+            emit(next);
+          }}
+          placeholder="https://example.com/api/users"
+        />
+      </label>
+      {quick?.submit}
+    </div>
+  );
+  const modes = (
+    <MotionGroup className="request-input-tabs">
+      <button
+        aria-pressed={mode === 'form'}
+        onClick={() => {
+          if (mode !== 'form' && !generator) sync(value);
+          setMode('form');
+        }}
+      >
+        请求表单
+      </button>
+      <button aria-pressed={mode === 'json'} disabled={bodyPending} onClick={() => setMode('json')}>
+        配置 JSON
+      </button>
+    </MotionGroup>
+  );
+  const ContentEditor=generator?.editor??CodeEditor;
+  const request = (
+    <>
       <div className="request-json motion-mode" hidden={mode !== 'json' && !!config} inert={mode !== 'json' && !!config}>
         {!config && <p className="preview-note">{reason} 请先在配置 JSON 中修正，原文未改动。</p>}
-        <div className="editor-body">
-          <CodeEditor
+        <div className={generator?"generator-json":"editor-body"}>
+          <ContentEditor
+            onReady={generator?.onReady}
             label="输入内容"
             language="json"
             value={value}
@@ -172,45 +260,14 @@ export default function HttpRequestInput({
       </div>
       {config && (
         <div className="request-form motion-mode" hidden={mode === 'json'} inert={mode === 'json'}>
-          <div className="http-address">
-            <label>
-              HTTP 方法
-              <select
-                aria-label="HTTP 方法"
-                disabled={disabled}
-                value={String(config.method || 'GET').toUpperCase()}
-                onChange={(event) => update('method', event.target.value)}
-              >
-                {[
-                  ...new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', String(config.method || 'GET').toUpperCase()])
-                ].map((method) => (
-                  <option key={method}>{method}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              请求 URL
-              <TextInput
-                aria-label="请求 URL"
-                disabled={disabled}
-                value={typeof config.url === 'string' ? config.url : ''}
-                onChange={(event) => {
-                  const next = withRequestField(config, 'url', event.target.value);
-                  setParams(queryRows(event.target.value));
-                  emit(next);
-                }}
-                placeholder="https://example.com/api/users"
-              />
-            </label>
-          </div>
+          {!quick && address}
           {advanced ? (
             <>
               <div className="http-edit-tabs" aria-label="请求编辑区域">
                 {[
                   ['params', `参数 ${params.filter((row) => row.key && row.enabled).length}`],
                   ['headers', `请求头 ${headers.filter((row) => row.key && row.enabled).length}`],
-                  ['auth', '鉴权'],
-                  ['body', '正文']
+                  generator ? ['auth', hasAuth ? '鉴权 · 已设置' : '鉴权'] : ['body', quick?.attachment ? '正文 · 附件' : '正文'],
                 ].map(([id, label]) => (
                   <button className="text-button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
                     {label}
@@ -239,125 +296,178 @@ export default function HttpRequestInput({
                   }}
                 />
               )}
-              {tab === 'auth' && (
+              {(!generator || tab === 'auth') && (
                 <div className="http-auth">
-                  <div className="choice-field">
-                    <span>鉴权类型</span>
-                    <SegmentedControl label="鉴权类型" value={authKind} disabled={disabled}
-                      options={[{ value: 'bearer', label: 'Bearer Token' }, { value: 'basic', label: 'Basic Auth' }, { value: 'none', label: '无鉴权' }]} onChange={setAuthKind} />
-                  </div>
-                  {authKind === 'bearer' && (
-                    <label>
-                      Token
-                      <TextInput
-                        aria-label="Bearer Token"
-                        type="password"
-                        autoComplete="off"
-                        value={token}
+                  <label className="http-auth-choice">
+                    认证方式
+                    <select
+                      aria-label="鉴权类型"
+                      value={authKind}
+                      disabled={disabled}
+                      onChange={(event) => setAuthKind(event.target.value)}
+                    >
+                      <option value="none">{hasAuth ? '保留请求头中的鉴权' : '无认证'}</option>
+                      <option value="bearer">Bearer Token</option>
+                      <option value="basic">Basic Auth</option>
+                      {hasAuth && <option value="remove">移除鉴权</option>}
+                    </select>
+                  </label>
+                  {authKind !== 'none' && (
+                    <div className="http-auth-editor">
+                      {authKind === 'bearer' && (
+                        <label>
+                          Token
+                          <TextInput
+                            aria-label="Bearer Token"
+                            type="password"
+                            autoComplete="off"
+                            value={token}
+                            disabled={disabled}
+                            onChange={(event) => setToken(event.target.value)}
+                          />
+                        </label>
+                      )}
+                      {authKind === 'basic' && (
+                        <>
+                          <label>
+                            用户名
+                            <TextInput
+                              aria-label="Basic 用户名"
+                              autoComplete="off"
+                              value={username}
+                              disabled={disabled}
+                              onChange={(event) => setUsername(event.target.value)}
+                            />
+                          </label>
+                          <label>
+                            密码
+                            <TextInput
+                              aria-label="Basic 密码"
+                              type="password"
+                              autoComplete="off"
+                              value={password}
+                              disabled={disabled}
+                              onChange={(event) => setPassword(event.target.value)}
+                            />
+                          </label>
+                        </>
+                      )}
+                      <button
+                        className="secondary-button"
                         disabled={disabled}
-                        onChange={(event) => setToken(event.target.value)}
-                      />
-                    </label>
+                        onClick={() =>
+                          attempt(() => {
+                            const next = withAuthorization(
+                              config,
+                              authKind === 'bearer'
+                                ? 'Bearer ' + token
+                                : authKind === 'basic'
+                                  ? basicAuthorization(username, password)
+                                  : '',
+                            );
+                            syncHeader(next, 'Authorization');
+                            if (authKind === 'remove') setAuthKind('none');
+                            return next;
+                          })
+                        }
+                      >
+                        应用到请求头
+                      </button>
+                      <p className="preview-note">应用后更新 Authorization。保存明文请求时会包含该请求头。</p>
+                    </div>
                   )}
-                  {authKind === 'basic' && (
-                    <>
-                      <label>
-                        用户名
-                        <TextInput
-                          aria-label="Basic 用户名"
-                          autoComplete="off"
-                          value={username}
-                          disabled={disabled}
-                          onChange={(event) => setUsername(event.target.value)}
-                        />
-                      </label>
-                      <label>
-                        密码
-                        <TextInput
-                          aria-label="Basic 密码"
-                          type="password"
-                          autoComplete="off"
-                          value={password}
-                          disabled={disabled}
-                          onChange={(event) => setPassword(event.target.value)}
-                        />
-                      </label>
-                    </>
-                  )}
-                  <button
-                    className="secondary-button"
-                    disabled={disabled}
-                    onClick={() =>
-                      attempt(() => {
-                        const next = withAuthorization(
-                          config,
-                          authKind === 'bearer' ? 'Bearer ' + token : authKind === 'basic' ? basicAuthorization(username, password) : ''
-                        );
-                        syncHeader(next, 'Authorization');
-                        return next;
-                      })
-                    }
-                  >
-                    应用到请求头
-                  </button>
-                  <p className="preview-note">显式应用后写入 Authorization；可在请求头中检查或修改。</p>
                 </div>
               )}
-              {tab === 'body' && (
+              {generator && bodyAllowed && !withBody && !addBody && (
+                <button type="button" disabled={disabled} className="text-button add-code-body" onClick={() => setAddBody(true)}>
+                  添加请求正文
+                </button>
+              )}
+              {(generator ? withBody || (bodyAllowed && addBody) : tab === 'body') && (
                 <div className="http-body">
-                  <div className="feature-toolbar">
-                    <div className="choice-field">
-                      <span>正文类型</span>
-                      <SegmentedControl label="正文类型" value={kind} disabled={disabled}
-                        options={[{ value: 'json', label: 'JSON' }, { value: 'text', label: '纯文本' }, { value: 'form', label: '表单 URL Encoded' }]} onChange={nextKind => {
-                        setKind(nextKind);
-                        setError('');
-                        if (nextKind === 'form') setForm(formRows(body));
-                        if (body) changeBody(body, nextKind);
-                      }} />
-                    </div>
-                    <button
-                      className="text-button"
-                      disabled={disabled}
-                      onClick={() => {
-                        const node = config.fields.get('body');
-                        setBody('');
-                        setForm([]);
-                        setError('');
-                        if (node) emit(value.slice(0, node.start) + '""' + value.slice(node.end));
-                      }}
-                    >
-                      清空正文
-                    </button>
-                  </div>
-                  {kind === 'form' ? (
-                    <HttpKeyValues
-                      label="表单字段"
-                      rows={form}
-                      disabled={disabled}
-                      onChange={(rows) => {
-                        setForm(rows);
-                        changeBody(
-                          new URLSearchParams(rows.filter((row) => row.enabled && row.key).map((row) => [row.key, row.value])).toString(),
-                          'form'
-                        );
-                      }}
-                    />
+                  {quick?.upload}
+                  {quick?.attachment ? (
+                    <p className="preview-note">发送时使用附件表单。关闭上传可继续编辑原正文。</p>
                   ) : (
-                    <div className="http-body-editor">
-                      <CodeEditor
-                        label="HTTP 请求正文"
-                        language={kind === 'json' ? 'json' : 'text'}
-                        value={body}
-                        onChange={changeBody}
-                        readOnly={disabled}
-                        wrap={wrap}
-                        tabSize={tabSize}
-                      />
-                    </div>
+                    <>
+                      <div className="feature-toolbar">
+                        <div className="choice-field">
+                          <span>正文类型</span>
+                          <SegmentedControl
+                            label="正文类型"
+                            value={kind}
+                            disabled={disabled}
+                            options={[
+                              { value: 'json', label: 'JSON' },
+                              { value: 'text', label: '纯文本' },
+                              { value: 'form', label: '表单 URL Encoded' },
+                            ]}
+                            onChange={(nextKind) => {
+                              setKind(nextKind);
+                              setError('');
+                              if (nextKind === 'form') setForm(formRows(body));
+                              if (body) changeBody(body, nextKind);
+                            }}
+                          />
+                        </div>
+                        <button
+                          className="text-button"
+                          disabled={disabled}
+                          onClick={() => {
+                            const node = config.fields.get('body');
+                            setAddBody(false);
+                            setBody('');
+                            setForm([]);
+                            setError('');
+                            if (node) emit(value.slice(0, node.start) + '""' + value.slice(node.end));
+                          }}
+                        >
+                          清空正文
+                        </button>
+                      </div>
+                      {kind === 'form' ? (
+                        <HttpKeyValues
+                          label="表单字段"
+                          rows={form}
+                          disabled={disabled}
+                          onChange={(rows) => {
+                            setForm(rows);
+                            changeBody(
+                              new URLSearchParams(
+                                rows.filter((row) => row.enabled && row.key).map((row) => [row.key, row.value]),
+                              ).toString(),
+                              'form',
+                            );
+                          }}
+                        />
+                      ) : (
+                        <div className="http-body-editor">
+                          <ContentEditor
+                            label="HTTP 请求正文"
+                            language={kind === 'json' ? 'json' : 'text'}
+                            value={body}
+                            onChange={changeBody}
+                            readOnly={disabled}
+                            wrap={wrap}
+                            tabSize={tabSize}
+                          />
+                        </div>
+                      )}
+                      {generator ? (
+                        <p className="preview-note">
+                          {bodyAllowed ? '正文类型会同步到 Content-Type。' : 'GET / HEAD 不支持正文，请清空或更换方法。'}
+                        </p>
+                      ) : (
+                        <p className="preview-note">JSON 保留大整数原文；GET / HEAD 请清空正文。类型会同步 Content-Type。</p>
+                      )}
+                    </>
                   )}
-                  <p className="preview-note">JSON 保留大整数原文；GET / HEAD 请清空正文。类型会同步 Content-Type。</p>
                 </div>
+              )}
+              {quick?.attachment && tab !== 'body' && (
+                <button className="text-button" onClick={() => setTab('body')}>
+                  正在使用附件表单 · 查看正文
+                </button>
               )}
               {(headerProblem || error) && (
                 <p className="task-error" role="alert">
@@ -380,6 +490,45 @@ export default function HttpRequestInput({
           )}
         </div>
       )}
+    </>
+  );
+  if (generator)
+    return (
+      <div className="request-builder code-builder">
+        <div className="rp-line code-modes">
+          {modes}
+          <div className="rp-end">{generator.importCurl}</div>
+        </div>
+        {request}
+      </div>
+    );
+  if (!quick)
+    return (
+      <div className="request-builder">
+        {modes}
+        {request}
+      </div>
+    );
+  return (
+    <div className="request-builder http-quick">
+      {address || (
+        <div className="http-address http-source-address">
+          <span>修正配置 JSON 后可以发送</span>
+          {quick.submit}
+        </div>
+      )}
+      {quick.feedback}
+      <div className="http-split">
+        <section className="http-request-card" aria-label="请求参数">
+          <header>
+            <h2>请求参数</h2>
+            {modes}
+            {quick.settings}
+          </header>
+          {request}
+        </section>
+        {quick.response}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,17 @@
 import { expect, it } from 'vitest';
 import { jsonTree } from './result-model';
-import { indexJson, initialExpansion, jsonTreePage, matchingRows, readJsonPreview, treePageStart, visibleJsonRows } from './json-view-model';
+import { inspectRow, inspectionStart, findValueRow, indexJson, initialExpansion, jsonPointerSelection, jsonTreePage, matchingRows, readJsonPreview, treePageStart, visibleJsonRows } from './json-view-model';
 import { jsonMap } from './analysis/tabular';
+
+it('restores a selected child before displaying a remounted inspection tree', () => {
+  const tree = jsonTree('{"id":1,"items":[{"name":"first"},{"name":"second"}]}');
+  const rows = indexJson(tree);
+  const selected = rows.at(-1)!;
+  const initial = inspectionStart(tree, selected);
+  const shown = visibleJsonRows(rows, initial.open, '');
+  expect(jsonTreePage(shown, initial.start).active).toBe(selected);
+  expect(selected.path).toBe('$.items[1].name');
+});
 
 it('keeps source offsets, paths and identical keys distinct when finding a nested value', () => {
   const text = '{"x.y":[{"id":6432738691796608475,"id":1e+09,"中文":null}]}';
@@ -77,4 +87,37 @@ it('applies the tree depth budget to viewing while preserving deeply nested mapp
   const input = '{"data":' + nested + '}';
   expect(readJsonPreview(input)).toBeNull();
   expect(JSON.parse(jsonMap(input, { mapping: '{"deep":"data"}' })).deep).toEqual(JSON.parse(nested));
+});
+
+it('opens the parent chain for response validation paths without guessing duplicate fields', () => {
+  const root = jsonTree('{"list":[{"a/b":{"~name":5},"id":1,"id":2}]}');
+  const rows = indexJson(root);
+  const pick = (pointer: string) => {
+    const chosen = jsonPointerSelection(root, pointer);
+    return visibleJsonRows(rows, chosen.open, '').find(row => row.node.start === chosen.start)?.path;
+  };
+  expect(pick('/list/0/a~1b/~0name')).toBe('$' + '.list[0]["a/b"]["~name"]');
+  expect(pick('/list/0/id')).toBe('$.list[0]');
+  expect(pick('/list/0/missing')).toBe('$.list[0]');
+  expect(pick('')).toBe('$');
+});
+
+it('links exact tokens to the correct occurrence and escapes individual pointer segments', () => {
+  const text = '{"a/b~":[{"id":1,"id":9007199254740993}],"b":0}';
+  const node = jsonTree(text);
+  const rows = indexJson(node);
+  const {start, open} = inspectionStart(node);
+  expect(start).toBe(text.indexOf('['));
+  expect(open.has(start)).toBe(true);
+  const match = findValueRow(rows, text.indexOf('9007') + 2);
+  expect(match.node.raw).toBe('9007199254740993');
+  expect(inspectRow(match, rows.indexOf(match))).toMatchObject({pointer:'/a~1b~0/0/id', index:4});
+  expect(inspectRow(rows[0],0).pointer).toBe('');
+});
+
+it('starts a single-key JSON tree on the only child without opening large arrays', () => {
+  const root = jsonTree('{"offline":true}');
+  expect(inspectionStart(root)).toEqual({start:root.children[0].node.start,open:new Set([root.start])});
+  const withList = jsonTree(JSON.stringify({items:Array(11).fill(true)}));
+  expect([...inspectionStart(withList).open]).toEqual([withList.start]);
 });

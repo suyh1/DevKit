@@ -1,0 +1,304 @@
+.identifier-batch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+.identifier-settings > label,
+.identifier-size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.identifier-settings .number-stepper {
+  width: 134px;
+}
+.identifier-settings .number-stepper input {
+  min-width: 0;
+  text-align: center;
+  border: 0;
+  background: none;
+  font-variant-numeric: tabular-nums;
+  padding-inline: 3px;
+  appearance: textfield;
+}
+.identifier-settings small,
+.identifier-help,
+.identifier-batch > header > span,
+.identifier-cards > footer {
+  font-size: 13px;
+  color: var(--muted);
+}
+.identifier-commands .identifier-help {
+  position: relative;
+}
+.identifier-commands .identifier-help[open] > p {
+  position: absolute;
+  right: 0;
+  z-index: 4;
+  box-shadow: var(--shadow);
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: min(230px, 60vw);
+}
+.identifier-help summary {
+  cursor: pointer;
+}
+.identifier-pages {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.identifier-pages button {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  background: var(--soft);
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.identifier-pages button:hover {
+  background: var(--tint);
+}
+.identifier-pages button[aria-current] {
+  background: var(--accent);
+  color: var(--on-accent, white);
+}
+.identifier-single > .rp-line {
+  padding: 12px var(--rp-pad);
+  gap: 18px;
+}
+.identifier-range {
+  padding: 7px var(--rp-pad);
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.identifier-batch h2 {
+  font-size: 16px;
+  margin: 0;
+  font-weight: 600;
+}
+.identifier-table,
+.identifier-cards {
+  container: idlist / inline-size;
+}
+.identifier-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  max-height: min(70dvh, max(220px, calc(100dvh - 396px)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.identifier-row {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+  grid-template-columns: 4ch minmax(0, 1fr) 34px;
+  padding: 4px 12px;
+  min-height: 43px;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.identifier-table .identifier-row {
+  border-bottom: 1px solid var(--line);
+}
+.identifier-table .identifier-row:nth-child(odd) {
+  border-right: 1px solid var(--line);
+}
+.identifier-table .identifier-row:is(:hover, :focus-within) {
+  background: var(--tint);
+}
+.identifier-value {
+  color: var(--text);
+  font: 15px / 1.5 var(--font-mono);
+  user-select: text;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.identifier-value mark {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+  border-radius: 4px;
+}
+.identifier-cards .identifier-list {
+  gap: 14px;
+  padding: 3px;
+}
+.identifier-cards .identifier-row {
+  grid-template-columns: minmax(0, 1fr) 34px;
+  row-gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+.identifier-cards .identifier-value {
+  grid-column: 1/-1;
+  grid-row: 2;
+  font-size: 17px;
+}
+.identifier-cards > footer {
+  padding-block: 9px;
+}
+.identifier-cards .identifier-range {
+  border-bottom: 0;
+}
+.identifier-batch .analysis-pagination {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+@container idlist (max-width:922px) {
+  .identifier-table .identifier-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .identifier-table .identifier-row:nth-child(odd) {
+    border-right: 0;
+  }
+}
+@container idlist (max-width:900px) {
+  .identifier-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .identifier-value {
+    font-size: 14px;
+  }
+}
+@container report (max-width:900px) {
+  .identifier-row {
+    padding: 4px 8px;
+    gap: 6px;
+    min-height: 40px;
+  }
+  .identifier-single > .rp-line {
+    gap: 10px;
+  }
+  .identifier-batch .analysis-pagination {
+    margin-left: 0;
+  }
+  .identifier-list {
+    max-height: 42dvh;
+  }
+  .identifier-settings .number-stepper {
+    width: 114px;
+  }
+}
+.v7-input > div {
+  padding: var(--rp-pad);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.v7-input textarea.text-control {
+  min-height: 40px;
+  max-height: 23dvh;
+  width: 100%;
+  font: 15px / 1.5 var(--font-mono);
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+}
+.v7-dialog .v7-result {
+  margin-top: 14px;
+}
+.v7-scroll {
+  max-height: 34dvh;
+  overflow: auto;
+}
+.v7-item {
+  padding: 9px var(--rp-pad);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  font-size: 14px;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.v7-item > span {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  min-width: 3ch;
+}
+.v7-item + .v7-item {
+  border-top: 1px solid var(--line);
+}
+
+.pc-dialog.pc-dialog-wide.doc-patch.v7-dialog {
+  width: min(928px, calc(100vw - 32px));
+}
+
+.ulid-millis {
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ulid-millis > label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ulid-millis input.text-control {
+  width: 19ch;
+  max-width: 100%;
+  font: 15px / 1.5 var(--font-mono);
+}
+.ulid-previous,
+.ulid-time,
+.ulid-millis > span {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.ulid-rows {
+  max-height: 60dvh;
+  overflow: auto;
+}
+.report-card.ulid-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  max-height: none;
+  overflow: visible;
+}
+.ulid-results .ulid-reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 10px var(--rp-pad);
+  gap: 5px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.ulid-results .ulid-reading + .ulid-reading {
+  border-top: 1px solid var(--line);
+}
+.ulid-reading[data-invalid='true'] > span {
+  color: var(--error);
+}
+.ulid-reading code {
+  user-select: text;
+}
+@container report (max-width:900px) {
+  .ulid-rows {
+    max-height: 44dvh;
+  }
+  .identifier-settings small {
+    order: 5;
+  }
+  .identifier-settings:has(.field-mode) .rp-end {
+    order: 4;
+  }
+}

@@ -1,0 +1,124 @@
+.risk-scope .action-popover:popover-open {
+  width: min(370px, 86vw);
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+  white-space: normal;
+  line-height: 1.6;
+}
+.risk-results {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.risk-origin,
+.risk-results > header span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.risk-origin strong {
+  color: var(--text);
+  max-width: min(380px, 65%);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.risk-warning {
+  color: var(--warning);
+  font-size: 13px;
+}
+.risk-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 345px), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.risk-group {
+  --risk-color: var(--error);
+  --risk-fill: var(--error-tint);
+}
+.risk-group[data-kind='pii'] {
+  --risk-color: var(--accent);
+  --risk-fill: var(--tint);
+}
+.risk-group header svg {
+  color: var(--risk-color);
+}
+.risk-group header span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.risk-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(57dvh, 540px);
+  overflow: auto;
+  padding: 12px;
+  scroll-padding: 8px;
+}
+.risk-item {
+  display: grid;
+  gap: 6px 16px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--risk-fill) 68%, transparent);
+  border-radius: 8px;
+}
+.risk-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.risk-title b {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+}
+.risk-title b[data-level='高'] {
+  color: var(--error);
+}
+.risk-item code {
+  grid-row: 2;
+  font: 14px/1.55 var(--font-mono);
+  user-select: text;
+  unicode-bidi: isolate;
+}
+.risk-item .text-button {
+  grid-row: 1/3;
+  grid-column: 2;
+  white-space: normal;
+}
+.risk-group footer {
+  padding: 12px 16px;
+  color: var(--text);
+  font-size: 13px;
+}
+.risk-original pre {
+  max-height: 30dvh;
+  overflow: auto;
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px 16px;
+}
+.risk-original mark {
+  background: var(--warning-tint);
+  color: var(--warning);
+  border-bottom: 2px solid currentColor;
+}
+.risk-group .analysis-pagination {
+  padding: 6px 12px;
+}
+@container report (max-width:950px) {
+  .risk-item {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 9px 12px;
+  }
+  .risk-item .text-button {
+    grid-column: auto;
+    grid-row: 3;
+    justify-self: start;
+  }
+}

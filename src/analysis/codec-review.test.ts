@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { transform } from '../tools';
 import { base64File } from '../base64-file';
-import { makeQr } from '../visual-tools';
+import { makeQr, qrMetrics } from '../visual-tools';
 import { httpRaw } from './dev-tools-extra';
 import { parseCustomBinary } from './binary-struct';
 
@@ -41,4 +41,21 @@ it('preserves pair ordering, accumulates repeated keys and sorts numbers natural
   expect(JSON.parse(await transform('query-string','a=1&'.repeat(5000))).a).toHaveLength(5000);
   expect(await transform('text','item12\nitem3',{mode:'sort'})).toBe('item3\nitem12');
   expect(() => makeQr('文'.repeat(1000),{})).toThrow('3000 字节');
+});
+
+it('keeps exported QR modules aligned with a quiet zone on every edge', () => {
+  for (const level of ['L', 'M', 'Q', 'H']) {
+    for (const input of ['https://example.org/', '本地诊断🔍'.repeat(12)]) {
+      const modules = makeQr(input, { level }).getModuleCount();
+      for (const size of [256, 384, 512, 1024]) {
+        const { cell, origin } = qrMetrics(modules, size);
+        const far = size - origin - cell * modules;
+        expect(cell).toBeGreaterThan(0);
+        expect(Number.isInteger(cell)).toBe(true);
+        expect(Number.isInteger(origin)).toBe(true);
+        expect(Math.min(origin, far)).toBeGreaterThanOrEqual(4 * cell);
+        expect(Math.abs(origin - far)).toBeLessThanOrEqual(1);
+      }
+    }
+  }
 });

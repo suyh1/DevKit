@@ -1,0 +1,222 @@
+.document-desk .document-tabs {
+  display: flex;
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  align-items: center;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.document-desk .document-tabs .segmented-control {
+  width: auto;
+}
+.document-desk .json-editor-settings > button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.doc-preferences {
+  display: grid;
+  gap: 12px;
+  width: min(255px, calc(100vw - 54px));
+  padding: 12px;
+  font-size: 14px;
+}
+.doc-preferences .segmented-control {
+  margin-inline-start: auto;
+  max-width: 100%;
+}
+.document-desk .doc-code-stack {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.doc-json .doc-code header h2 {
+  max-width: min(36ch, 100%);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.doc-json .doc-code footer code {
+  color: var(--text);
+  max-width: 100%;
+  max-height: 4lh;
+  overflow: auto;
+}
+.doc-json-selection {
+  min-width: 0;
+}
+.doc-json-selection > .json-viewer {
+  border-radius: 13px;
+  border: 0;
+  --json-row-height: 34px;
+  --json-key-width: clamp(150px, 42%, 280px);
+}
+.doc-inspector .json-viewer:has(> .json-data-scroll) {
+  display: block;
+}
+.doc-inspector .json-field-value {
+  line-height: var(--json-row-height);
+  white-space: nowrap;
+}
+.doc-inspector .json-field:hover {
+  cursor: pointer;
+}
+.doc-inspector .json-columns {
+  display: none;
+}
+.doc-inspector .json-viewer > .json-toolbar {
+  padding: 9px 12px;
+  gap: 8px;
+  align-items: center;
+  min-height: 48px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.doc-inspector .json-toolbar .segmented-control button {
+  font-size: 13px;
+  min-height: 27px;
+}
+.doc-inspector .json-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 149px;
+  max-width: 265px;
+}
+.doc-inspector .json-toolbar input[type='search'] {
+  flex: 1;
+  width: 0;
+  min-height: 30px;
+  padding: 3px 6px;
+  font-size: 13px;
+}
+.doc-inspector .json-field {
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+}
+.doc-inspector .json-field:last-child {
+  border-bottom: none;
+}
+.doc-inspector .json-field .json-field-value {
+  border: none;
+  text-align: right;
+}
+.doc-inspector .json-data-scroll,
+.doc-inspector .table-preview {
+  max-height: min(51dvh, 540px);
+}
+.doc-inspector .json-matches {
+  padding: 6px 9px;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--soft);
+}
+.doc-inspector .json-table-result td[data-selected] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.doc-inspector .json-table-result td button {
+  min-height: 32px;
+}
+.doc-inspector .json-field-value.literal {
+  color: var(--syntax-number);
+}
+.doc-inspector .json-path {
+  padding-block: 9px;
+  font-size: 13px;
+}
+.doc-field-tools {
+  gap: 8px;
+}
+.doc-field-tools > code {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-inline-end: auto;
+}
+.doc-field-tools .result-routing > span {
+  display: block;
+  max-height: 4lh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.json-field-actions .action-popover > strong {
+  display: block;
+  max-width: min(230px, 70vw);
+  font-size: 13px;
+  padding: 5px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.doc-patch.pc-dialog {
+  width: min(1440px, calc(100vw - 52px));
+}
+.doc-patch .pc-modal-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-content: start;
+}
+.doc-patch .patch-options {
+  min-width: 0;
+}
+.doc-patch .patch-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--accent);
+  padding: 5px;
+  cursor: pointer;
+}
+.doc-patch .patch-file:focus-within {
+  outline: 2px solid var(--accent);
+}
+.patch-documents {
+  display: grid;
+  align-items: start;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(321px, 100%), 1fr));
+}
+.patch-editor {
+  height: clamp(62px, var(--code-height), min(36dvh, 380px));
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 0 0 12px 12px;
+}
+.patch-editor :is(.motion-editor-stage, .code-editor, .cm-editor) {
+  height: 100%;
+}
+.doc-patch .report-card header > span {
+  max-width: min(250px, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-patch footer {
+  flex-wrap: wrap;
+}
+.doc-patch footer > .rp-warn {
+  max-width: 100%;
+  margin-inline-end: auto;
+  font-size: 13px;
+  max-height: 120px;
+  overflow: auto;
+}
+@media (max-width: 1030px) {
+  .doc-patch.pc-dialog > header {
+    flex-wrap: wrap;
+  }
+  .doc-patch.pc-dialog > header > .segmented-control {
+    order: 3;
+    max-width: 100%;
+  }
+  .patch-documents {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

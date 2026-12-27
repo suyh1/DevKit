@@ -1,0 +1,235 @@
+.task-pane .document-desk .rp-settings .ip4-control input.text-control {
+  width: 19rem;
+  max-width: 100%;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.document-desk[data-tool='ipv4'] .doc-run .run-actions {
+  order: -1;
+}
+.document-desk[data-tool='ipv4'] .doc-settings {
+  column-gap: 10px;
+}
+.document-desk[data-tool='ipv4'] .doc-settings > .rp-end {
+  margin-inline-start: 8px;
+}
+.ip4-presets {
+  color: var(--muted);
+  font-size: 13px;
+  gap: 5px;
+}
+.ip4-presets span[title] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: min(100%, 22em);
+}
+.ip4-presets button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.ip4-results {
+  display: grid;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ip4-results .report-card {
+  display: grid;
+  gap: 16px;
+  padding: clamp(14px, 1.25vw, 24px);
+  align-content: start;
+}
+.ip4-results .ip4-range {
+  background: linear-gradient(105deg, var(--tint), var(--surface) 72%);
+}
+.ip4-results h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 0;
+}
+.ip4-results .rp-line > svg,
+.ip4-total strong {
+  color: var(--accent);
+}
+.ip4-addresses {
+  display: grid;
+  grid-template-columns: auto minmax(24px, 1fr) auto auto;
+  gap: clamp(16px, 2vw, 46px);
+  align-items: end;
+}
+.ip4-addresses :is(span, p),
+.ip4-range p,
+.ip4-extra h2 {
+  color: var(--muted);
+  font-size: 14px;
+}
+.ip4-addresses > div {
+  display: grid;
+  gap: 5px;
+  align-items: end;
+}
+.ip4-addresses strong {
+  font-size: clamp(20px, 1.65vw, 30px);
+  line-height: 1.35;
+  letter-spacing: -0.014em;
+  overflow-wrap: anywhere;
+}
+.ip4-addresses .rp-line {
+  gap: 5px;
+}
+.ip4-rule {
+  height: 2px;
+  background: linear-gradient(90deg, var(--line), color-mix(in srgb, var(--accent) 30%, var(--line)));
+  margin-block-end: 18px;
+}
+.ip4-total {
+  padding-inline-start: clamp(16px, 2.2vw, 38px);
+  border-left: 1px solid var(--line);
+}
+.ip4-range p {
+  margin: 0;
+  line-height: 1.5;
+}
+.ip4-range p.ip4-point {
+  font-weight: 550;
+  color: var(--accent);
+}
+.ip4-map strong {
+  font: 600 18px/1.4 var(--mono, monospace);
+}
+.ip4-net {
+  --part: var(--accent);
+  --wash: var(--tint);
+}
+.ip4-host {
+  --part: var(--success);
+  --wash: var(--success-tint);
+}
+.ip4-map .rp-end span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--part);
+  background: var(--wash);
+  padding: 5px 9px;
+  border-radius: 7px;
+}
+.ip4-octets,
+.ip4-extra {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ip4-word {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ip4-word > span {
+  text-align: center;
+}
+.ip4-word strong {
+  color: var(--text);
+}
+.ip4-bits {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+}
+.ip4-bits span {
+  display: grid;
+  place-items: center;
+  background: var(--wash);
+  height: clamp(32px, 2.6vw, 46px);
+  color: var(--part);
+  border-radius: 6px;
+  font: 600 17px/1 var(--mono, monospace);
+}
+.ip4-bits [data-bit='1'] {
+  color: var(--accent-ink);
+  background: var(--part);
+}
+.ip4-divide {
+  display: flex;
+}
+.ip4-divide span {
+  height: 3px;
+  background: var(--part);
+}
+.ip4-extra .report-card {
+  gap: 10px;
+}
+.ip4-extra .rp-line {
+  justify-content: space-between;
+}
+.ip4-extra strong {
+  font: 600 clamp(16px, 1.12vw, 20px) / 1.4 var(--mono, monospace);
+  overflow-wrap: anywhere;
+}
+@container report (max-width: 1000px) {
+  .ip4-results,
+  .ip4-octets,
+  .ip4-extra {
+    gap: 10px;
+  }
+  .ip4-results .report-card {
+    gap: 8px;
+    padding: 12px;
+  }
+  .ip4-extra {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ip4-extra .report-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-block: 8px;
+  }
+  .ip4-extra strong {
+    font-size: 16px;
+  }
+  .ip4-addresses {
+    gap: 14px;
+  }
+  .ip4-addresses strong {
+    font-size: 20px;
+  }
+  .ip4-addresses > div {
+    gap: 1px;
+  }
+  .ip4-word,
+  .ip4-bits {
+    gap: 3px;
+  }
+  .ip4-bits span {
+    font-size: 15px;
+    height: 28px;
+    border-radius: 4px;
+  }
+  .document-desk[data-tool='ipv4'] .doc-settings > .rp-end {
+    margin-inline-start: 0;
+  }
+  .ip4-presets button {
+    min-height: 26px;
+  }
+}
+@container report (max-width: 725px) {
+  .ip4-octets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ip4-addresses {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  }
+  .ip4-total {
+    border: none;
+    padding: 0;
+  }
+  .ip4-rule {
+    display: none;
+  }
+}

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { TextInput } from './TextControl';
 import { Plus, Trash2 } from 'lucide-react';
 import { blankHttpRow } from './http-builder';
@@ -14,11 +15,19 @@ export default function HttpKeyValues({
   onChange: (rows: HttpRow[]) => void;
   disabled: boolean;
 }) {
+  const list = useRef<HTMLDivElement>(null);
+  const pending = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (pending.current === undefined || !list.current) return;
+    const target = list.current.querySelectorAll<HTMLInputElement>('.http-kv-row .kv-label:first-of-type input')[pending.current];
+    (target ?? list.current.querySelector<HTMLButtonElement>(':scope > button'))?.focus();
+    pending.current = undefined;
+  }, [rows]);
   function patch(index: number, change: Partial<HttpRow>) {
     onChange(rows.map((row, i) => (i === index ? { ...row, ...change } : row)));
   }
   return (
-    <div className="http-key-values" aria-label={label}>
+    <div ref={list} className="http-key-values" aria-label={label}>
       {rows.length > 0 && <div className="http-kv-heading">
         <span>启用</span>
         <span>名称</span>
@@ -53,13 +62,13 @@ export default function HttpKeyValues({
             className="icon-button"
             aria-label={`删除${label} ${index + 1}`}
             disabled={disabled}
-            onClick={() => onChange(rows.filter((_, i) => i !== index))}
+            onClick={() => { pending.current = Math.max(0, Math.min(rows.length - 2, index)); onChange(rows.filter((_, i) => i !== index)); }}
           >
             <Trash2 size={14} />
           </button>
         </div>
       ))}
-      <button type="button" className="text-button" disabled={disabled} onClick={() => onChange([...rows, blankHttpRow()])}>
+      <button type="button" className="text-button" disabled={disabled} onClick={() => { pending.current = rows.length; onChange([...rows, blankHttpRow()]); }}>
         <Plus size={14} />
         添加{label}
       </button>

@@ -1,0 +1,125 @@
+.jwt-warning {
+  background: var(--warning-tint);
+  color: var(--warning);
+  font-size: 14px;
+  padding: 5px 10px;
+  border-radius: 8px;
+}
+.jwt-note,
+.jwt-rows > p {
+  font-size: 13px;
+  color: var(--muted);
+}
+.task-pane.text-workspace-shell .document-desk .doc-code.jwt-token:not([data-expanded='true']) .editor-body {
+  height: clamp(66px, var(--code-height), 120px);
+}
+.jwt-signature {
+  padding: 12px var(--rp-pad);
+  gap: 6px;
+}
+.jwt-signature code {
+  max-height: 18dvh;
+  overflow: auto;
+}
+.jwt-parts {
+  display: grid;
+  grid-template-columns: minmax(335px, 24%) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.jwt-claims {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.jwt-filter label {
+  max-width: 100%;
+}
+.jwt-filter input {
+  width: min(45vw, 250px);
+}
+.jwt-section {
+  container: claims / inline-size;
+}
+.jwt-section .json-viewer {
+  padding: 8px;
+  max-height: 54dvh;
+  overflow: auto;
+}
+.jwt-rows {
+  overflow: auto;
+  max-height: 52dvh;
+  min-width: 0;
+}
+.jwt-rows > p {
+  margin: 10px var(--rp-pad);
+}
+.jwt-row {
+  display: grid;
+  grid-template-columns: 3ch minmax(64px, 12%) minmax(0, 1fr) 32px;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.55;
+  padding: 4px var(--rp-pad);
+  align-items: baseline;
+}
+.jwt-row:is(:hover, :focus-within) {
+  background: var(--tint);
+}
+.jwt-row > span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.jwt-row > code {
+  font-weight: 600;
+}
+.jwt-row code,
+.jwt-signature code {
+  font-family: var(--font-mono);
+  user-select: text;
+  white-space: pre-wrap;
+}
+.jwt-row + .jwt-row {
+  border-top: 1px solid var(--line);
+}
+.jwt-utc {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 4px 0;
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: 8px;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+@container claims (max-width:450px) {
+  .jwt-row {
+    padding-inline: 10px;
+    grid-template-columns: 2ch minmax(46px, 20%) minmax(0, 1fr) 28px;
+    gap: 6px;
+  }
+}
+@container report (max-width:880px) {
+  .jwt-parts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .jwt-rows {
+    max-height: 43dvh;
+  }
+}
+
+/* The lack of signature verification must remain visible while reading long claims. */
+.document-desk[data-tool="jwt"] .doc-settings {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius:10px;
+  padding:6px 10px;
+}
+.document-desk[data-tool="jwt"] .jwt-claims {
+  scroll-margin-block-start: 78px;
+}

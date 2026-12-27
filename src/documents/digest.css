@@ -1,0 +1,140 @@
+.digest-sources,
+.task-pane .digest-result.digest-report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  gap: 16px;
+}
+.digest-sources[data-split='true'] {
+  grid-template-columns: minmax(260px, 24%) minmax(0, 1fr);
+}
+.digest-sources .signature-key,
+.digest-report .digest-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: var(--rp-pad);
+  font-size: 14px;
+}
+.digest-report .report-card,
+.digest-sources .signature-key {
+  container: digest / inline-size;
+}
+.digest-report h2,
+.signature-key h2 {
+  font-size: 16px;
+  margin: 0;
+  font-weight: 600;
+}
+.digest-report header span,
+.digest-report small,
+.signature-key small,
+.digest-notice,
+.digest-message header span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.digest-report header span {
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--accent);
+  padding: 4px 7px;
+}
+.task-pane .text-workbench .digest-report .digest-value {
+  display: grid;
+  grid-template-columns: repeat(4, max-content);
+  gap: 18px 0.9em;
+  font: 600 clamp(17px, 2.25cqw, 32px) / 1.45 var(--font-mono);
+  border: 0;
+  color: var(--text);
+  background: none;
+  padding: 24px var(--rp-pad);
+  user-select: text;
+}
+.digest-report small {
+  display: block;
+  padding: 0 var(--rp-pad) var(--rp-pad);
+}
+.digest-check[data-match='true'] {
+  background: linear-gradient(100deg, var(--success-tint), var(--surface));
+}
+.digest-check[data-match='true'] .rp-line {
+  color: var(--success);
+}
+.digest-check[data-match='false'] .rp-line,
+.signature-key [role='alert'] {
+  color: var(--error);
+}
+.digest-check input.text-control,
+.signature-key :is(input, textarea).text-control {
+  min-width: 0;
+  width: 100%;
+  font: 15px/1.45 var(--font-mono);
+  padding: 8px 10px;
+  min-height: 40px;
+  height: auto;
+}
+.signature-key textarea.text-control {
+  max-height: min(35dvh, 320px);
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+.signature-key .text-control[aria-invalid='true'] {
+  border-color: var(--error);
+}
+.signature-key input.text-control:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.signature-key small {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.doc-code.digest-message > footer {
+  align-items: center;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  min-height: 40px;
+}
+.task-pane.text-workspace-shell .document-desk .digest-sources .doc-code:not([data-expanded='true']) .editor-body {
+  height: clamp(64px, var(--code-height), min(55dvh, 655px));
+}
+.doc-code.digest-message > header .rp-line {
+  align-items: center;
+}
+@container digest (max-width: 465px) {
+  .task-pane .text-workbench .digest-report .digest-value {
+    grid-template-columns: repeat(2, max-content);
+    gap: 8px 0.8em;
+    padding: 12px;
+  }
+}
+@container digest (max-width: 238px) {
+  .task-pane .text-workbench .digest-report .digest-value {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container report (max-width: 840px) {
+  .digest-sources[data-split='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .digest-sources,
+  .task-pane .digest-result.digest-report {
+    gap: 10px;
+  }
+  .digest-sources .signature-key,
+  .digest-report .digest-check {
+    gap: 8px;
+    padding: 12px;
+  }
+  .task-pane.text-workspace-shell
+    .document-desk
+    .digest-sources
+    .doc-code:not([data-expanded='true'])
+    .editor-body {
+    height: clamp(64px, var(--code-height), min(39dvh, 320px));
+  }
+}

@@ -1,0 +1,132 @@
+.ts-summary,
+.ts-body,
+.ts-side {
+  min-width: 0;
+}
+.ts-range,
+.ts-summary span,
+.ts-counts,
+.ts-endings {
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ts-summary {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 8px 16px;
+}
+.ts-summary > .rp-line {
+  gap: 20px;
+}
+.ts-summary > .rp-line + .rp-line {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 20px;
+  margin-inline-start: 10px;
+}
+.ts-summary strong {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-inline-start: 4px;
+}
+.ts-body,
+.ts-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.ts-body[data-side] {
+  grid-template-columns: minmax(0, 1.6fr) minmax(315px, 1fr);
+}
+.ts-body .doc-code .editor-body {
+  height: clamp(55px, var(--code-height), min(58dvh, 680px));
+}
+.ts-body .doc-code .cm-editor .cm-content {
+  padding-block: 10px;
+}
+.ts-counts,
+.ts-endings {
+  padding: 14px 16px;
+}
+.ts-counts {
+  justify-content: space-between;
+}
+.ts-counts strong {
+  font-size: 26px;
+  font-weight: 550;
+  color: var(--text);
+}
+.ts-counts span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.ts-cluster bdi {
+  font-size: 21px;
+  vertical-align: middle;
+}
+.ts-side .ts-cluster {
+  padding: 12px;
+  background: var(--tint);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 14px;
+  margin: 0 var(--rp-pad) var(--rp-pad);
+}
+.ts-track {
+  height: 24px;
+  background: var(--soft);
+  display: flex;
+  overflow: hidden;
+  border-radius: 6px;
+  margin-bottom: 12px;
+}
+.ts-endings [data-ending='crlf'] {
+  background: var(--accent);
+}
+.ts-endings [data-ending='lf'] {
+  background: var(--success);
+}
+.ts-endings [data-ending='cr'] {
+  background: var(--warning);
+}
+.ts-endings .rp-line {
+  justify-content: space-between;
+}
+.ts-endings span i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-inline-end: 6px;
+}
+.ts-raw {
+  margin: 0 16px 12px;
+}
+.ts-raw summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.ts-raw pre {
+  max-height: 250px;
+  white-space: pre-wrap;
+  overflow: auto;
+  user-select: text;
+  font: 14px/1.6 var(--font-mono);
+}
+@container report (max-width:660px) {
+  .ts-summary > .rp-line + .rp-line {
+    border-inline-start: none;
+    padding: 0;
+    margin: 0;
+  }
+  .ts-summary > .rp-line {
+    gap: 8px;
+  }
+  .ts-summary {
+    padding: 8px 12px;
+  }
+}

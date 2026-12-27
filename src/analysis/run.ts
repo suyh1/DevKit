@@ -1,3 +1,5 @@
+import { logDetails, type LogDetails } from './log-details';
+import {messageLocations,type MessageLocations} from './message-locations';
 import { health, jsonMap, pivot, pseudonym, reconcile, type Opt } from './tabular';
 import { byAnalysis } from './catalog';
 import { intervals, invisible } from './diagnostics';
@@ -44,7 +46,38 @@ const handlers: Record<string, (input: string, options: Opt) => Promise<string> 
   invisible,
   intervals,
 };
-export function runAnalysis(id: string, input: string, options: Opt) {
+// These ranges are local renderer hints. Saved task snapshots and CSV exports keep their public formats.
+export type AnalysisDetails = {
+  tokens?: import('./content').DesignToken[];
+  state?: import('./state-definition').StateReport;
+  logs?: LogDetails;
+  diff?: [number | null, number | null][];
+  trace?: import('./creative-tools').TraceReport;
+  intervals?: import('./diagnostics').IntervalReport;
+  cluster?: { value:string; points:number; units:number };
+  riskTypes?: string[];
+  rules?: import('./route-report').RuleTrace[];
+  replacements?: {from:number;to:number}[];
+  ranges?: import('./template-data').RenderRange[];
+  definitions?:import('../generators').GeneratedType[];
+  fields?:import('../type-samples').SampleField[];
+  message?:MessageLocations;
+  versions?:import('../record-tools').VersionReport;
+  contract?:import('./contract-source').ContractSummary;
+  syntax?:import('./content').SyntaxMatch[];
+};
+export function runAnalysis(id: string, input: string, options: Opt, details?: AnalysisDetails) {
+  if (details && id === 'tokens') return tokens(input, options, details.tokens = []);
+  if (details && id === 'state-rbac-verify') return stateRbacVerify(input,options,report=>{details.state=report});
+  if (details && id === 'log-analyze') return logAnalyze(input, options, details.logs ??= logDetails());
+  if (details && id === 'intervals') return intervals(input,options,report=>{details.intervals=report});
+  if (details && id === 'trace-stitch') return traceStitch(input,options, report=>{details.trace=report});
+  if (details && id === 'secret-scan' && options.mode !== 'redact') return secretScan(input, options, details.riskTypes=[]);
+  if (details && id === 'route-match') return routeMatch(input, options, details.rules=[]);
+  if (details && id === 'template-render') return templateRender(input, options, details.ranges=[]);
+  if(details&&id==='http-raw')return httpRaw(input,options, details.message=messageLocations());
+  if (details && id === 'ast-search') return astSearch(input, options, details.syntax=[]);
+  if (details && id === 'openapi-diff') return contract(input,options,summary=>{details.contract=summary});
   const handler = handlers[id];
   if (!handler) {
     if (byAnalysis.get(id)?.ext === 'file') throw Error('请在工具中选择本地文件');

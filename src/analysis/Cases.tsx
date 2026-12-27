@@ -1,4 +1,4 @@
-import FloatingDetails from '../FloatingDetails';
+import { Modal } from '../project-components';
 import { TextArea } from '../TextControl';
 import { useEffect, useRef, useState } from 'react';
 import type { Options } from '../tools';
@@ -16,89 +16,91 @@ export function validCases(v: unknown): v is RegressionCase[] {
     )
   );
 }
-export function CaseList({
-  cases,
-  change,
-  steps,
-}: {
-  cases: RegressionCase[];
-  change: (c: RegressionCase[]) => void;
-  steps?: number;
-}) {
-  const list = useRef<HTMLDivElement>(null);
-  return (
-    <div className="regression-cases">
-      <button
-        className="secondary-button"
-        disabled={cases.length >= 30}
-        onClick={() => {
-          change([...cases, { input: '', expected: '' }]);
-          requestAnimationFrame(() => list.current?.lastElementChild?.querySelector('textarea')?.focus());
-        }}
-      >
-        新增样例
-      </button>
-      <div className="case-rows" ref={list}>
-        {cases.map((item, i) => (
-          <fieldset key={i}>
-            <legend>样例 {i + 1}</legend>
-            {(['input', 'expected'] as const).map((k) => (
-              <label key={k}>
-                {k === 'input' ? '输入' : '期望输出'}
-                <TextArea
-                  value={item[k]}
-                  onChange={(e) => change(cases.map((c, j) => (i === j ? { ...c, [k]: e.target.value } : c)))}
-                />
-              </label>
-            ))}
-            {steps && (
-              <label>
-                验证位置
-                <select
-                  value={item.step ?? 0}
-                  onChange={(e) =>
-                    change(cases.map((c, j) => (j === i ? { ...c, step: +e.target.value || undefined } : c)))
-                  }
-                >
-                  <option value="0">最终输出</option>
-                  {Array.from({ length: steps }, (_, i) => (
-                    <option key={i} value={i + 1}>
-                      步骤 {i + 1}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button className="text-button" onClick={() => change(cases.filter((_, j) => i !== j))}>
-              移除样例
-            </button>
-          </fieldset>
-        ))}
-      </div>
-    </div>
-  );
+type Check = { pass: boolean; actual?: string; clipped?: boolean; error?: string };
+const key = 'devkit:regex-cases:v1';
+function stored() {
+  try {
+    const data = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return validCases(data) ? data : [];
+  } catch {
+    return [];
+  }
 }
-export default function RegexCases({ options }: { options: Options }) {
-  const key = 'devkit:regex-cases:v1',
-    [open, toggle] = useState(false),
-    [cases, change] = useState<RegressionCase[]>(() => {
-      try {
-        const data = JSON.parse(localStorage.getItem(key) ?? '[]');
-        return validCases(data) ? data : [];
-      } catch {
-        return [];
-      }
-    }),
-    [rows, setRows] = useState<string[]>([]),
-    [message, setMessage] = useState('');
+
+export function useRegexCases() {
+  const [cases, setCases] = useState<RegressionCase[]>(stored);
+  const [open, toggle] = useState(false);
+  const [focus, point] = useState<number>();
+  const [message, notice] = useState('');
+  const [generation, retest] = useState(0);
+  function change(next: RegressionCase[]) {
+    setCases(next);
+    notice('');
+  }
+  function add(item: RegressionCase = { input: '', expected: '' }) {
+    if (cases.length >= 30) return;
+    change([...cases, item]);
+    point(cases.length);
+    toggle(true);
+  }
+  function save() {
+    try {
+      localStorage.setItem(key, JSON.stringify(cases));
+      notice('样例已保存到本机');
+    } catch {
+      notice('本机存储不可用');
+    }
+  }
+  return {
+    cases,
+    open,
+    focus,
+    message,
+    generation,
+    add,
+    save,
+    change,
+    run: () => {
+      notice('');
+      retest((n) => n + 1);
+      toggle(true);
+    },
+    show: () => {
+      notice('');
+      toggle(true);
+    },
+    close: () => {
+      toggle(false);
+      point(undefined);
+    },
+  };
+}
+
+export default function RegexCases({
+  options,
+  model,
+}: {
+  options: Options;
+  model: ReturnType<typeof useRegexCases>;
+}) {
+  const { cases, open, focus, generation, change } = model;
+  const [rows, setRows] = useState<Check[]>([]);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
+    if (open && focus != null)
+      list.current?.querySelectorAll('fieldset')[focus]?.querySelector('textarea')?.focus();
+  }, [focus, open]);
+  useEffect(() => {
+    if (!open) {
+      setRows([]);
+      return;
+    }
     let live = true,
       w: Worker | undefined,
       timeout: ReturnType<typeof setTimeout> | undefined;
     async function test() {
-      const results: string[] = [];
-      for (const [i, c] of cases.entries()) {
+      const results: Check[] = [];
+      for (const c of cases) {
         if (!live) break;
         try {
           w ??= new Worker(new URL('../tool.worker.ts', import.meta.url), { type: 'module' });
@@ -116,14 +118,17 @@ export default function RegexCases({ options }: { options: Options }) {
                   .matches.map((m: { match: string }) => m.match)
                   .join('\n');
           results.push(
-            '样例 ' + (i + 1) + (actual === c.expected ? ' · 通过' : ' · 失败，实际输出：' + JSON.stringify(actual.slice(0, 2000)) + (actual.length > 2000 ? '…（仅显示前 2000 字符）' : '')),
+            actual === c.expected
+              ? { pass: true }
+              : { pass: false, actual: actual.slice(0, 2000), clipped: actual.length > 2000 },
           );
         } catch (e) {
           w?.terminate();
           w = undefined;
-          results.push('样例 ' + (i + 1) + ' · ' + String(e));
+          results.push({ pass: false, error: e instanceof Error ? e.message : String(e) });
         } finally {
           clearTimeout(timeout);
+          if (live) setRows([...results]);
         }
       }
       w?.terminate();
@@ -137,28 +142,111 @@ export default function RegexCases({ options }: { options: Options }) {
       clearTimeout(timeout);
       w?.terminate();
     };
-  }, [cases, options, open]);
+  }, [cases, options, open, generation]);
+  if (!open) return null;
+  const mode = options.mode === 'replace' ? '替换后的全文' : '期望匹配，每行一项';
+  const fail = rows.findIndex((r) => !r.pass);
+  const locate = (at: number) => {
+    const row = list.current?.querySelectorAll('fieldset')[at];
+    row?.querySelectorAll('textarea')[1]?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'nearest' });
+  };
   return (
-    <FloatingDetails className="analysis-file" data-upgrade="regex" onToggle={(e) => toggle(e.currentTarget.open)}>
-      <summary>正则回归样例</summary>
-      <p>匹配模式每行填写一个期望匹配。替换模式填写替换后的全文。</p>
-      <button
-        onClick={() => {
-          try {
-            localStorage.setItem(key, JSON.stringify(cases));
-            setMessage('样例已保存到本机');
-          } catch {
-            setMessage('本机存储不可用');
-          }
-        }}
-      >
-        保存样例
-      </button>
-      <CaseList cases={cases} change={change} />
-      {rows.map((s, i) => (
-        <pre key={i}>{s}</pre>
-      ))}
-      <small>{message}</small>
-    </FloatingDetails>
+    <Modal
+      className="report-detail doc-patch rx-cases"
+      title="正则回归样例"
+      description="修改后自动复测，只有手动保存才会写入本机。"
+      closeLabel="关闭正则回归样例"
+      close={model.close}
+      footer={
+        <footer>
+          <span className="rp-warn" role="status">
+            {model.message}
+          </span>
+          <button type="button" className="secondary-button" disabled={!cases.length} onClick={model.run}>
+            重新运行
+          </button>
+          <button type="button" className="run-button" onClick={model.save}>
+            保存样例
+          </button>
+        </footer>
+      }
+    >
+      <div className="rp-line rx-controls">
+        <code>
+          /{options.pattern}/{options.flags}
+        </code>
+        <span>
+          {options.mode === 'replace' ? '替换' : '匹配'} · {cases.length} / 30
+        </span>
+        <span aria-live="polite">
+          {rows.length}/{cases.length} 已复测
+        </span>
+        {fail >= 0 && (
+          <button type="button" className="text-button" onClick={() => locate(fail)}>
+            定位首个失败
+          </button>
+        )}
+        <button
+          type="button"
+          className="secondary-button rp-end"
+          disabled={cases.length >= 30}
+          onClick={() => model.add()}
+        >
+          新增样例
+        </button>
+      </div>
+      <div className="rx-tests" data-upgrade="regex" ref={list}>
+        {!cases.length && <p>添加输入与{mode}，检查表达式修改前后的结果。</p>}
+        {cases.map((item, i) => {
+          const result = rows[i];
+          return (
+            <fieldset key={i} data-pass={result?.pass}>
+              <legend>
+                样例 {i + 1} · {result ? (result.pass ? '通过' : '失败') : '复测中'}
+              </legend>
+              {(['input', 'expected'] as const).map((k) => (
+                <label key={k}>
+                  {k === 'input' ? '输入' : mode}
+                  <TextArea
+                    value={item[k]}
+                    rows={3}
+                    onChange={(e) => change(cases.map((c, j) => (i === j ? { ...c, [k]: e.target.value } : c)))}
+                  />
+                </label>
+              ))}
+              {result && !result.pass && (
+                <div className="rx-failure">
+                  {result.error ? (
+                    <span role="alert">{result.error}</span>
+                  ) : (
+                    <>
+                      <strong>实际输出{result.clipped ? ' · 仅显示前 2000 字符' : ''}</strong>
+                      <pre>{result.actual || '（空）'}</pre>
+                    </>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  change(cases.filter((_, j) => j !== i));
+                  requestAnimationFrame(() => {
+                    if (cases.length > 1) locate(Math.min(cases.length - 2, i));
+                    else
+                      list.current?.previousElementSibling
+                        ?.querySelector<HTMLButtonElement>('.rp-end')
+                        ?.focus();
+                  });
+                }}
+              >
+                移除样例
+              </button>
+            </fieldset>
+          );
+        })}
+      </div>
+    </Modal>
   );
 }

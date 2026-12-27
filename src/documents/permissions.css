@@ -1,0 +1,191 @@
+.perm-inputs label,
+.perm-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.perm-inputs .text-control {
+  padding: 6px 9px;
+  font: 16px / 1.45 var(--font-mono);
+  width: 14ch;
+}
+.perm-inputs input[inputmode='numeric'] {
+  width: 7ch;
+}
+.perm-inputs [aria-invalid='true'] {
+  border-color: var(--error);
+}
+.perm-flag,
+.perm-result strong b {
+  color: var(--accent);
+}
+.perm-flag b {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--tint);
+}
+.perm-invalid {
+  color: var(--error);
+  font-size: 14px;
+  margin: 0;
+}
+.perm-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  width: min(100%, 660px);
+}
+.perm-view[data-special='true'] {
+  width: 100%;
+}
+.perm-matrix {
+  container: permission / inline-size;
+}
+.perm-matrix header h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+.perm-result {
+  font: 15px/1.5 var(--font-mono);
+  user-select: text;
+}
+.perm-result code {
+  letter-spacing: 0.04em;
+}
+.perm-matrix fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.perm-row,
+.perm-matrix fieldset.perm-special {
+  display: grid;
+  grid-template-columns: minmax(78px, 0.85fr) repeat(3, minmax(88px, 1fr)) minmax(65px, 0.68fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 55px;
+  padding: 8px var(--rp-pad);
+}
+.perm-row label,
+.perm-special label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  cursor: pointer;
+}
+.perm-row input,
+.perm-special input {
+  accent-color: var(--accent);
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+.perm-row label code,
+.perm-special small,
+.perm-command span,
+.perm-special-status {
+  color: var(--muted);
+  font-size: 13px;
+}
+.perm-special-status {
+  display: none;
+}
+.perm-row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 65px;
+}
+.perm-row button code {
+  font-size: 15px;
+}
+.perm-row + .perm-row,
+.perm-matrix fieldset.perm-special,
+.perm-descriptions {
+  border-top: 1px solid var(--line);
+}
+.perm-matrix fieldset.perm-special {
+  grid-template-columns: minmax(78px, 0.85fr) repeat(3, minmax(0, 1.35fr));
+}
+.perm-special label:has(:checked) {
+  color: var(--accent);
+}
+.perm-descriptions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px var(--rp-pad);
+}
+.perm-descriptions p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.perm-command {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 7px var(--rp-pad);
+}
+.perm-command code {
+  font-size: 15px;
+  user-select: text;
+}
+@container permission (min-width: 820px) {
+  .perm-row {
+    grid-template-columns: minmax(95px, 1fr) repeat(3, minmax(95px, 1fr)) minmax(170px, 1.2fr) minmax(
+        75px,
+        0.7fr
+      );
+  }
+  .perm-special-status {
+    display: block;
+  }
+  .perm-matrix fieldset.perm-special {
+    grid-template-columns: minmax(95px, 1fr) repeat(3, minmax(0, 1fr)) minmax(245px, 1.9fr);
+  }
+}
+@container permission (max-width: 554px) {
+  .perm-row,
+  .perm-matrix fieldset.perm-special {
+    font-size: 13px;
+    gap: 4px;
+    padding: 7px;
+    grid-template-columns: 60px repeat(3, minmax(0, 1fr)) 61px;
+  }
+  .perm-matrix fieldset.perm-special {
+    grid-template-columns: 60px repeat(3, minmax(0, 1fr));
+  }
+  .perm-row label {
+    gap: 5px;
+  }
+  .perm-row label code,
+  .perm-special small {
+    display: none;
+  }
+  .perm-row button {
+    min-width: 0;
+    padding-inline: 4px;
+  }
+}
+@container permission (max-width: 394px) {
+  .perm-row label {
+    display: grid;
+    justify-items: center;
+  }
+  .perm-special label {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+  }
+}

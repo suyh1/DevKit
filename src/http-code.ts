@@ -78,9 +78,11 @@ export function httpCode(input: string, options: Options) {
   // Serialize JSON bodies as text for every client, retaining large integer and exponent tokens.
   const entries = [
     `"method": ${JSON.stringify(method)}`,
-    `"headers": ${pretty(headers)}`,
+    `"headers": ${pretty(headers).replaceAll("\n", "\n  ")}`,
   ];
   if (options.style === "axios")
     return `import axios from 'axios';\n\nconst response = await axios.request({\n  "url": ${JSON.stringify(config.url)},\n  ${entries.join(",\n  ")}${body === undefined ? "" : ',\n  "data": ' + JSON.stringify(body)}\n});\nconsole.log(response.data);\n`;
+  if(method==='GET' && body===undefined && !names.size)
+    return `const response = await fetch(${JSON.stringify(config.url)});\nif (!response.ok) throw new Error(\`HTTP \${response.status}\`);\nconst text = await response.text();\nconsole.log(text);\n`;
   return `const response = await fetch(${JSON.stringify(config.url)}, {\n  ${entries.join(",\n  ")}${body === undefined ? "" : ',\n  "body": ' + JSON.stringify(body)}\n});\nif (!response.ok) throw new Error(\`HTTP \${response.status}\`);\nconst text = await response.text();\nconsole.log(text);\n`;
 }

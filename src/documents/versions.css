@@ -1,0 +1,110 @@
+.version-filter input {
+  width: clamp(10rem, 24vw, 26rem);
+  font: 14px var(--font-mono, monospace);
+}
+.version-results,
+.version-groups {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.version-groups {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 184px), 1fr));
+}
+.version-groups:empty {
+  display: none;
+}
+.version-verdict.has-match {
+  background: linear-gradient(105deg, color-mix(in srgb, var(--success) 7%, var(--surface)), var(--surface));
+}
+.version-conclusion {
+  display: grid;
+  gap: 14px;
+  padding: var(--rp-pad);
+  justify-items: start;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.version-conclusion > .rp-line {
+  width: 100%;
+}
+.version-conclusion > .rp-line code {
+  font-size: 24px;
+  font-weight: 640;
+  letter-spacing: -0.03em;
+}
+.version-bounds {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.version-bounds code {
+  font-weight: 600;
+  font-size: 15px;
+  white-space: pre-wrap;
+}
+.version-bounds .rp-line {
+  gap: 20px;
+}
+.version-point {
+  background: transparent;
+  display: grid;
+  width: 100%;
+  text-align: left;
+  gap: 5px 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 13px var(--rp-pad);
+  color: var(--text);
+  align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) auto;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.version-point:last-child {
+  border: 0;
+}
+.version-point code {
+  font-weight: 620;
+  font-size: 15px;
+}
+.version-point span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.version-point b {
+  grid-column: 1/-1;
+  font-size: 13px;
+  font-weight: 510;
+}
+.version-point:hover {
+  background: var(--soft);
+}
+.version-point[aria-pressed='true'] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.version-results b {
+  color: var(--warning);
+}
+.version-results :is(.has-match, .in-range) b {
+  color: var(--success);
+}
+.version-data {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+}
+.version-data summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 12px var(--rp-pad);
+}
+.version-data > .json-viewer {
+  height: clamp(250px, 45dvh, 490px);
+  min-height: 0;
+}

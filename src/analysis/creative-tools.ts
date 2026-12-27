@@ -1,3 +1,4 @@
+import { parseFsm, type StateReport, type Transition } from './state-definition';
 import { csv, type Opt } from './tabular';
 import { stateDiagramExtension } from './catalog';
 import { jsonTree, rewriteScalars } from '../result-model';
@@ -184,39 +185,6 @@ export function reproAnonymize(input: string, o: Opt): string {
 
 // ── T04. 状态机与权限策略验证（FSM & RBAC Verifier） ────────────────────────
 
-type Transition = { from: string; to: string; event: string };
-
-function parseFsm(input: string): { initial: string; finals: Set<string>; transitions: Transition[] } {
-  const trimmed = input.trim();
-  if (trimmed.startsWith('{')) {
-    const obj = JSON.parse(trimmed);
-    const initial = String(obj.initial || '');
-    const finals = new Set<string>(Array.isArray(obj.finals) ? obj.finals.map(String) : []);
-    const transitions: Transition[] = [];
-    if (Array.isArray(obj.transitions)) {
-      for (const t of obj.transitions) transitions.push({ from: String(t.from), to: String(t.to), event: String(t.event || '') });
-    }
-    return { initial, finals, transitions };
-  }
-  let initial = '';
-  const finals = new Set<string>();
-  const transitions: Transition[] = [];
-  for (const rawLine of trimmed.split(/\r?\n/)) {
-    const line = rawLine.replace(/#.*$/, '').trim();
-    if (!line) continue;
-    const initM = /^(?:initial|start)\s*[:=]\s*(\S+)/i.exec(line);
-    if (initM) { initial = initM[1]; continue; }
-    const finM = /^(?:final|finals|end)\s*[:=]\s*(.+)$/i.exec(line);
-    if (finM) { finM[1].split(/[,\s]+/).filter(Boolean).forEach((s) => finals.add(s)); continue; }
-    const arrow = /^([^\s->]+)\s*->\s*([^\s:]+)(?:\s*:\s*(.+))?$/.exec(line);
-    if (arrow) {
-      transitions.push({ from: arrow[1], to: arrow[2], event: (arrow[3] || 'auto').trim() });
-      if (!initial) initial = arrow[1];
-    }
-  }
-  return { initial, finals, transitions };
-}
-
 // Iterative Kosaraju traversal avoids overflowing the stack on long chains.
 function cycleMembers(graph: Map<string, string[]>) {
   const reverse = new Map<string, string[]>(), visited = new Set<string>(), finish: string[] = [];
@@ -250,15 +218,17 @@ function cycleMembers(graph: Map<string, string[]>) {
   return cycles;
 }
 
-function runFsmVerify(input: string, o: Opt): string {
-  const { initial, finals, transitions } = parseFsm(input);
+function runFsmVerify(input: string, o: Opt, report?: (data:StateReport)=>void): string {
+  const { initial, finals, transitions, declarations } = parseFsm(input, !!report);
+  let diagram: string | undefined;
   if (!transitions.length) throw Error('未解析到状态转移规则（示例：draft -> pending: submit）');
   if (stateDiagramExtension(o)) {
     const lines = ['stateDiagram-v2'];
     if (initial) lines.push(`  [*] --> ${initial}`);
     for (const t of transitions) lines.push(`  ${t.from} --> ${t.to}: ${t.event}`);
     for (const f of finals) lines.push(`  ${f} --> [*]`);
-    return lines.join('\n');
+    diagram = lines.join('\n');
+    if (!report) return diagram;
   }
   const states = new Set<string>();
   const adj = new Map<string, Transition[]>();
@@ -294,7 +264,7 @@ function runFsmVerify(input: string, o: Opt): string {
     }
   }
 
-  const findings: unknown[][] = [['检查类型', '涉及状态 / 事件', '级别', '详细说明']];
+  const findings: string[][] = [['检查类型', '涉及状态 / 事件', '级别', '详细说明']];
   // 1. Unreachable states
   for (const s of states) {
     if (initial && !reachable.has(s)) {
@@ -337,7 +307,8 @@ function runFsmVerify(input: string, o: Opt): string {
     findings.push(['完整性通过', `${states.size} 个状态 / ${transitions.length} 条转移`, '正常', '所有状态可达、无死胡同、无不确定性冲突且均能流向终态']);
   }
 
-  return csv(findings);
+  report?.({initial,finals:[...finals],transitions,declarations:[...declarations],findings:findings.slice(1)});
+  return diagram ?? csv(findings);
 }
 
 type RbacRule = { effect: 'allow' | 'deny'; role: string; resource: string; action: string; id?: string };
@@ -417,9 +388,9 @@ function runRbacVerify(input: string, o: Opt): string {
   return csv(rows);
 }
 
-export function stateRbacVerify(input: string, o: Opt): string {
+export function stateRbacVerify(input: string, o: Opt, report?: (data:StateReport)=>void): string {
   if (!input.trim()) throw Error('请输入状态机定义或 RBAC 策略 JSON');
-  return (o.mode || 'fsm') === 'rbac' ? runRbacVerify(input, o) : runFsmVerify(input, o);
+  return (o.mode || 'fsm') === 'rbac' ? runRbacVerify(input, o) : runFsmVerify(input, o, report);
 }
 
 // ── T05. 多源日志调用链分析（Offline Trace Stitcher） ─────────────────────
@@ -488,7 +459,9 @@ function parseSpanLine(line: string, currentService: string, lineNo: number): Sp
   };
 }
 
-export function traceStitch(input: string, o: Opt): string {
+export type TraceNode=SpanEvent & {offset:number;flags:string[];attempt:number;repeats:number};
+export type TraceReport={chosenId:string;totalWindow:number;nodes:TraceNode[];traceCount:number};
+export function traceStitch(input: string, o: Opt, report?:(value:TraceReport)=>void): string {
   if (!input.trim()) throw Error('请粘贴两段或多段包含时间戳与 traceId/requestId 的日志');
   const lines = input.split(/\r?\n/);
   let currentService = 'service-default';
@@ -532,6 +505,8 @@ export function traceStitch(input: string, o: Opt): string {
   }
 
   const rows: unknown[][] = [['序号', '服务', '操作 / 接口', '相对偏移 ms', '耗时 ms', '占比', '时间轴甘特', '状态', '因果与时钟诊断']];
+  const nodes:TraceNode[]=[];
+  const attempts=new Map<string,number>();
   spans.forEach((s, idx) => {
     const offset = s.tsMs - startMs;
     const pct = s.durationMs > 0 ? `${((s.durationMs / totalWindow) * 100).toFixed(1)}%` : '-';
@@ -553,6 +528,12 @@ export function traceStitch(input: string, o: Opt): string {
     const reps = opCount.get(`${s.service}::${s.op}`) || 0;
     if (reps >= 2) flags.push(`重复调用/重试 (${reps} 次)`);
     if (/^(?:5\d\d|4\d\d|ERROR|FATAL|FAIL)/i.test(s.status)) flags.push('异常节点');
+    if (report) {
+      const key=`${s.service}::${s.op}`;
+      const attempt=(attempts.get(key)??0)+1;
+      attempts.set(key,attempt);
+      nodes.push({...s, offset, flags, attempt, repeats:reps});
+    }
     rows.push([
       idx + 1,
       s.service,
@@ -566,5 +547,6 @@ export function traceStitch(input: string, o: Opt): string {
     ]);
   });
 
+  report?.({chosenId,totalWindow,nodes,traceCount:byTrace.size});
   return csv(rows);
 }

@@ -1,0 +1,278 @@
+.tr-id input {
+  max-width: min(18rem, 50vw);
+  width: 13rem;
+}
+.tr-picked {
+  max-width: min(100%, 28rem);
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tr-settings .action-popover:popover-open {
+  max-width: min(340px, 85vw);
+  padding: 16px;
+}
+.tr-settings form,
+.tr-settings label {
+  display: grid;
+  gap: 12px;
+  white-space: normal;
+}
+.tr-settings p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.tr-layout {
+  display: grid;
+  grid-template-columns: clamp(218px, 18%, 298px) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+.tr-sources > div {
+  max-height: min(55dvh, 540px);
+  overflow: auto;
+}
+.tr-sources summary {
+  padding: 10px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.tr-sources summary:hover,
+.tr-sources details[open] {
+  background: var(--soft);
+}
+.tr-sources summary strong {
+  font: 600 14px/1.5 var(--font-mono);
+}
+.tr-lines {
+  display: grid;
+  padding: 0 8px 8px;
+}
+.tr-lines button {
+  display: flex;
+  justify-content: flex-start;
+  text-align: start;
+  width: 100%;
+  gap: 8px;
+  min-height: 32px;
+}
+.tr-lines button span:first-child {
+  flex: none;
+}
+.tr-lines button span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tr-chart {
+  container: timeline / inline-size;
+}
+.tr-window {
+  overflow: auto;
+  max-height: min(53dvh, 590px);
+  padding: 0 14px;
+}
+.tr-window > .tr-timeline {
+  min-width: 700px;
+  display: grid;
+  isolation: isolate;
+}
+.tr-line {
+  display: grid;
+  grid-template-columns: 180px minmax(398px, 1fr) 82px;
+  gap: 10px;
+  align-items: center;
+  text-align: start;
+}
+.tr-axis {
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  min-height: 38px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.tr-axis > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: relative;
+}
+.tr-axis > div span:nth-child(2) {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.tr-row {
+  --stripe: var(--accent);
+  --back: var(--surface);
+  background: var(--back);
+  color: var(--text);
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  padding: 0;
+  min-height: 54px;
+}
+.tr-row[data-status='child'] {
+  --stripe: var(--success);
+}
+.tr-row[data-status='bad'] {
+  --stripe: var(--error);
+}
+.tr-row:hover,
+.tr-row[aria-pressed='true'] {
+  --back: var(--tint);
+}
+.tr-row:focus-visible {
+  outline-offset: -3px;
+}
+.tr-axis > span:first-child,
+.tr-service {
+  position: sticky;
+  left: -14px;
+  z-index: 2;
+  padding: 10px 8px;
+  background: var(--back, var(--surface));
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.tr-service {
+  align-self: stretch;
+  align-content: center;
+}
+.tr-service strong {
+  font: 600 14px/1.45 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.tr-service b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--stripe);
+}
+.tr-track {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  background: linear-gradient(
+    to right,
+    transparent calc(50% - 0.5px),
+    var(--line) calc(50% - 0.5px),
+    var(--line) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+  border-inline: 1px solid var(--line);
+}
+.tr-bar {
+  position: relative;
+  min-width: 2px;
+  display: grid;
+  place-items: center;
+  min-height: 28px;
+  border-radius: 5px;
+  background: var(--stripe);
+}
+.tr-bar span {
+  font: 600 13px/1.4 var(--font-mono);
+  white-space: nowrap;
+  color: var(--surface);
+}
+.tr-bar:not([data-text='inside']) span {
+  position: absolute;
+  color: var(--text);
+}
+.tr-bar[data-text='before'] span {
+  right: calc(100% + 7px);
+}
+.tr-bar[data-text='after'] span {
+  left: calc(100% + 7px);
+}
+.tr-status[data-alert=true] {--stripe:var(--error)}
+.tr-status {
+  background: color-mix(in srgb, var(--stripe) 13%, var(--surface));
+  padding: 3px 8px;
+  justify-self: start;
+  color: var(--stripe);
+  font: 600 13px/1.4 var(--font-mono);
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.tr-details {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.tr-details span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.tr-flags span {
+  color: var(--warning);
+  background: var(--warning-tint);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.tr-original {
+  display: grid;
+  gap: 8px;
+  max-height: 40dvh;
+  overflow: auto;
+  scroll-padding: 6px;
+  padding: 4px;
+}
+.tr-original section {
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 10px 14px;
+}
+.tr-original code {
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: block;
+  margin-top: 8px;
+}
+.tr-original > button {
+  justify-self: end;
+}
+.tr-chart .analysis-pagination {
+  padding: 6px 12px;
+}
+@container report (max-width:1050px) {
+  .tr-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tr-sources {
+    grid-row: 2;
+  }
+  .tr-sources > div {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+    align-items: start;
+  }
+  .tr-sources details[open] {
+    grid-column: 1/-1;
+  }
+}
+@container timeline (max-width:880px) {
+  .tr-window {
+    padding-inline: 8px;
+  }
+  .tr-axis > span:first-child,
+  .tr-service {
+    left: -8px;
+  }
+  .tr-row {
+    min-height: 48px;
+  }
+  .tr-line {
+    grid-template-columns: 156px minmax(420px, 1fr) 76px;
+  }
+}

@@ -1,0 +1,189 @@
+.iv-format {
+  font-size: 14px;
+  color: var(--muted);
+}
+.iv-window {
+  overflow: auto;
+  padding: 12px 16px 15px;
+}
+.iv-window .iv-axis {
+  min-width: 610px;
+  display: grid;
+  gap: 12px;
+}
+.iv-row {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) 104px;
+  gap: 12px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.iv-row > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.iv-ticks > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.iv-ticks > div span:nth-child(2) {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.iv-ticks > div {
+  position: relative;
+}
+.iv-row[data-lane='a'] {
+  --bar: var(--accent);
+}
+.iv-row[data-lane='b'] {
+  --bar: #7053aa;
+}
+.iv-row[data-lane='overlap'] {
+  --bar: var(--success);
+}
+.iv-row[data-lane='gaps'] {
+  --bar: var(--warning);
+}
+.iv-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  min-width: 0;
+  background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 12.5%), var(--soft);
+  border-radius: 7px;
+}
+.iv-track > span {
+  color: var(--muted);
+  font-size: 13px;
+  padding-inline: 10px;
+}
+.iv-track button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font: 13px var(--font-mono);
+  padding: 0;
+  white-space: nowrap;
+  background: var(--bar);
+  color: var(--surface);
+  height: 100%;
+  position: absolute;
+  border-radius: 7px;
+  min-width: 2px;
+  container: iv / inline-size;
+}
+.iv-row[data-lane='b'] button {
+  color: #fff;
+}
+.iv-track button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  outline: 2px solid var(--bar);
+  outline-offset: 2px;
+  z-index: 1;
+}
+.iv-track button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  padding: 0 5px;
+}
+@container iv (max-width:113px) {
+  .iv-track button span {
+    display: none;
+  }
+}
+.iv-results {
+  display: flex;
+  align-items: start;
+  gap: 10px 22px;
+  flex-wrap: wrap;
+  padding: 10px var(--rp-pad);
+  border-top: 1px solid var(--line);
+}
+.iv-results section {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  font-size: 13px;
+}
+.iv-results section > button {
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--soft);
+  white-space: normal;
+  color: var(--text);
+  font-size: 14px;
+  min-height: 30px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.iv-results section > button small {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.iv-results section > button:is(:hover, [aria-pressed='true']) {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--tint);
+}
+.iv-detail {
+  border-top: 1px solid var(--line);
+  padding: 9px 16px;
+  font-size: 14px;
+}
+.iv-source .doc-code .editor-body {
+  height: clamp(53px, var(--code-height), min(38dvh, 460px));
+}
+.iv-source .cm-editor .cm-content {
+  padding-block: 10px;
+}
+.iv-edit {
+  padding: 12px 15px;
+  border-top: 1px solid var(--line);
+}
+.iv-edit label {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 12rem;
+  font-size: 13px;
+}
+.iv-edit label:first-child {
+  flex: 0 1 6rem;
+}
+.iv-edit input {
+  width: 100%;
+  font: 14px var(--font-mono);
+}
+.iv-edit [role='alert'] {
+  color: var(--error);
+  font-size: 14px;
+  width: 100%;
+}
+.iv-table {
+  padding: 0 14px 14px;
+}
+.iv-table > header {
+  padding-inline: 0;
+}
+@container report (max-width: 850px) {
+  .iv-window .iv-axis {
+    min-width: 550px;
+  }
+  .iv-row {
+    grid-template-columns: 44px minmax(0, 1fr) 70px;
+    gap: 8px;
+  }
+  .iv-results {
+    gap: 6px 12px;
+  }
+  .iv-window {
+    padding-inline: 12px;
+  }
+}

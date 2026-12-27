@@ -1,0 +1,47 @@
+.sql-format {
+  display: contents;
+}
+.document-desk .query-pair footer {
+  font-variant-numeric: tabular-nums;
+}
+.document-desk .query-pair footer .rp-end {
+  color: var(--accent);
+}
+.report-desk[data-tool='sql'] .doc-preferences .rp-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.report-desk[data-tool='sql'] .doc-preferences .segmented-control button {
+  font-size: 13px;
+}
+.report-desk[data-tool='sql'] .rp-settings > label {
+  font-size: 13px;
+}
+.report-desk[data-tool='sql'] .doc-settings {
+  gap: 7px;
+}
+@container report (max-width:900px) {
+  .report-desk[data-tool='sql'] .rp-commands {
+    padding-bottom: 5px;
+  }
+  .report-desk[data-tool='sql'] .query-pair .doc-code > header {
+    min-height: 36px;
+    padding-block: 4px;
+  }
+  .report-desk[data-tool='sql'] .query-pair .doc-code > footer {
+    min-height: 27px;
+    font-size: 12px;
+    padding-block: 4px;
+  }
+  .report-desk[data-tool='sql'] .doc-code .cm-content {
+    padding-block: 7px;
+  }
+  .report-desk[data-tool='sql'] .doc-settings > .rp-scope {
+    display: none;
+  }
+  .report-desk[data-tool='sql'] .rp-commands .recipe-trigger {
+    font-size: 12px;
+  }
+}

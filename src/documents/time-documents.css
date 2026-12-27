@@ -1,0 +1,212 @@
+.task-pane .document-desk .rp-settings input.text-control.time-stamp {
+  width: clamp(19rem, 22vw, 27rem);
+  max-width: 100%;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.time-modes.rp-line {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.time-file,
+.time-zone-name {
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.time-file {
+  max-width: 18em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.time-cards,
+.time-two {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr));
+  align-items: start;
+}
+.time-cards {
+  font-variant-numeric: tabular-nums;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.time-cards > .time-card {
+  padding: clamp(14px, 1.3vw, 24px);
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.time-card h2 {
+  font-size: 16px;
+  margin: 0;
+  font-weight: 600;
+}
+.time-card span,
+.time-number h2 {
+  font-size: 14px;
+  color: var(--muted);
+}
+.time-card > strong {
+  font-size: clamp(32px, 2.5vw, 42px);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.time-card > time {
+  font-size: 16px;
+}
+.time-card.time-number {
+  padding-block: 16px;
+  gap: 6px;
+}
+.time-number > strong {
+  font: 600 21px/1.35 var(--mono, monospace);
+  letter-spacing: 0;
+}
+.time-local.time-card {
+  background: linear-gradient(110deg, color-mix(in srgb, #f4ab23 13%, var(--surface)), var(--surface));
+}
+.time-utc.time-card {
+  background: linear-gradient(110deg, var(--tint), var(--surface));
+}
+.time-card .rp-line > svg {
+  color: var(--accent);
+}
+.time-local.time-card .rp-line > svg {
+  color: color-mix(in srgb, #e89312 80%, var(--text));
+}
+.time-compare-body {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.time-compare .patch-editor {
+  height: clamp(84px, var(--code-height), 24dvh);
+}
+.time-two {
+  padding: 14px var(--rp-pad);
+}
+.time-two label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.time-two input.text-control {
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.time-result .time-scroll {
+  max-height: min(65dvh, 760px);
+  overflow: auto;
+  scroll-padding-block: 50px 8px;
+}
+.time-scroll table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: 14px;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+.time-scroll :is(th, td) {
+  padding: 12px var(--rp-pad);
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.time-scroll thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--soft);
+  font-size: 13px;
+  color: var(--muted);
+}
+.time-scroll thead th {
+  font-weight: 550;
+}
+.time-scroll tbody th {
+  background: var(--surface);
+  font-weight: 500;
+}
+.time-compare .time-scroll {
+  max-height: min(42dvh, 460px);
+}
+.time-scroll tr[data-current] > * {
+  background: var(--tint);
+}
+.time-scroll tr[data-current] > th {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.time-scroll small {
+  display: block;
+  color: var(--muted);
+}
+.time-link {
+  text-align: start;
+  font: inherit;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-width: 100%;
+  color: var(--text);
+}
+.time-link:hover,
+.time-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.time-scroll :is(th, td):first-child {
+  width: 4.5rem;
+}
+.time-result.output-card .time-scroll td:nth-child(2) {
+  width: 23%;
+}
+@media (max-width: 1050px) {
+  .time-scroll :is(th, td) {
+    padding: 10px 9px;
+  }
+  .time-scroll :is(th, td):first-child {
+    width: 3.8rem;
+  }
+  .time-cards {
+    gap: 10px;
+  }
+  .time-card .rp-line {
+    gap: 6px;
+  }
+  .time-card h2,
+  .time-card > time,
+  .time-card span {
+    font-size: 14px;
+  }
+}
+@container (max-width:700px) {
+  .time-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .time-scroll table {
+    min-width: 620px;
+  }
+  .time-result.output-card .time-scroll tr > :is(:nth-child(1), :nth-child(2)) {
+    position: sticky;
+    left: 0;
+    background: var(--surface);
+    z-index: 1;
+  }
+  .time-result.output-card .time-scroll tr > :nth-child(2) {
+    left: 3.8rem;
+    box-shadow: 1px 0 var(--line);
+  }
+  .time-result.output-card .time-scroll tr[data-current] > :is(:nth-child(1), :nth-child(2)) {
+    background: var(--tint);
+  }
+}
+
+.time-compare.pc-dialog {
+  width: min(956px, calc(100vw - 48px));
+}

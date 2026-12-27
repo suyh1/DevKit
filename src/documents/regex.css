@@ -1,0 +1,247 @@
+.rx-pattern {
+  display: flex;
+  align-items: center;
+  flex: 1 1 380px;
+  min-width: min(100%, 16rem);
+  gap: 10px;
+  max-width: 38rem;
+}
+.rx-pattern label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.task-pane .document-desk[data-tool='regex'] .rx-pattern .field-pattern {
+  min-width: 0;
+}
+.task-pane .document-desk[data-tool='regex'] .rx-pattern .field-pattern input {
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+.task-pane .document-desk[data-tool='regex'] .rx-pattern .field-flags input:not([type='number']) {
+  width: 5.3rem;
+  font-family: var(--font-mono);
+}
+.rx-grid,
+.rx-cards,
+.rx-output,
+.rx-tests {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.rx-grid[data-pair] {
+  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+}
+.rx-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+}
+.rx-cards > .report-card > header {
+  border-bottom: none;
+  padding-bottom: 2px;
+  min-height: 38px;
+}
+.rx-cards > .report-card > p {
+  padding-block: 4px 12px;
+}
+.rx-cards > .report-card > .rx-value {
+  margin: 0 9px;
+  font-size: 16px;
+  font-weight: 550;
+}
+.rx-cards .rx-actions {
+  width: 100%;
+  justify-content: space-between;
+}
+.rx-cards > .report-card:only-child {
+  max-width: 48rem;
+}
+.rx-cards .rx-picked {
+  background: color-mix(in srgb, var(--surface) 60%, var(--tint));
+  border-color: color-mix(in srgb, var(--accent) 47%, var(--line));
+}
+.rx-grid .doc-code .editor-body {
+  height: clamp(53px, var(--code-height), min(55dvh, 690px));
+}
+.rx-grid .doc-code .cm-editor .cm-content {
+  padding-block: 10px;
+}
+.cm-empty-hit {
+  color: var(--accent);
+  font-size: 12px;
+  user-select: none;
+}
+.rx-navigation {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.rx-rows {
+  max-height: min(56dvh, 600px);
+  overflow: auto;
+  position: relative;
+}
+.rx-row {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr) 4.5em 6em;
+  gap: 8px;
+  align-items: start;
+  padding: 4px 14px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.rx-row:last-child {
+  border-bottom: none;
+}
+.rx-row > span {
+  padding-top: 6px;
+  color: var(--muted);
+}
+.rx-heading {
+  background: var(--soft);
+  font-size: 13px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-items: center;
+  min-height: 34px;
+}
+.rx-heading > span {
+  padding: 0;
+}
+.rx-row[data-current] {
+  background: var(--tint);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.rx-row .rx-actions {
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+.rx-value.text-button {
+  max-width: 100%;
+  text-align: left;
+  justify-content: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  height: auto;
+  line-height: 1.5;
+}
+.rx-captures {
+  padding: 4px var(--rp-pad) 10px;
+}
+.rx-captures summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--accent);
+}
+.rx-captures dl > div {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding-top: 6px;
+}
+.rx-captures dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.rx-rows .rx-captures {
+  padding: 4px 6px;
+}
+.rx-cases.pc-dialog {
+  width: min(960px, calc(100vw - 44px));
+}
+.rx-controls {
+  font-size: 14px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: 6px;
+}
+.rx-controls code {
+  max-width: 100%;
+  max-height: 64px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+.rx-tests fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  border-radius: 12px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+}
+.rx-tests legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.rx-tests [data-pass='true'] legend {
+  color: var(--success);
+}
+.rx-tests [data-pass='false'] legend,
+.rx-failure strong {
+  color: var(--error);
+}
+.rx-tests label {
+  font-size: 14px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.rx-tests fieldset {scroll-margin-block-start:66px}
+.rx-tests textarea {
+  max-height:min(24dvh,240px);
+  overflow:auto;
+  min-height: 66px;
+  font: 14px/1.5 var(--font-mono);
+  resize: vertical;
+}
+.rx-tests fieldset > button {
+  grid-column: 1/-1;
+  justify-self: end;
+}
+.rx-failure {
+  grid-column: 1/-1;
+  padding: 10px 12px;
+  background: var(--error-tint);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.rx-failure pre {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  margin: 6px 0 0;
+}
+.document-desk[data-compact] .rx-grid[data-pair] {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container report (max-width:535px) {
+  .rx-row {
+    grid-template-columns: 3.1em minmax(0, 1fr) 2.8em 5.2em;
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .rx-row .rx-actions .text-button {
+    padding-inline: 6px;
+  }
+  .rx-pattern {
+    flex-basis: 100%;
+  }
+}

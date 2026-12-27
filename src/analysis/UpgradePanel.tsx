@@ -1,20 +1,17 @@
-import { base64File } from '../base64-file';
 import { toolClient } from '../tool-clients';
 import { toolWorkerUrl } from '../tool-plugins';
 import { localEntry } from '../../shared/workspace-plugins.mjs';
 import { useOfficialPlugins } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
 import { TextArea, TextInput } from '../TextControl';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FileCode2, Play } from 'lucide-react';
 import CodeEditor, { type EditorLanguage } from '../CodeEditor';
 import LocalFilePicker from '../LocalFilePicker';
-import { SurfaceLight } from '../SurfaceEffects';
-import { MotionButton } from '../Motion';
 import SegmentedControl from '../SegmentedControl';
-import { saveText, readText, saveBlob } from '../files';
+import { saveText, readText } from '../files';
 import { copyText } from '../motion-primitives';
-import { clampValues, type MergeBlock } from './upgrades';
+import { clampValues } from './upgrades';
 import type { Opt } from './tabular';
 const modeNames: Record<string, string> = {
   patchMode: '补丁模式',
@@ -33,13 +30,6 @@ const specs: Record<
   string,
   { title: string; sample: string; options: Opt; labels: Record<string, string | string[]>; ext: string }
 > = {
-  diff: {
-    title: '三方合并',
-    sample: '甲\n本地修改\n尾',
-    options: { base: '甲\n原文\n尾', target: '甲\n对方修改\n尾' },
-    labels: { base: '共同祖先', target: '对方版本' },
-    ext: 'txt',
-  },
   json: {
     title: '生成 JSON Patch 并在另一份文档预演',
     sample: '{\n  "id": 1,\n  "state": "open"\n}',
@@ -53,41 +43,6 @@ const specs: Record<
     options: { direction: 'yaml-toml' },
     labels: { direction: ['yaml-toml', 'toml-yaml'] },
     ext: 'txt',
-  },
-  sql: {
-    title: '从 CSV / JSON 生成批量 INSERT',
-    sample: '[{"id":"001","note":null},{"id":"002","note":""}]',
-    options: { table: 'orders', columns: '', nullMarker: '\\N', dialect: 'postgresql', batch: '100' },
-    labels: {
-      table: '目标表',
-      columns: '选取字段（留空使用全部）',
-      nullMarker: 'CSV 空值标记（区分空字符串）',
-      dialect: ['postgresql', 'mysql', 'sqlite'],
-      batch: '每批行数',
-    },
-    ext: 'sql',
-  },
-  'http-code': {
-    title: '从 POSIX cURL 导入',
-    sample:
-      "curl -X POST 'https://example.org/orders' -H 'Content-Type: application/json' --data-raw '{\"id\":1}'",
-    options: { style: 'fetch' },
-    labels: { style: ['fetch', 'axios'] },
-    ext: 'txt',
-  },
-  timestamp: {
-    title: '比较两个时刻或相邻记录',
-    sample: '2026-01-01T00:00:00Z\n2026-01-02T03:00:00Z',
-    options: { unit: 'ms' },
-    labels: { unit: ['ms', 's'] },
-    ext: 'csv',
-  },
-  cron: {
-    title: '按 IANA 时区预览',
-    sample: '30 1 * * *',
-    options: { zone: 'America/New_York', start: '2026-10-31T00:00:00Z', count: '5' },
-    labels: { zone: '目标时区', start: '起始 ISO 时刻', count: '次数' },
-    ext: 'csv',
   },
   uuid: { title: '生成或解析 UUID v7', sample: '5', options: {}, labels: {}, ext: 'txt' },
   'css-unit': {
@@ -104,79 +59,6 @@ const specs: Record<
   },
 
 };
-export function Base64Files() {
-  const [value, setValue] = useState(''),
-    [name, setName] = useState('decoded.bin'),
-    [error, setError] = useState(''),
-    [savedFile, setSavedFile] = useState(''),
-    [dataUrl, asUrl] = useState(true);
-  const seq = useRef(0);
-  async function encode(file?: File) {
-    const run = ++seq.current;
-    if (!file) return;
-    try {
-      if (file.size > 16_000_000) throw Error('文件上限 16 MB');
-      const r = new FileReader();
-      const data = await new Promise<string>((ok, no) => {
-        r.onload = () => ok(String(r.result));
-        r.onerror = () => no(Error('文件读取失败'));
-        r.readAsDataURL(file);
-      });
-      if (seq.current !== run) return;
-      setValue(dataUrl ? data : data.slice(data.indexOf(',') + 1));
-      setSavedFile('');
-      setName(file.name);
-      setError('');
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-  async function restore() {
-    setSavedFile('');
-    try {
-      setSavedFile(await saveBlob(base64File(value), name || 'decoded.bin'));
-      setError('');
-    } catch (e) {
-      setError('无法恢复：' + (e as Error).message);
-    }
-  }
-  return (
-    <FloatingDetails className="analysis-file" data-upgrade="base64">
-      <summary>文件与 Base64 / Data URL 互转</summary>
-      <label>
-        <input className="form-check" type="checkbox" checked={dataUrl} onChange={(e) => asUrl(e.target.checked)} />
-        编码时附带 Data URL
-      </label>
-      <div className="file-source">
-        <LocalFilePicker label="编码文件" hint="也可拖入文件 · 最大 16 MB" onFiles={(files) => void encode(files[0])} />
-        {!value && !error && <SurfaceLight />}
-      </div>
-      {value.length > 100_000 && <p role="status">仅预览前 4096 字符，复制与还原使用全部 {value.length} 字符。
-        <MotionButton className="text-button" onClick={() => { seq.current++; setValue(''); setSavedFile(''); setError(''); }}>清空后重新粘贴</MotionButton></p>}
-      <TextArea
-        readOnly={value.length > 100_000}
-        aria-label="文件 Base64"
-        rows={5}
-        value={value.length > 100_000 ? value.slice(0, 4096) : value}
-        onChange={(e) => {
-          seq.current++;
-          setSavedFile(''); setError('');
-          setValue(e.target.value);
-        }}
-      />
-      <label>
-        恢复文件名
-        <TextInput value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <div className="analysis-actions">
-        <MotionButton className="secondary-button" disabled={!value} onClick={() => void copyText(value).catch(() => setError('复制失败'))}>复制编码</MotionButton>
-        <MotionButton className="secondary-button" onClick={() => void restore()}>还原并保存</MotionButton>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {savedFile && <p role="status">{savedFile}</p>}
-    </FloatingDetails>
-  );
-}
 function DocumentInput({ label, value, onChange, language, mounted }: {
   label: string; value: string; onChange: (value: string) => void; language: EditorLanguage; mounted: boolean;
 }) {
@@ -189,7 +71,6 @@ function DocumentInput({ label, value, onChange, language, mounted }: {
 function inputLanguage(id: string, source: string, direction: string): EditorLanguage {
   if (id === 'json' || (id === 'sql' && /^\s*[\[{]/.test(source))) return 'json';
   if (id === 'yaml') return direction === 'yaml-toml' ? 'yaml' : 'toml';
-  if (id === 'http-code') return 'shell';
   return 'text';
 }
 
@@ -203,28 +84,24 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [savedReport, setSavedReport] = useState('');
-  const [chosen, choose] = useState<Record<number, 'a' | 'b' | 'o'>>({}),
-    [width, resize] = useState(768);
+  const [width, resize] = useState(768);
   const worker = useRef<Worker | null>(null);
   const [opened, setOpened] = useState(false);
   useEffect(() => () => worker.current?.terminate(), []);
-  const blocks = useMemo<MergeBlock[]>(() => result && id === 'diff' ? JSON.parse(result) : [], [id, result]);
   if (!spec) return null;
   const opts = { ...spec.options, ...o };
   const applyPatch = id === 'json' && opts.patchMode === 'apply';
-  const documents = id === 'json' || id === 'diff';
-  const sourceLabel = id === 'json' ? (applyPatch ? 'JSON Patch' : '源 JSON') : id === 'diff' ? '本地版本'
+  const documents = id === 'json';
+  const sourceLabel = id === 'json' ? (applyPatch ? 'JSON Patch' : '源 JSON')
     : extra?.sourceLabel ?? '输入内容';
   const sourceLanguage = inputLanguage(id, source, opts.direction);
-  const codeSource = documents || ['sql', 'yaml', 'http-code'].includes(id);
-  const scalarSource = id === 'cron';
+  const codeSource = documents || id === 'yaml';
   function clear() {
     worker.current?.terminate();
     worker.current = null;
     setBusy(false);
     setResult('');
     setError('');
-    choose({});
   }
   function updateSource(value: string) {
     clear();
@@ -263,11 +140,8 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
     };
     w.postMessage({ id: localEntry(id), input: source, options: opts, operation: extra?.operation });
   }
-  const ready = !!result && blocks.every((b, i) => !b.conflict || !!chosen[i]);
-  const output =
-    id === 'diff'
-      ? blocks.flatMap((b, i) => b.ok ?? (chosen[i] ? b.conflict![chosen[i]] : [])).join('\n')
-      : result;
+  const ready = !!result;
+  const output = result;
   let size = 0;
   if (id === 'css-unit')
     try {
@@ -321,9 +195,7 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
       {id !== 'css-unit' && <div className="upgrade-documents">
         {codeSource ? <DocumentInput label={sourceLabel} language={sourceLanguage} mounted={opened}
           value={source} onChange={updateSource} />
-          : <label>{sourceLabel}{scalarSource
-            ? <TextInput value={source} onChange={e => updateSource(e.target.value)} />
-            : <TextArea rows={4} value={source} onChange={e => updateSource(e.target.value)} />}</label>}
+          : <label>{sourceLabel}<TextArea rows={4} value={source} onChange={e => updateSource(e.target.value)} /></label>}
         {documents && Object.entries(spec.labels).map(([key, label]) => typeof label === 'string' && !(applyPatch && key === 'target') &&
           <DocumentInput key={key} label={label} value={opts[key]} language={sourceLanguage} mounted={opened}
             onChange={value => updateOption(key, value)} />)}
@@ -368,25 +240,6 @@ export default function UpgradePanel({ id, current }: { id: string; current?: st
       </button>
       {error && <p role="alert">{error}</p>}
       {savedReport && <p role="status">{savedReport}</p>}
-      {blocks.map(
-        (b, i) =>
-          b.conflict && (
-            <fieldset key={i}>
-              <legend>冲突 {i + 1}</legend>
-              {(['o', 'a', 'b'] as const).map((k) => (
-                <label key={k}>
-                  <input
-                    type="radio"
-                    checked={chosen[i] === k}
-                    onChange={() => choose({ ...chosen, [i]: k })}
-                  />
-                  {{ a: '本地', b: '对方', o: '祖先' }[k]}
-                  <pre>{b.conflict![k].join('\n')}</pre>
-                </label>
-              ))}
-            </fieldset>
-          ),
-      )}
       {result && (
         <>
           <pre>{output}</pre>

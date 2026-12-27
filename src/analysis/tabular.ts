@@ -108,8 +108,16 @@ export function health(input: string) {
   });
   return csv(report);
 }
+export function pivotSource(input: string, headers: string) {
+  if (headers !== 'none') return table(input);
+  const data = table(input, false);
+  const rows = [data.header, ...data.rows];
+  const invalid = rows.findIndex(row => row.length !== data.header.length);
+  if (invalid !== -1) throw Error('第 ' + (invalid + 1) + ' 条记录的列数与首条记录不符');
+  return { header: data.header.map((_, i) => '第' + (i + 1) + '列'), rows };
+}
 export function pivot(input: string, o: Opt) {
-  const { header, rows } = table(input),
+  const { header, rows } = pivotSource(input, o.headers),
     keys = names(o.keys),
     group = columns(header, keys);
   const count = o.aggregate === 'count',
@@ -123,7 +131,7 @@ export function pivot(input: string, o: Opt) {
     const b = buckets.get(id) ?? { key, count: 0, sum: 0, cents: 0n, min: Infinity, max: -Infinity };
     const n = count ? 1 : Number(row[column]);
     if (!count && (!row[column].trim() || !Number.isFinite(n) || (money && !/^[+-]?\d+(?:\.\d{1,2})?$/.test(row[column].trim())))) {
-      if (invalid.length < 20) invalid.push(i + 2);
+      if (invalid.length < 20) invalid.push(i + (o.headers === 'none' ? 1 : 2));
       return;
     }
     if (money) {

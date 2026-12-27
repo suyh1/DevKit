@@ -106,7 +106,8 @@ function javaString(text: string): string {
   return JSON.stringify(text).replace(/[\u007f-\uffff]/g, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
-export function jsonToJava(input: string, options: Record<string, string>): string {
+export type GeneratedType={name:string;path:string[];fields:{key:string;optional:boolean}[]};
+export function jsonToJava(input: string, options: Record<string, string>, trace?:GeneratedType[]): string {
   const root = rootName(options.rootName, 'java');
   let schema = infer(input);
   const arrayRoot = schema.kind === 'array';
@@ -120,16 +121,16 @@ export function jsonToJava(input: string, options: Record<string, string>): stri
   const jackson = options.annotations === 'jackson';
   const imports = new Set<string>();
   const used = new Set([root, 'String', 'Integer', 'Long', 'Boolean', 'Object', 'List', 'BigInteger', 'BigDecimal']);
-  const definitions: { name: string; schema: ObjectSchema }[] = [{ name: root, schema }];
-  function type(node: Schema, hint: string): string {
+  const definitions: { name: string; path: string[]; schema: ObjectSchema }[] = [{ name: root, path: [], schema }];
+  function type(node: Schema, hint: string, path: string[]): string {
     if (node.kind === 'union') {
       const withoutNull = node.variants.filter(item => item.kind !== 'null');
-      return withoutNull.length === 1 ? type(withoutNull[0], hint) : 'Object';
+      return withoutNull.length === 1 ? type(withoutNull[0], hint,path) : 'Object';
     }
-    if (node.kind === 'array') { imports.add('java.util.List'); return `List<${type(node.item, hint + 'Item')}>`; }
+    if (node.kind === 'array') { imports.add('java.util.List'); return `List<${type(node.item, hint + 'Item',path)}>`; }
     if (node.kind === 'object') {
       const name = claimName(pascal(hint), used);
-      definitions.push({ name, schema: node });
+      definitions.push({ name,path, schema: node });
       return name;
     }
     if (node.kind === 'bigint') { imports.add('java.math.BigInteger'); return 'BigInteger'; }
@@ -140,12 +141,17 @@ export function jsonToJava(input: string, options: Record<string, string>): stri
   for (let index = 0; index < definitions.length; index++) {
     if (definitions.length > 500) throw new Error('生成类型超过 500 个，请缩小样本。');
     const definition = definitions[index];
+    if(trace){
+      const node=definition.schema;
+      trace.push({name:definition.name,path:definition.path,fields:node.kind==='object'
+        ? [...node.properties].map(([key,value])=>({key,optional:value.count<node.samples})) : []});
+    }
     const fieldsUsed = new Set<string>();
     const samples = definition.schema.samples;
     const fields = [...definition.schema.properties].map(([key, property]) => {
       let name = javaField(key, fieldsUsed);
       if (record && ['clone', 'finalize', 'getClass', 'hashCode', 'notify', 'notifyAll', 'toString', 'wait'].includes(name)) name = claimName(name + 'Value', fieldsUsed);
-      return { key, property, name, type: type(property.schema, pascal(key)) };
+      return { key, property, name, type: type(property.schema, pascal(key),[...definition.path,key]) };
     });
     const mapping = (field: typeof fields[number]) => {
       const lines: string[] = [];
@@ -181,18 +187,18 @@ export function jsonToJava(input: string, options: Record<string, string>): stri
   return header.join('\n') + '\n\n' + [...imports].sort().map(name => `import ${name};`).join('\n') + (imports.size ? '\n\n' : '') + body + '\n';
 }
 
-export function jsonToTypescript(input: string, options: Record<string, string>, literal: string): string {
+export function jsonToTypescript(input: string, options: Record<string, string>, literal: string, trace?:GeneratedType[]): string {
   const root = rootName(options.rootName, 'ts');
   const used = new Set([root, 'Array']);
-  const definitions: { name: string; schema: Schema }[] = [{ name: root, schema: infer(input) }];
-  function type(node: Schema, hint: string): string {
+  const definitions: { name: string; path: string[]; schema: Schema }[] = [{ name: root, path: [], schema: infer(input) }];
+  function type(node: Schema, hint: string, path: string[]): string {
     if (node.kind === 'object') {
       const name = claimName(pascal(hint), used);
-      definitions.push({ name, schema: node });
+      definitions.push({ name,path, schema: node });
       return name;
     }
-    if (node.kind === 'array') return `Array<${type(node.item, hint + 'Item')}>`;
-    if (node.kind === 'union') return [...new Set(node.variants.map(item => type(item, hint)))].join(' | ');
+    if (node.kind === 'array') return `Array<${type(node.item, hint + 'Item',path)}>`;
+    if (node.kind === 'union') return [...new Set(node.variants.map(item => type(item, hint,path)))].join(' | ');
     if (numeric.includes(node.kind)) return 'number';
     return node.kind;
   }
@@ -200,9 +206,14 @@ export function jsonToTypescript(input: string, options: Record<string, string>,
   for (let index = 0; index < definitions.length; index++) {
     if (definitions.length > 500) throw new Error('生成类型超过 500 个，请缩小样本。');
     const definition = definitions[index];
-    if (definition.schema.kind !== 'object') { bodies.push(`export type ${definition.name} = ${type(definition.schema, definition.name)};`); continue; }
+    if(trace){
+      const node=definition.schema;
+      trace.push({name:definition.name,path:definition.path,fields:node.kind==='object'
+        ? [...node.properties].map(([key,value])=>({key,optional:value.count<node.samples})) : []});
+    }
+    if (definition.schema.kind !== 'object') { bodies.push(`export type ${definition.name} = ${type(definition.schema, definition.name,definition.path)};`); continue; }
     const samples = definition.schema.samples;
-    const fields = [...definition.schema.properties].map(([key, property]) => `  ${/^[A-Za-z_$][A-Za-z\d_$]*$/.test(key) ? key : JSON.stringify(key)}${property.count < samples ? '?' : ''}: ${type(property.schema, pascal(key))};`).join('\n');
+    const fields = [...definition.schema.properties].map(([key, property]) => `  ${/^[A-Za-z_$][A-Za-z\d_$]*$/.test(key) ? key : JSON.stringify(key)}${property.count < samples ? '?' : ''}: ${type(property.schema, pascal(key),[...definition.path,key])};`).join('\n');
     bodies.push(options.style === 'type' ? `export type ${definition.name} = {\n${fields}\n};` : `export interface ${definition.name} {\n${fields}\n}`);
   }
   let output = '// 根据 JSON 样本推断；未出现的字段为可选，空数组为 unknown[]。\n// number 使用 JavaScript 数值精度；样本无法代表完整业务 Schema。\n\n' + bodies.join('\n\n') + '\n';

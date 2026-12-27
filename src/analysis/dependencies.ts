@@ -1,3 +1,4 @@
+import { packages } from './lock-files';
 import { csv, type Opt } from './tabular';
 import semver from 'semver';
 export async function ignorePaths(input: string, o: Opt) {
@@ -35,26 +36,6 @@ export async function ignorePaths(input: string, o: Opt) {
     decisions.set(path, rows[rows.length - 1].slice(1));
   }
   return csv(rows);
-}
-type LockNode = { link?: boolean; resolved?: string; version?: string; dependencies?: Record<string, LockNode> };
-function packages(input: string) {
-  const lock = JSON.parse(input),
-    map = new Map<string, string>();
-  if (lock.packages) {
-    for (const [name, node] of Object.entries(lock.packages as Record<string, LockNode>)) {
-      if (name) map.set(name, node.link ? '本地链接 → ' + (node.resolved ?? '未指定目标') : (node.version ?? '未指定版本'));
-    }
-  } else if (lock.dependencies) {
-    const walk = (deps: Record<string, LockNode>, base: string) => {
-      for (const [name, node] of Object.entries(deps)) {
-        const path = base + 'node_modules/' + name;
-        map.set(path, node.version ?? '');
-        if (node.dependencies) walk(node.dependencies, path + '/');
-      }
-    };
-    walk(lock.dependencies, '');
-  } else if (lock.lockfileVersion !== 1) throw Error('无法识别 package-lock.json');
-  return map;
 }
 export function npmDiff(input: string, o: Opt) {
   const a = packages(input),
@@ -114,7 +95,8 @@ export function changelog(input: string, o: Opt = {}) {
                 : '其他变更';
     const item = m ? (m[2] ? '**' + m[2] + '** · ' : '') + m[4] : line;
     const list = groups.get(group) ?? [];
-    list.push('- ' + item);
+    const hash = o.source === 'oneline' ? raw.match(/^([a-f\d]{5,64})\s+/i)?.[1] : undefined;
+    list.push('- ' + item + (hash ? ' (' + hash + ')' : ''));
     groups.set(group, list);
   }
   if (!groups.size) throw Error('请输入提交记录');
@@ -125,55 +107,7 @@ export function changelog(input: string, o: Opt = {}) {
       .map((k) => '## ' + k + '\n\n' + groups.get(k)!.join('\n')),
   ].join('\n\n');
 }
-type Component = {
-  name: string;
-  group?: string;
-  type?: string;
-  version?: string;
-  licenses?: { expression?: string; license?: { id?: string; name?: string } }[];
-  components?: Component[];
-};
-function components(input: string) {
-  const bom = JSON.parse(input);
-  if (bom.bomFormat !== 'CycloneDX') throw Error('请输入 CycloneDX JSON');
-  const out = new Map<string, string[][]>();
-  function walk(list: Component[]) {
-    for (const c of list) {
-      const key = JSON.stringify([c.type, c.group, c.name]);
-      const group = out.get(key) ?? [];
-      group.push([
-        c.version ?? '',
-        (c.licenses ?? [])
-          .map((x) => x.expression ?? x.license?.id ?? x.license?.name ?? '')
-          .sort()
-          .join(' / '),
-      ]);
-      out.set(key, group);
-      if (c.components) walk(c.components);
-    }
-  }
-  walk(bom.components ?? []);
-  return out;
-}
-export function sbom(input: string, o: Opt) {
-  const a = components(input),
-    b = components(o.target),
-    rows: unknown[][] = [['状态', '组件', '原版本 / 许可', '新版本 / 许可']];
-  for (const key of new Set([...a.keys(), ...b.keys()])) {
-    const left = (a.get(key) ?? [])
-        .map((x) => x.join(' · '))
-        .sort()
-        .join('\n'),
-      right = (b.get(key) ?? [])
-        .map((x) => x.join(' · '))
-        .sort()
-        .join('\n');
-    const [type, group, name] = JSON.parse(key);
-    const label = [type, group ? '组 ' + group : '', '名称 ' + name].filter(Boolean).join(' / ');
-    if (left !== right) rows.push([!a.has(key) ? '新增' : !b.has(key) ? '移除' : '变更', label, left, right]);
-  }
-  return csv(rows);
-}
+export { sbom } from './sbom-data';
 export async function recurrence(input: string, o: Opt) {
   const lib = await import('rrule'),
     { rrulestr } = lib.default ?? lib;

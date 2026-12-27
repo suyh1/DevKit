@@ -24,7 +24,7 @@ export const defaultOptions: Record<ToolId, Options> = {
   'json-lines': { mode: 'array', blank: 'skip' }, 'markdown-table': { mode: 'markdown', delimiter: 'comma' },
   'screen-capture': { mode:'region' },
   'qr-code': { level: 'M', size: '384' }, semver: { range: '^1.2.3' },
-  'css-flex': { direction: 'row', wrap: 'wrap', justify: 'flex-start', align: 'center', width: '360', gap: '12' },
+  'css-flex': { direction: 'row', wrap: 'wrap', justify: 'flex-start', align: 'center', width: '360', height: '200', gap: '12' },
   'css-motion-shadow': { mode: 'motion', points: '', duration: '320', layers: '', radius: '16' },
   ...mapAnalysis(s => s.options),
   ...practicalDefaults,
@@ -69,7 +69,7 @@ const definitions: { id: ToolId; name: string; english: string; category: string
   { id: 'color-picker', name: '取色器', english: 'Color Picker', category: '颜色管理', description: '从色板、屏幕或本地图片中取色，收藏你的常用颜色。', sample: '#147D64' },
   { id: 'color-convert', name: '颜色格式转换', english: 'Color Converter', category: '颜色管理', description: 'HEX、RGB、HSL 相互转换，同时查看 HSV、CMYK 与透明度。', sample: 'hsl(165 72% 28% / 80%)' },
   { id: 'color-palette', name: '调色板与色阶', english: 'Palette Generator', category: '颜色管理', description: '生成配色方案与 50–950 色阶，导出 CSS 变量和 JSON。', sample: '#147D64' },
-  { id: 'color-gradient', name: '渐变生成器', english: 'Gradient Generator', category: '颜色管理', description: '搭配 2–5 个色标，实时预览线性、径向渐变并导出 CSS。', sample: '#147D64' },
+  { id: 'color-gradient', name: '渐变生成器', english: 'Gradient Generator', category: '颜色管理', description: '搭配 2–7 个色标，实时预览线性、径向渐变并导出 CSS。', sample: '#147D64' },
   { id: 'color-contrast', name: '颜色对比度', english: 'Contrast Checker', category: '颜色管理', description: '对比文字与背景颜色，检查 WCAG 2.2 对比度和 AA / AAA 等级。可用收藏色生成对比度矩阵。', sample: '#147D64' },
   { id: 'color-mix', name: '混色与插值', english: 'Color Mixer', category: '颜色管理', description: '在 sRGB 或线性光空间混合颜色，支持透明度与渐变色阶。', sample: '#147D64' },
 ];
@@ -90,7 +90,7 @@ export function updateToolProviders(packages: readonly {name:string;contributes?
 
 export const coreTools = tools.filter(tool=>builtInToolIds.has(tool.id));
 
-export async function transform(id: ToolId | LegacyToolId, input: string, options: Options = {}, onMatchCount?: (count: number) => void): Promise<string> {
+export async function transform(id: ToolId | LegacyToolId, input: string, options: Options = {}, onMatchCount?: (count: number) => void, details?: import("./analysis/run").AnalysisDetails): Promise<string> {
   if (!builtInToolIds.has(id) && id !== 'json-java' && id !== 'json-ts') {
     const name = providerNames.get(id);
     throw Error(name ? '此工具由官方插件「' + name + '」执行。' : '此工具需要启用对应的官方插件。');
@@ -98,15 +98,15 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
   if (input.length > 2_000_000) throw new Error('输入超过 2 MB，请缩小内容后重试。');
   if (id === 'json-java') return jsonToJava(input, options);
   if (id === 'json-ts') return jsonToTypescript(input, options, formatJson(input, { indent: '2' }));
-  if (isAnalysisId(id)) return (await import('./analysis/run')).runAnalysis(id, input, { ...byAnalysis.get(id)!.options, ...options });
+  if (isAnalysisId(id)) return (await import('./analysis/run')).runAnalysis(id, input, { ...byAnalysis.get(id)!.options, ...options }, details);
   if (isColorTool(id)) return colorTransform(id, input, options);
-  if (isPracticalTool(id)) return practicalTransform(id, input, options);
+  if (isPracticalTool(id)) return practicalTransform(id, input, options, details);
   if (isDeveloperTool(id)) return developerTransform(id, input, options);
-  if (isExtendedTool(id)) return extendedTransform(id, input, options);
+  if (isExtendedTool(id)) return extendedTransform(id, input, options, details);
   switch (id) {
     case 'json-lines': return (await import('./record-tools')).jsonLines(input, options);
     case 'markdown-table': return (await import('./record-tools')).markdownTable(input, options);
-    case 'semver': return (await import('./record-tools')).checkVersions(input, options);
+    case 'semver': return (await import('./record-tools')).checkVersions(input, options, details ? report=>{details.versions=report} : undefined);
     case 'screen-capture': return '请在桌面端打开屏幕截图，点击开始截图。';
     case 'qr-code': return (await import('./visual-tools')).makeQr(input, options).createSvgTag();
     case 'css-flex': return (await import('./visual-tools')).flexCss(options);
@@ -129,11 +129,11 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
       return formatJson(input, options);
     }
     case 'json-code': {
-      if (options.language === 'java') return jsonToJava(input, { ...options, style: options.javaStyle || 'pojo' });
+      if (options.language === 'java') return jsonToJava(input, { ...options, style: options.javaStyle || 'pojo' },details?(details.definitions=[]):undefined);
       if (options.language && options.language !== 'ts') throw new Error('请选择 Java 或 TypeScript。');
-      return jsonToTypescript(input, { ...options, style: options.tsStyle || 'interface' }, formatJson(input, { indent: '2' }));
+      return jsonToTypescript(input, { ...options, style: options.tsStyle || 'interface' }, formatJson(input, { indent: '2' }),details?(details.definitions=[]):undefined);
     }
-    case 'type-json': return (await import('./type-samples')).typesToJson(input, options);
+    case 'type-json': return (await import('./type-samples')).typesToJson(input, options,details?(details.fields=[]):undefined);
     case 'json-csv': return jsonToCsv(input, options);
     case 'jwt': return decodeJwt(input);
     case 'radix': return convertRadix(input, options);
@@ -178,7 +178,7 @@ export async function transform(id: ToolId | LegacyToolId, input: string, option
       const flags = options.flags ?? 'g';
       const regex = new RegExp(options.pattern, flags);
       if (options.mode === 'replace') {
-        const result = replaceMatches(input, regex, options.replacement ?? '');
+        const result = replaceMatches(input, regex, options.replacement ?? '', details ? (details.replacements = []) : undefined);
         onMatchCount?.(result.count);
         return result.text;
       }

@@ -2,7 +2,7 @@ import { toolWorkerUrl } from '../tool-plugins';
 import { localEntry } from '../../shared/workspace-plugins.mjs';
 import { useOfficialPlugins } from '../official-plugins';
 import FloatingDetails from '../FloatingDetails';
-import { TextArea, TextInput } from '../TextControl';
+import { TextInput } from '../TextControl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronsLeftRight, ClipboardCopy, Download, FileInput, FileSearch, Play, X } from 'lucide-react';
 import LocalFilePicker from '../LocalFilePicker';
@@ -12,6 +12,14 @@ import { MotionButton } from '../Motion';
 import {toolClient} from '../tool-clients';
 import FileMeta from '../FileMeta';
 import Skeleton from '../Skeleton';
+import LargeFileReport from './LargeFileReport';
+import {sizeDefinition} from './structure-fields';
+import VisionDesk from './VisionDesk';
+import type { VisionMode } from './vision-sim';
+import CertificateDesk from './CertificateDesk';
+import InspectorDesk from './InspectorDesk';
+import QrReader from './QrReader';
+import ZipDesk from './ZipDesk';
 import AnalysisTable from './AnalysisTable';
 import { reportPreview } from './report-preview';
 import { byAnalysis } from './catalog';
@@ -38,25 +46,26 @@ function ReportTable({ text }: { text: string }) {
 }
 
 function useUrl(blob?: Blob) {
-  const [url, setUrl] = useState('');
+  const [value, setUrl] = useState<{blob:Blob;url:string}>();
   useEffect(() => {
     if (!blob) {
-      setUrl('');
+      setUrl(undefined);
       return;
     }
     const u = URL.createObjectURL(blob);
-    setUrl(u);
+    setUrl({blob,url:u});
     return () => URL.revokeObjectURL(u);
   }, [blob]);
-  return url;
+  return value?.blob === blob ? value?.url ?? '' : '';
 }
 const customBinarySpec = '[{"name":"magic","type":"u16be"},{"name":"flags","type":"bits","bits":["ACK","ENC","FIN"]},{"name":"len","type":"u16le"},{"name":"payload","type":"ascii","length":4},{"name":"crc","type":"crc16-modbus"}]';
 const accept: Record<string, string> = {
-  'zip-inventory': '.zip,.jar',
   'cert-inspect': '.pem,.der,.crt,.cer',
 };
 export type FileAnalysisDraft = { file?: File; right?: File; options?: Record<string, string>; pasteText?: string };
-export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
+export default function FileWorkbench({ id, preset, initialDraft, onDraft, headingActions, onOpen }: {
+  onOpen?: (localId:string) => void;
+  headingActions?: React.ReactNode;
   id: string; preset?: Record<string, string>; initialDraft?: FileAnalysisDraft; onDraft?: (draft: FileAnalysisDraft) => void;
 }) {
   const spec = byAnalysis.get(id);
@@ -94,12 +103,14 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     chosen = images?.files[idx],
     out = useUrl(chosen?.blob);
   useEffect(() => { onDraft?.({ file, right, options: o, pasteText }); }, [onDraft, file, right, o, pasteText]);
-  function reset() {
+  function reset(){ clearReport(false); }
+  function clearReport(retain:boolean) {
     seq.current++;
     worker.current?.terminate();
     worker.current = null;
     setBusy(false);
-    setReport(undefined);
+    setSaveMessage('');
+    if(!retain) setReport(undefined);
     setImages(undefined);
     setError('');
     choose(0);
@@ -118,6 +129,8 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     if (other) setRight(f);
     else {
       setFile(f);
+      if (id === 'cert-inspect') options(old => ({...old, certificateIndex: '1'}));
+      if(id==='encoding-repair'||id==='binary-struct')options(old=>({...old,sourceInput:'file'}));
       setSheets([]);
       setColumns([]);
       if (view?.onPick) options(old => ({ ...old, ...view.onPick?.(f) }));
@@ -130,13 +143,16 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     },
     [],
   );
-  async function run() {
-    reset();
+  const pasted = (id==='encoding-repair'||id==='binary-struct') &&
+    (o.sourceInput === 'paste' || (!o.sourceInput && !file && !!pasteText));
+  function run(){return analyze();}
+  async function analyze(dest?:string,selectedIndex?:string,visionMode?:VisionMode) {
+    clearReport(!!dest);
     const job = seq.current;
-    let source: File | undefined = file;
-    if (!source && id === 'encoding-repair' && pasteText) {
+    let source: File | undefined = pasted ? undefined : file;
+    if (pasted && id === 'encoding-repair' && pasteText) {
       source = new File([pasteText], '粘贴文本.txt');
-    } else if (!source && id === 'binary-struct' && pasteText.trim()) {
+    } else if (pasted && id === 'binary-struct' && pasteText.trim()) {
       try {
         const bytes = parseHexInput(pasteText);
         source = new File([bytes.buffer as ArrayBuffer], 'hex-slice.bin');
@@ -152,6 +168,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     setBusy(true);
     try {
       if (isImage) {
+        const imageOptions = visionMode ? { ...o, mode: visionMode } : o;
         const needsWorker = workerUrl || (id === 'vision-sim' && typeof OffscreenCanvas === 'function');
         let result: ImageReport;
         if (needsWorker) {
@@ -162,10 +179,10 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           result = await new Promise<ImageReport>((resolve, reject) => {
             w.onmessage = event => event.data.error ? reject(Error(event.data.error)) : resolve(event.data.report);
             w.onerror = () => reject(Error('图片处理模块加载失败'));
-            w.postMessage({ id: localEntry(id), file: leftImage, options: entry ? params : o, right: rightImage });
+            w.postMessage({ id: localEntry(id), file: leftImage, options: entry ? params : imageOptions, right: rightImage });
           });
         } else {
-          result = await imageReport(id, source, o);
+          result = await imageReport(id, source, imageOptions);
         }
         if (job !== seq.current) return;
         setImages(result);
@@ -176,17 +193,23 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
         const data = await new Promise<FileReport>((resolve, reject) => {
           w.onmessage = (e) => (e.data.error ? reject(Error(e.data.error)) : resolve(e.data.report));
           w.onerror = () => reject(Error('文件处理模块加载失败'));
-          const effective = entry ? params : { ...preset, ...o };
+          const effective:Record<string,string> = entry ? params : { ...preset, ...o };
+          if(dest) effective.dest=dest;
+          if(selectedIndex) effective.certificateIndex=selectedIndex;
+          if(id==='binary-struct' && effective.template==='u16be'){
+            effective.template='custom';
+            effective.spec=sizeDefinition;
+          }
           if (id === 'binary-struct' && effective.template === 'custom' && effective.spec === undefined) effective.spec = customBinarySpec;
           w.postMessage({ id: localEntry(id), file: source, right, options: effective });
         });
         if (job !== seq.current) return;
-        setReport(data);
+        setReport(id==='binary-struct'?{...data,bytesSource:source}:data);
         if (data.choices) setSheets(data.choices);
         if (data.columnNames) setColumns(data.columnNames);
       }
     } catch (e) {
-      if (job === seq.current) setError((e as Error).message);
+      if (job === seq.current) { setReport(undefined);setError((e as Error).message); }
     } finally {
       if (job === seq.current) {
         worker.current?.terminate();
@@ -214,8 +237,8 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
   const controls = {file,options:o,option,choices:sheetNames,columnNames,text,select};
   const isImage = view?.image || compareImage || imageTools.has(id);
   const pair = !!view?.second;
-  const hasSecond = pair || id === 'zip-inventory';
-  const sourceLabel = view?.source ?? (id === 'zip-inventory' ? '第一个压缩包' : isImage ? '源图片' : '源文件');
+  const hasSecond = pair;
+  const sourceLabel = view?.source ?? (isImage ? '源图片' : '源文件');
   const extensions = view?.accept ?? accept[id];
   function drop(files: File[], other = false) {
     if (files[0]) pick(files[0], other);
@@ -264,19 +287,89 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
     const frame = requestAnimationFrame(() => focusVisible(panel, 'start'));
     return () => cancelAnimationFrame(frame);
   }, [summary, error, family, busy]);
+  async function copyResult() {
+    if (busy || exportText === undefined) return;
+    const job = seq.current;
+    try {
+      await copyText(exportText);
+      if (job === seq.current) setSaveMessage('已复制到剪贴板');
+    } catch {
+      if (job === seq.current) setError('复制失败，请手动选择结果');
+    }
+  }
+  async function downloadResult() {
+    if (busy || (!chosen && !report)) return;
+    const job = seq.current;
+    setSaveMessage('');
+    try {
+      const extension = report?.ext ?? 'csv';
+      const stem = file?.name.replace(/\.[^.]+$/, '') || 'result';
+      const table = view?.exportSuffix?.(o,sheetNames);
+      const filename = chosen?.name ?? [stem, table].filter(Boolean).join('-') + '.' + extension;
+      const saved = await saveBlob(chosen?.blob ?? report?.blob ?? new Blob([exportText ?? '']), filename);
+      if (job === seq.current) setSaveMessage(saved);
+    } catch (error) {
+      if (job === seq.current) setError(error instanceof Error ? error.message : '保存失败');
+    }
+  }
+  const PluginPanel = view?.Workbench;
+  if (PluginPanel) return (
+    <section className="plugin-file-workbench" data-file-tool={id}>
+      <PluginPanel {...controls} right={right} report={report} images={images} selected={idx}
+        selectResult={index => { if (images?.files[index]) choose(index); }}
+        error={error} saveMessage={saveMessage} busy={busy} headingActions={headingActions}
+        pick={pick} run={run} cancel={reset} download={downloadResult} copy={copyResult} onOpen={onOpen} />
+    </section>
+  );
+  if (id === 'har-waterfall' || id === 'log-analyze') return <LargeFileReport
+    id={id} file={file} report={report} error={error} busy={busy} options={{...preset,...o}} option={option}
+    run={run} cancel={reset} pick={pick}
+  />;
+  if (id === 'vision-sim') return <VisionDesk
+    headingActions={headingActions} file={file} pick={pick} source={original} output={out} report={images}
+    mode={o.mode} change={mode=>{
+      options(old=>({...old,mode}));
+      if (images || busy) void analyze(undefined,undefined,mode);
+      else reset();
+    }}
+    run={run} cancel={reset} busy={busy} error={error}
+  />;
+  if (id === 'cert-inspect') return <CertificateDesk
+    headingActions={headingActions} file={file} pick={pick} accept={accept[id]}
+    report={report} options={{...preset,...o}} busy={busy} error={error} run={run} cancel={reset}
+    option={(key,value)=>{
+      if(key==='host'){
+        clearReport(true);
+        options(old=>({...old,host:value}));
+      } else option(key,value);
+    }}
+    selectCertificate={certificateIndex=>{
+      options(old=>({...old,certificateIndex}));
+      void analyze(undefined,certificateIndex);
+    }}
+  />;
+  if (id === 'encoding-repair'||id==='file-signature'||id==='binary-struct') return <InspectorDesk
+    id={id} headingActions={headingActions} file={file} pick={pick} paste={pasted} text={pasteText}
+    onText={value=>{reset();setText(value)}} options={o} option={(key,value)=>{
+      if(key==='dest'&&report){
+        options(current=>({...current,dest:value}));
+        void analyze(value);
+      }else option(key,value);
+    }}
+    busy={busy} cancel={reset} error={error} run={run} report={report}
+  />;
+  if (id === 'qr-code') return <QrReader file={file} pick={pick} busy={busy} run={run}
+    cancel={reset} error={error} result={images?.text} />;
+  if (id === 'zip-inventory') return <ZipDesk
+    file={file} right={right} report={report} error={error} busy={busy}
+    run={run} cancel={reset} pick={pick} headingActions={headingActions}
+  />;
   return (
     <section
       className="analysis-file file-workbench"
       data-family={family}
       data-has-result={hasResult}
       data-file-tool={id}
-      tabIndex={id === 'qr-code' ? 0 : undefined}
-      onPaste={(e) => {
-        if (id === 'qr-code' && e.clipboardData.files[0]) {
-          e.preventDefault();
-          pick(e.clipboardData.files[0]);
-        }
-      }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -287,7 +380,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
         <section className="file-input-panel" ref={inputPanel} tabIndex={-1}>
           <div className="file-panel-title">
             <FileInput size={18} />
-            <h2>{view?.title ?? spec?.inputLabel ?? '二维码图片'}</h2>
+            <h2>{view?.title ?? spec?.inputLabel ?? '本地文件'}</h2>
           </div>
           {view?.hint && <small>{view.hint}</small>}
           <div className="file-sources">
@@ -295,33 +388,6 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
             {hasSecond && field(true)}
           </div>
           <div className="analysis-fields file-options">
-            {id === 'encoding-repair' && (
-              <>
-                <details className="file-advanced"><summary>编码与修复选项</summary>{select('encoding', '源编码', ['auto', 'utf-8', 'gb18030', 'utf-16le', 'utf-16be'], 'auto')}
-                {select('dest', '导出编码', ['utf-8', 'gb18030', 'utf-16le', 'utf-16be'], 'utf-8')}
-                <label>
-                  文本修复
-                  <select value={o.repair ?? ''} onChange={(e) => option('repair', e.target.value)}>
-                    <option value="">直接读取</option>
-                    <option value="gbk">还原被当作 GBK 读取的 UTF-8</option>
-                    <option value="latin1">还原被当作 Latin-1 读取的 UTF-8</option>
-                  </select>
-                </label>
-                </details>
-                <label>
-                  或粘贴乱码文本
-                  <TextArea
-                    value={pasteText}
-                    onChange={(e) => {
-                      reset();
-                      setText(e.target.value);
-                      setFile(undefined);
-                    }}
-                  />
-                </label>
-              </>
-            )}
-            {id === 'cert-inspect' && <>{text('host', '核对域名', 'www.example.com')}{text('certificateIndex', '证书序号（PEM 多证书）', '1')}</>}
             {Fields && <Fields key={original} {...controls} />}
             {fields.map(f => {
               if(f.hideWhen && params[f.hideWhen.key] === f.hideWhen.value) return null;
@@ -341,75 +407,18 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
                   value={value} onChange={e=>change(e.target.value)} />
               </label>;
             })}
-            {id === 'binary-struct' && (
-              <>
-                <label>
-                  结构模板
-                  <select value={o.template ?? 'auto'} onChange={(e) => option('template', e.target.value)}>
-                    <option value="auto">自动识别魔数（ELF / PE / Mach-O / PNG / IPv4-TCP / Modbus）</option>
-                    <option value="elf">ELF 可执行/动态库头</option>
-                    <option value="pe">Windows PE / COFF 头</option>
-                    <option value="macho">macOS Mach-O / Universal 头</option>
-                    <option value="png">PNG 数据块与 CRC32 校验</option>
-                    <option value="ipv4-tcp">IPv4 / TCP / UDP 报文头</option>
-                    <option value="modbus-rtu">Modbus RTU 帧与 CRC16 校验</option>
-                    <option value="custom">自定义 JSON 位域模板</option>
-                  </select>
-                </label>
-                {o.template === 'custom' && (
-                  <label>
-                    自定义位域模板 JSON
-                    <TextArea
-                      rows={4}
-                      value={o.spec ?? customBinarySpec}
-                      onChange={(e) => option('spec', e.target.value)}
-                    />
-                  </label>
-                )}
-                <label>
-                  或直接粘贴十六进制字节（如 Modbus / 协议帧）
-                  <TextArea
-                    rows={3}
-                    placeholder="例如：01 03 00 00 00 02 C4 0B"
-                    value={pasteText}
-                    onChange={(e) => {
-                      reset();
-                      setText(e.target.value);
-                      setFile(undefined);
-                    }}
-                  />
-                </label>
-              </>
-            )}
-            {id === 'vision-sim' && (
-              <label>
-                视觉障碍 / 极端屏仿真模式
-                <select value={o.mode ?? 'deuteranopia'} onChange={(e) => option('mode', e.target.value)}>
-                  <option value="deuteranopia">绿色盲 (Deuteranopia · 最常见)</option>
-                  <option value="protanopia">红色盲 (Protanopia)</option>
-                  <option value="tritanopia">蓝黄色盲 (Tritanopia)</option>
-                  <option value="achromatopsia">全色盲 / 灰度打印</option>
-                  <option value="heatmap">红绿色盲色度坍塌风险热图</option>
-                  <option value="low-vision">低视力模糊 (3px 失焦)</option>
-                  <option value="sunlight">户外强光低对比度反光屏</option>
-                </select>
-              </label>
-            )}
           </div>
-          {id === 'encoding-repair' && !file && pasteText && (
-            <small>将按 UTF-8 读取粘贴文本，再应用所选修复。</small>
-          )}
           <div className="analysis-actions file-run-actions">
             <MotionButton
               className="run-button"
               busy={busy}
               disabled={
-                busy || !(file || (['encoding-repair', 'binary-struct'].includes(id) && pasteText.trim())) || (pair && !right)
+                busy || !file || (pair && !right)
               }
               onClick={() => void run()}
             >
               <Play size={15} />
-              {busy ? '处理中…' : id === 'zip-inventory' && right ? '对比压缩包' : spec?.action ?? '识别二维码'}
+              {busy ? '处理中…' : spec?.action ?? '处理文件'}
             </MotionButton>
             {busy && (
               <button className="secondary-button" onClick={reset}>
@@ -419,7 +428,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           </div>
           <details className="file-guide"><summary>文件格式与使用说明</summary>
           <p className="file-description">
-            {spec?.description ?? '选择二维码图片，或聚焦此区域后粘贴截图。'}
+            {spec?.description}
           </p>
           </details>
         </section>
@@ -478,7 +487,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
           ) : (
             chosen && <FileMeta name={chosen.name} encoding={chosen.blob.size.toLocaleString() + ' 字节'} />
           )}
-          {images && (compareImage || id === 'vision-sim') && (
+          {images && compareImage && (
             <>
               <div className="analysis-fields">
                 <label>
@@ -515,7 +524,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               </div>
               <div className="image-compare-legend">
                 <span>原图 · {file?.size.toLocaleString()} 字节</span>
-                <span>{pair ? view?.secondCaption + ' · ' + (right?.size ?? 0).toLocaleString() : id === 'vision-sim' ? '仿真视图 · ' + (chosen?.blob.size ?? 0).toLocaleString() : '处理结果 · ' + (chosen?.blob.size ?? 0).toLocaleString()} 字节</span>
+                <span>{pair ? view?.secondCaption + ' · ' + (right?.size ?? 0).toLocaleString() : '处理结果 · ' + (chosen?.blob.size ?? 0).toLocaleString()} 字节</span>
               </div>
               {view?.resultImage && <img className="analysis-heatmap" src={out} alt={view.resultImage} />}
             </>
@@ -525,7 +534,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
               <MotionButton
                 variant="copy"
                 className="secondary-button"
-                onClick={() => void copyText(exportText).catch(() => setError('复制失败，请手动选择结果'))}
+                onClick={() => void copyResult()}
               >
                 <ClipboardCopy size={15} />
                 复制结果
@@ -534,15 +543,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft }: {
             {(report || chosen) && (
               <MotionButton
                 className="secondary-button"
-                onClick={() => {
-                  const extension = report?.ext ?? 'csv';
-                  const stem = file?.name.replace(/\.[^.]+$/, '') || 'result';
-                  const table = view?.exportSuffix?.(o,sheetNames);
-                  const filename = chosen?.name ?? [stem, table].filter(Boolean).join('-') + '.' + extension;
-                  setSaveMessage('');
-                  void saveBlob(chosen?.blob ?? report?.blob ?? new Blob([exportText ?? '']), filename)
-                    .then(setSaveMessage, error => setError(error.message));
-                }}
+                onClick={() => void downloadResult()}
               >
                 <Download size={15} />
                 {view?.download ?? '下载结果'}

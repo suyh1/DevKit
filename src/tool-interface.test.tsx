@@ -1,7 +1,7 @@
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AnalysisTable from './analysis/AnalysisTable';
-import VisualResults from './analysis/VisualResults';
+import HarChart from './analysis/HarChart';
 import ResultView from './ResultView';
 import ToolOptions from './ToolOptions';
 import ToolWorkspace from './ToolWorkspace';
@@ -11,13 +11,21 @@ import { createTask, defaultPreferences } from './workbench';
 const noop = () => {};
 
 describe('tool presentation', () => {
-  it('keeps cancellation in the footer outside the scrollable document', () => {
-    const task = { ...createTask('csv-health'), status: 'running' as const };
+  it('announces the failed document operation and its reason in the same alert', () => {
+    const task = { ...createTask('json'), status: 'error' as const, error: '输入格式无效' };
     const html = render(<ToolWorkspace task={task} preferences={defaultPreferences}
       onEdit={noop} onRun={noop} onCancel={noop} onNotice={noop} onSend={noop} />);
-    expect(html).toContain('class="tool-document"');
-    expect(html.match(/class="mobile-task-actions"/g)).toHaveLength(1);
-    expect(html).toMatch(/<\/div><nav class="mobile-task-actions"[^>]*>.*取消处理<\/button><\/nav>/);
+    expect(html).toMatch(/role="alert"><span class="sr-only">本次处理失败。<\/span><span>输入格式无效<\/span>/);
+  });
+
+  it.each(['csv-health', 'json', 'text'] as const)('keeps cancellation in the footer outside the scrollable %s document', (id) => {
+    const task = { ...createTask(id), status: 'running' as const };
+    const html = render(<ToolWorkspace task={task} preferences={defaultPreferences}
+      onEdit={noop} onRun={noop} onCancel={noop} onNotice={noop} onSend={noop} />);
+    expect(html).toMatch(/class="rp-scroll( tool-document)?"/);
+    expect(html.match(/class="rp-shortcuts"/g)).toHaveLength(1);
+    expect(html).toMatch(/<\/div><nav class="rp-shortcuts"[^>]*>.*取消处理<\/button><\/nav>/);
+      return;
   });
 
   it('keeps masking of generated credentials independent of count changes', () => {
@@ -57,12 +65,14 @@ describe('tool presentation', () => {
   });
 
   it('describes the selected request and all six waterfall segments for keyboard users', () => {
-    const output = '请求,域名,大小,起点 ms,用时 ms,状态,阻塞,DNS,连接,发送,首字节等待,下载,序号\nGET,local,256,0,21,200,1,2,3,4,5,6,1';
-    const html = render(<VisualResults id="har-waterfall" input="" output={output} options={{}} onOption={noop} />);
-    expect(html).toContain('aria-valuetext="第 1 个请求，耗时 21 ms"');
-    expect(html).toContain('data-current="true"');
-    expect(html).toContain('首字节等待 · 5 ms');
-    expect(html.match(/<small><i /g)).toHaveLength(6);
+    const output = 'URL,方法,状态,起点 ms,总计 ms,字节,阻塞,DNS,连接（含 TLS）,发送,等待首字节,下载,原序号\n'
+      + 'https://example.test/users,GET,200,0,21,256,1,2,3,4,5,6,1\n'
+      + 'https://example.test/favicon.ico,GET,200,24,2,128,0,0,0,0,1,1,2';
+    const html = render(<HarChart text={output} active={{id:'1',open:true}} setActive={noop} copy={noop} />);
+    expect(html).toContain('aria-valuetext="/users · 21 ms"');
+    expect(html).toContain('aria-current="true"');
+    expect(html).toContain('等待首字节 · 5 ms');
+    expect(html.match(/class="har-key"/g)).toHaveLength(6);
   });
 
   it('keeps short parameter help collapsed without hiding the original options', () => {

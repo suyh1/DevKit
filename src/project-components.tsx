@@ -42,6 +42,9 @@ export function Modal({
   feedback,
   className = "",
   icon,
+  headerActions,
+  discardDetail,
+  onEscape,
   closeLabel = "关闭项目中心窗口",
 }: {
   title: string;
@@ -57,6 +60,9 @@ export function Modal({
   feedback?: string;
   className?: string;
   icon?: React.ReactNode;
+  headerActions?: React.ReactNode;
+  discardDetail?: string;
+  onEscape?: () => boolean;
   closeLabel?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
@@ -100,7 +106,12 @@ export function Modal({
     return () => {
       stop();
       dialog.close();
-      if (before instanceof HTMLElement && before.isConnected && !document.querySelector('dialog[open]')) before.focus({ preventScroll: true });
+      // MotionPresence can unmount an already closed dialog after the user
+      // has focused another control. Only fill a focus gap left by close().
+      if (document.activeElement === document.body && before instanceof HTMLElement &&
+          before.isConnected && !before.closest('[hidden], [inert]') && !document.querySelector('dialog[open]')) {
+        before.focus({ preventScroll: true });
+      }
     };
   }, [active]);
   const returningToDraft = useRef(false);
@@ -126,10 +137,22 @@ export function Modal({
         onFocusCapture={event => {
           if (event.target.matches("input, select, textarea, [contenteditable=true]")) lastField.current = event.target;
         }}
+        onKeyDown={(event) => {
+          // Repeated native cancel events can be non-cancelable. Let nested
+          // controls consume Escape first, then leave a preview one level at a time.
+          if (!onEscape || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+          const target = event.target;
+          if (!(target instanceof Element) || target.closest("dialog, [popover]") !== event.currentTarget) return;
+          if (target instanceof HTMLInputElement && target.type === "search" && target.value) return;
+          if (target instanceof HTMLSelectElement && CSS.supports("selector(select:open)") && target.matches(":open")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat && !onEscape()) requestClose();
+        }}
         onCancel={(event) => {
           if (event.target !== event.currentTarget) return;
           event.preventDefault();
-          requestClose();
+          if (!onEscape?.()) requestClose();
         }}
       >
         <header>
@@ -144,6 +167,7 @@ export function Modal({
               </small>
             )}
           </div>
+          {headerActions}
           <button
             type="button"
             className="icon-button"
@@ -159,7 +183,7 @@ export function Modal({
             <AlertCircle size={18} />
             <div>
               <strong>放弃尚未保存的更改？</strong>
-              <p>返回可继续编辑；放弃后本次草稿不会保存。</p>
+              <p>{discardDetail || '可返回继续编辑。放弃后本次草稿不会保存。'}</p>
               <div className="pc-actions">
                 <button
                   type="button"

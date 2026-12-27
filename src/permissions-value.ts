@@ -11,3 +11,29 @@ export function permissionValue(input: string): number | null {
   }
   return value;
 }
+
+export function permissionDetails(value: number) {
+  const groups = ['owner', 'group', 'other'].map((role, index) => {
+    const bits = (value >> (6 - index * 3)) & 7,
+      special = !!(value & (1 << (11 - index)));
+    return {
+      role,
+      read: !!(bits & 4),
+      write: !!(bits & 2),
+      execute: !!(bits & 1),
+      symbolic:
+        (bits & 4 ? 'r' : '-') +
+        (bits & 2 ? 'w' : '-') +
+        (special ? (index === 2 ? (bits & 1 ? 't' : 'T') : bits & 1 ? 's' : 'S') : bits & 1 ? 'x' : '-'),
+    };
+  });
+  const octal = value.toString(8).padStart(4, '0');
+  return {
+    octal,
+    symbolic: groups.map((group) => group.symbolic).join(''),
+    groups,
+    special: { setuid: !!(value & 0o4000), setgid: !!(value & 0o2000), sticky: !!(value & 0o1000) },
+    command: `chmod ${octal} -- <path>`,
+    note: '仅供换算参考，不包含 ACL、文件能力或操作系统额外权限规则。命令不会执行，使用前须把 <path> 换为实际路径。',
+  };
+}

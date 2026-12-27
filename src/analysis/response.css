@@ -1,0 +1,225 @@
+.response-pair {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.response-badge {
+  background: var(--warning-tint);
+  color: var(--warning);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.response-badge[data-fresh='true'],
+.cache-timeline[data-fresh='true'] .response-badge {
+  background: var(--success-tint);
+  color: var(--success);
+}
+.response-warning,
+.cache-times [data-invalid='true'] {
+  color: var(--error);
+}
+.cache-times {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.cache-times label {
+  gap: 6px;
+}
+.cache-times label input {
+  width: 14.5em;
+  font: 13px var(--font-mono);
+}
+.cache-times span {
+  color: var(--accent);
+  font-weight: 600;
+}
+.cache-output,
+.cache-formula {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+.cache-timeline {
+  --state: var(--warning);
+  background: linear-gradient(105deg, color-mix(in srgb, var(--state) 9%, var(--surface)), var(--surface));
+  padding: 16px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.cache-timeline[data-fresh='true'] {
+  --state: var(--success);
+}
+.cache-summary {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 13px;
+}
+.cache-summary .text-button {
+  margin-inline-start: auto;
+}
+.cache-dial {
+  width: 116px;
+  aspect-ratio: 1;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(var(--state) var(--share), var(--line) 0);
+  padding: 10px;
+}
+.cache-dial > span {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  background: var(--surface);
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 12px;
+  container-type: inline-size;
+}
+.cache-dial b {
+  max-width: 92%;
+  font-size: clamp(15px, 22cqi, 25px);
+  line-height: 1.18;
+  color: var(--text);
+}
+.cache-summary h2 {
+  font-size: clamp(23px, 2.1cqi, 32px);
+  margin: 10px 0 5px;
+}
+.report-desk .cache-timeline input[type='range'] {
+  display: block;
+  accent-color: var(--accent);
+  background: linear-gradient(
+      90deg,
+      transparent calc(var(--expiry) - 1px),
+      var(--state) var(--expiry),
+      transparent calc(var(--expiry) + 1px)
+    )
+    center center/100% 16px no-repeat;
+  width: 100%;
+  margin: 7px 0 0;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  cursor: ew-resize;
+}
+.cache-scale {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.cache-scale strong {
+  color: var(--text);
+}
+.cache-formula {
+  padding: 16px;
+  user-select: text;
+}
+.cache-formula > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.cache-equation,
+.cache-formula strong {
+  font-size: clamp(19px, 1.6cqi, 26px);
+  font-weight: 650;
+}
+.cache-equation {
+  font-family: var(--font-mono);
+}
+.cache-result footer code {
+  color: var(--text);
+}
+.cache-result footer .text-button {
+  flex: none;
+}
+@container report (max-width:900px) {
+  .cache-times {
+    width: 100%;
+  }
+  .cache-times label {
+    flex: auto;
+  }
+  .cache-times label input {
+    flex: auto;
+    width: 10rem;
+  }
+  .cache-dial {
+    width: 88px;
+    padding: 7px;
+  }
+  .cache-summary {
+    gap: 12px;
+  }
+  .cache-timeline {
+    padding: 12px;
+  }
+}
+@container report (max-width:660px) {
+  .response-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cache-summary {
+    flex-wrap: wrap;
+  }
+  .cache-times {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .cache-scale {
+    display: grid;
+  }
+}
+
+.cache-output[data-sidebar='true'] {
+  grid-template-columns: clamp(196px, 20%, 286px) minmax(0, 1fr);
+  align-items: start;
+}
+.cache-body {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cache-side .cache-list {
+  display: grid;
+  gap: 5px;
+  margin: 12px;
+  padding: 10px;
+  background: var(--tint);
+  border-radius: 8px;
+  max-height: 21vh;
+  overflow: auto;
+}
+.cache-side .cache-actions {
+  display: grid;
+  justify-items: start;
+  padding: 0 12px 12px;
+  gap: 5px;
+}
+.cache-side .cache-actions button {
+  min-height: 32px;
+}
+.cache-summary .text-button {
+  min-height: 36px;
+  white-space: normal;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}

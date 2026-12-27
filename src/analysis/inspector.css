@@ -1,0 +1,100 @@
+.task-pane.text-workspace-shell > .inspector-desk {
+  width: 100%;
+}
+.inspector-desk .inspection-source {
+  min-width: 0;
+  font-size: 13px;
+}
+.inspection-source strong {
+  white-space: nowrap;
+  display: flex;
+  max-width: min(42ch, 100%);
+  align-items: baseline;
+  font-weight: 540;
+}
+.inspection-source strong span {
+  min-width: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inspection-source > span,
+.inspector-desk .rp-scope {
+  font-size: 13px;
+  color: var(--muted);
+}
+.inspector-desk .file-drop-target {
+  color: var(--accent);
+}
+.inspector-desk .inspection-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.inspector-desk .inspection-editor {
+  min-width: 0;
+}
+.task-pane.text-workspace-shell .inspector-desk .inspection-editor .editor-body {
+  height: clamp(74px, var(--code-height), min(48dvh, 600px));
+  min-height: 0;
+}
+.inspector-desk .rp-settings select {
+  max-width: 100%;
+}
+.inspector-desk .repair-save {
+  align-items: start;
+}
+.inspector-desk .repair-save details {
+  min-width: 0;
+}
+.inspector-desk .repair-save details[open] {
+  flex: 1 1 380px;
+}
+.inspector-desk .repair-save summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 13px;
+  padding: 8px 0;
+}
+.inspector-desk .repair-save dl {
+  display: grid;
+  gap: 10px;
+  background: var(--surface);
+  padding: 14px;
+  border-radius: 10px;
+}
+.inspector-desk .repair-save dl > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 7em) 1fr;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.inspector-desk .repair-save dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, monospace);
+}
+.inspector-desk .repair-save small {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  max-width: 40ch;
+}
+.inspector-desk .repair-save > .rp-line {
+  max-width: 100%;
+}
+
+.inspector-desk .inspection-source strong > .source-extension {
+  flex: none;
+}
+.inspector-desk .rp-commands .inspection-source {
+  max-width: 100%;
+}
+.inspector-desk .rp-commands > .rp-end {
+  flex-basis: auto;
+}

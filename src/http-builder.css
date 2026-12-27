@@ -201,37 +201,6 @@
 @media (max-height: 520px) {
   .pc-dialog .http-collection { max-height: none; flex: none; }
 }
-.http-collection-toggle {
-  display: none;
-}
-@media (max-width: 900px) {
-  .http-collection-toggle {
-    display: flex;
-    width: 100%;
-    min-height: 40px;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 14px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
-    font-weight: 600;
-  }
-  .http-collection-toggle small {
-    margin-left: 5px;
-    color: var(--muted);
-    font-weight: 400;
-  }
-  .http-collection-toggle[aria-expanded="true"] svg {
-    transform: rotate(180deg);
-  }
-  .http-collection[data-open="false"],
-  .http-collection h2 {
-    display: none;
-  }
-}
 @media (max-width: 600px) {
   .http-auth {
     grid-template-columns: 1fr;
@@ -239,20 +208,18 @@
   .request-form {
     padding: 12px;
   }
-  .http-collection {
-    max-height: 240px;
-  }
   .http-address label:first-child {
     flex-basis: 80px;
   }
 }
-.http-multipart { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:8px; padding:12px; margin:12px 0; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
+/* Query the form width, not the scrolling grid. Switching from a text
+   control to a file control must not collapse the row in Electron. */
+.http-multipart { container:upload-fields / inline-size; display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:8px; padding:12px; margin:12px 0; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
 .http-multipart legend { font-size:12px; color:var(--muted); }
 .http-multipart > label { display:flex; align-items:center; gap:8px; justify-self:start; }
 .http-multipart > .preview-note { padding:0; }
 .http-multipart > button { justify-self:start; }
 .http-multipart-fields {
-  container: upload-fields / inline-size;
   display: grid;
   gap: 8px;
   max-height: clamp(160px, 30dvh, 320px);
@@ -263,7 +230,7 @@
 .http-multipart-row { display:grid; grid-template-columns:minmax(90px,1fr) auto minmax(0,2fr) auto; align-items:center; gap:8px; }
 .http-multipart-row > :is(input,select) { min-width:0; min-height:36px; padding:6px; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:6px; }
 .http-multipart-row small { display:block; overflow-wrap:anywhere; }
-@container upload-fields (width < 420px) {
+@container upload-fields (width < 426px) {
   .http-multipart-row { grid-template-columns:minmax(0,1fr) auto; }
   .http-multipart-row + .http-multipart-row { border-top:1px solid var(--line); padding-top:8px; }
   .http-multipart-row > button { justify-self:center; }

@@ -15,7 +15,10 @@ it('accepts Unicode token references and reports unresolved targets and cycles',
 
 it('renders at most 500 grid cells and uses the actual gap center for handles', () => {
   const html = renderToStaticMarkup(<GridPreview input={'item item\n'.repeat(280)} options={{tracks:'1 2', gap:'20'}} change={() => {}} />);
-  expect(html.match(/grid-area-cell/g)).toHaveLength(500);
+  expect(html.match(/grid-area-cell/g)).toHaveLength(1);
+  expect(html).toContain('span 250');
+  const separate = renderToStaticMarkup(<GridPreview input={Array.from({ length: 280 }, (_, i) => 'a'+i+' b'+i).join('\n')} options={{tracks:'1 2', gap:'20'}} change={() => {}} />);
+  expect(separate.match(/grid-area-cell/g)).toHaveLength(500);
   expect(html).toContain('仅预览前 500');
   expect(html).toContain('100% + 10px');
 });
