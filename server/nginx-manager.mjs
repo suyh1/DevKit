@@ -372,7 +372,7 @@ export async function createNginxManager(directory, dependencies = {}) {
         if (currentStatus.state === 'running' && pathKey(bound.pidPath) !== pathKey(currentStatus.pidPath))
           throw new Error(`实例“${item.name}”的 PID 路径将改变，请确认停止后再应用。`);
         const { result } = await validateDirectories(item, { ...bound, main: staged.main });
-        if (!result.ok) throw new Error(`${item.name}\n${result.output}`);
+        if (!result.ok) throw new Error(`${item.name}\n${staged.diagnostic(result.output)}`);
       }
       if (!payload.confirmed) return report(true, '临时草稿检查通过。');
       if (JSON.stringify(payload.affected) !== JSON.stringify(affected)) throw new Error('受影响的实例或进程已变动，请重新检查和确认。');

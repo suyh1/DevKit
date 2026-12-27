@@ -59,7 +59,11 @@ export default function NginxHelpTip({ label, id, children }: { label: string; i
     return () => { window.removeEventListener('keydown', escape, true); window.removeEventListener('resize', move); window.removeEventListener('scroll', move, true); };
   }, [open]);
   return <><button ref={trigger} type="button" className="ng-help-trigger" aria-label={`查看${label}说明`} aria-expanded={open} aria-controls={contentId} aria-describedby={contentId}
-    onPointerEnter={show} onPointerLeave={leave} onFocus={show} onBlur={() => { if (!pinned.current) hide(); }}
+    onPointerEnter={show} onPointerLeave={leave} onFocus={() => {
+      // Dismissing another native popover may transiently return focus to
+      // this trigger while that popover is still changing its top-layer state.
+      queueMicrotask(() => { if (trigger.current && document.activeElement === trigger.current) show(); });
+    }} onBlur={() => { if (!pinned.current) hide(); }}
     onClick={event => { event.preventDefault(); event.stopPropagation(); if (pinned.current) hide(); else { show(); pinned.current = true; } }}><span aria-hidden="true">?</span></button>
     {host && createPortal(<div ref={popup} id={contentId} popover="auto" className="ng-help-popover" role="tooltip" onPointerEnter={clear} onPointerLeave={leave} onToggle={() => { const visible = !!popup.current?.matches(':popover-open'); setOpen(visible); if (!visible) pinned.current = false; }}><strong>{label}</strong><div>{children}</div><small>点击外部或按 Esc 关闭</small></div>, host)}</>;
 }

@@ -481,3 +481,21 @@ test('real nginx: direct start and reload prepare absolute log parents and inclu
     await manager.close(); assert.equal(path.dirname(dir), await realpath(tmpdir())); assert.ok(path.basename(dir).startsWith('devkit-nginx-dirs-')); await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('草稿诊断定位到原始文件和行，包含通配展开、多行指令和附属文件', async t => {
+  const { stageNginxDraft } = await import('./nginx-draft.mjs');
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'nginx (ui)-')));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const main = path.join(directory, 'nginx.conf');
+  const snippets = path.join(directory, 'includes');
+  await mkdir(snippets);
+  await writeFile(main, 'events {}\nhttp {\n  include includes/*.conf;\n  ???;\n  include\n    one.conf;\n  ???;\n}');
+  const read = async filename => ({ path: filename, content: await readFile(filename, 'utf8') });
+  const files = [path.join(snippets, 'a.conf'), path.join(snippets, 'b.conf'), path.join(directory, 'one.conf')];
+  for (const file of files) await writeFile(file, 'server { listen 8888; }\n');
+  const staged = await stageNginxDraft({ main }, new Map(), directory, read);
+  assert.equal(staged.diagnostic(`in ${staged.main}:5\nin ${staged.main}:7`), `in ${main}:4\nin ${main}:7`);
+  assert.equal(staged.diagnostic(`in ${path.join(directory,'config-1.conf')}:1`), `in ${files[2]}:1`);
+  await writeFile(files[2], 'server {\n');
+  await assert.rejects(stageNginxDraft({ main }, new Map(), directory, read), error => error.message.includes(files[2] + ' 第 1 行'));
+});

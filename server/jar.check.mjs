@@ -343,3 +343,157 @@ test('Apple Silicon reports kernel argv boundaries and a stable birth identity',
   }
   assert.equal(await inspectJava(child.pid), null);
 });
+
+test('service memory respects nested v2 and v1 hard limits, not soft limits or unlimited sentinels', async () => {
+  const { cgroupLimit, serviceMemory } = await import('./jar-runtime.mjs');
+  const v2 = '41 11 0:18 / /sys/fs/cgroup rw - cgroup2 cgroup rw';
+  const v1 = '42 11 0:18 / /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory';
+  const pid = 2100, sample = { pid, created: '2222' };
+  const files = {
+    '/proc/2100/cgroup': '0::/pool/nested\n',
+    '/proc/self/mountinfo': v2,
+    '/proc/2100/stat': '2100 (app) job) S ' + '0 '.repeat(18) + '2222 0 0',
+    '/sys/fs/cgroup/pool/nested/memory.max': '536870912',
+    '/sys/fs/cgroup/pool/nested/memory.high': '2048',
+    '/sys/fs/cgroup/pool/memory.max': '268435456',
+    '/sys/fs/cgroup/memory.max': 'max',
+    '/sys/fs/cgroup/memory/pool/memory.limit_in_bytes': '9223372036854771712',
+    '/sys/fs/cgroup/memory/memory.limit_in_bytes': '16777216',
+  };
+  const read = async file => {
+    if (!Object.hasOwn(files, file)) throw Object.assign(new Error('private host path'), { code: 'EACCES' });
+    return files[file];
+  };
+  const dependencies = { platform: 'linux', read, capacity: () => 2 ** 30 };
+  const physical = { physicalMemory: 2 ** 30 };
+  assert.deepEqual(await serviceMemory(sample, dependencies), { ...physical, cgroupMemoryLimit: 268435456 });
+  assert.deepEqual(await serviceMemory({ ...sample, created: '9876' }, dependencies), physical);
+  let calls = 0;
+  const moved = file => file === '/proc/2100/cgroup' && ++calls > 1 ? '0::/moved' : read(file);
+  assert.deepEqual(await serviceMemory(sample, { ...dependencies, read: moved }), physical);
+  assert.equal(await cgroupLimit('0::/\n2:cpu,memory:/pool', v1, read), 16777216);
+  files['/sys/fs/cgroup/memory/memory.limit_in_bytes'] = '9223372036854771712';
+  assert.equal(await cgroupLimit('2:memory:/pool', v1, read), null);
+  files['/sys/fs/cgroup/pool/nested/memory.max'] = 'max';
+  files['/sys/fs/cgroup/pool/memory.max'] = 'max';
+  assert.deepEqual(await serviceMemory(sample, dependencies), { ...physical, cgroupMemoryLimit: null });
+  files['/sys/fs/cgroup/pool/memory.max'] = '0';
+  assert.deepEqual(await serviceMemory(sample, dependencies), { ...physical, cgroupMemoryLimit: 0 });
+  files['/sys/fs/cgroup/pool/memory.max'] = '-88';
+  assert.deepEqual(await serviceMemory(sample, dependencies), physical);
+  delete files['/sys/fs/cgroup/pool/memory.max'];
+  assert.deepEqual(await serviceMemory(sample, dependencies), physical);
+  assert.equal(await cgroupLimit('0::/../../secret', v2, () => assert.fail('outside hierarchy')), undefined);
+  for (const platform of ['win32', 'darwin']) {
+    assert.deepEqual(await serviceMemory(sample, { ...dependencies, platform, read: () => assert.fail('no procfs') }), physical);
+  }
+});
+
+test('old stop metadata stays undated and stale launches cannot donate an exit to the next run', async () => {
+  const fake = fakeRuntime();
+  const original = fake.dependencies.launch;
+  const first = Promise.withResolvers();
+  let count = 0;
+  fake.dependencies.launch = async (...args) => {
+    const child = await original(...args);
+    if (++count === 1) child.ended = first.promise;
+    return child;
+  };
+  await fixture(async ({ add, manager, reopen }) => {
+    const item = (await add()).instances[0], paths = jarPaths(item);
+    const run = command => manager.request('command', { id: item.id, command });
+    const older = (await run('start')).status;
+    fake.processes.delete(older.pid);
+    await run('start');
+    first.resolve({ code: 42, at: '2024-01-01T12:34:56.000Z' });
+    const results = await Promise.all(Array.from({ length: 10 }, () => manager.request('statuses')));
+    for (const [status] of results) {
+      assert.equal(status.state, 'running');
+      assert.equal(status.exitedAt, undefined);
+    }
+    const record = JSON.parse(await readFile(paths.identityPath, 'utf8'));
+    assert.equal(record.lastExit, undefined);
+    await run('stop');
+    const stopped = JSON.parse(await readFile(paths.identityPath, 'utf8'));
+    assert.ok(stopped.stoppedAt);
+    for (const key of ['serviceId', 'runId', 'lastExit']) delete stopped[key];
+    await writeFile(paths.identityPath, JSON.stringify(stopped));
+    manager = await reopen();
+    const [legacy] = await manager.request('statuses');
+    assert.equal(legacy.state, 'stopped');
+    assert.equal(legacy.exitedAt, undefined);
+    assert.equal(legacy.exitCode, undefined);
+    await writeFile(paths.identityPath, JSON.stringify({ ...stopped, serviceId: item.id, runId: 'new',
+      lastExit: { runId: 'old', exitedAt: '2026-01-01T12:00:00.000Z', exitCode: 5 } }));
+    assert.equal((await manager.request('statuses'))[0].exitedAt, undefined);
+  }, fake.dependencies);
+});
+
+test('a reopened manager can stop an identified live legacy process without a run ID or exit event', async () => {
+  const fake = fakeRuntime();
+  await fixture(async ({ add, manager, reopen }) => {
+    const item = (await add()).instances[0], paths = jarPaths(item);
+    for (const command of ['stop', 'force-stop']) {
+      const { status } = await manager.request('command', { id: item.id, command: 'start' });
+      const identity = JSON.parse(await readFile(paths.identityPath, 'utf8'));
+      delete identity.runId; delete identity.serviceId;
+      await writeFile(paths.identityPath, JSON.stringify(identity));
+      manager = await reopen();
+      assert.equal((await manager.request('statuses'))[0].state, 'running');
+      const stopped = (await manager.request('command', { id: item.id, command })).status;
+      assert.equal(stopped.state, 'stopped');
+      assert.equal(stopped.exitedAt, undefined);
+      assert.equal(stopped.exitCode, undefined);
+      assert.equal(fake.processes.has(status.pid), false);
+      await assert.rejects(stat(paths.pidPath), { code: 'ENOENT' });
+    }
+  }, fake.dependencies);
+});
+
+test('Linux rechecks only a first empty argv after signalling, without trusting a changed process', { skip: process.platform !== 'linux' }, async () => {
+  for (const scenario of ['gone', 'same', 'still-empty', 'reused', 'changed-path', 'changed-args', 'unknown', 'initial-path', 'initial-args', 'later-empty']) {
+    const fake = fakeRuntime();
+    let checks = 0, signals = 0;
+    fake.dependencies.signal = async () => { signals++; };
+    fake.dependencies.inspect = async pid => {
+      const sample = fake.processes.get(pid);
+      if (!signals || !sample) return sample || null;
+      checks++;
+      if (checks === 1) {
+        if (scenario === 'initial-path') return { ...sample, executable: sample.executable + '.other', args: [] };
+        if (scenario === 'initial-args') return { ...sample, args: ['java', '-version'] };
+        return scenario === 'later-empty' ? sample : { ...sample, args: [] };
+      }
+      switch (scenario) {
+        case 'gone': fake.processes.delete(pid); return null;
+        case 'same':
+          if (checks === 2) return sample;
+          fake.processes.delete(pid); return null;
+        case 'reused': return { ...sample, created: String(pid + 1) };
+        case 'changed-path': return { ...sample, executable: sample.executable + '.other' };
+        case 'changed-args': return { ...sample, args: ['java', '-version'] };
+        case 'unknown': return { pid, unknown: true };
+        default: return { ...sample, args: [] };
+      }
+    };
+    await fixture(async ({ add, manager }) => {
+      const item = (await add()).instances[0];
+      const { pidPath, identityPath } = jarPaths(item);
+      const cmd = command => manager.request('command', { id: item.id, command });
+      const { status } = await cmd('start');
+      const original = await readFile(identityPath, 'utf8');
+      if (scenario === 'gone' || scenario === 'same') {
+        const result = await cmd('stop');
+        assert.equal(result.status.state, 'stopped');
+        assert.equal(result.status.exitedAt, undefined);
+        await assert.rejects(stat(pidPath), { code: 'ENOENT' });
+      } else {
+        await assert.rejects(cmd('stop'), /身份无法核实/, scenario);
+        assert.equal(checks, scenario.startsWith('initial-') ? 1 : 2, scenario);
+        assert.equal(await readFile(pidPath, 'utf8'), String(status.pid));
+        assert.equal(await readFile(identityPath, 'utf8'), original);
+      }
+      assert.equal(signals, 1, scenario);
+    }, fake.dependencies);
+  }
+});

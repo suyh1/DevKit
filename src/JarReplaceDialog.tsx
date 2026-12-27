@@ -5,6 +5,14 @@ import { Field, Modal } from './project-components';
 import { MotionButton } from './Motion';
 import SegmentedControl from './SegmentedControl';
 
+function backupTime(filename: string) {
+  const stamp = filename.match(/\.(\d{14}|\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.[a-f0-9]{8}\.bak$/)?.[1];
+  if (!stamp) return '';
+  return stamp.endsWith('Z')
+    ? stamp.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d\d\d)Z$/, ' $1:$2:$3.$4 UTC')
+    : stamp.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/, '$1-$2-$3 $4:$5:$6');
+}
+
 type Result = { backup: string; started: boolean; startError?: string };
 export default function JarReplaceDialog({ item, host, canRestore, close }: { item: JarInstance; host: string; canRestore: boolean; close: () => void }) {
   const [ready, setReady] = useState(false), [file, setFile] = useState<File>();
@@ -15,6 +23,7 @@ export default function JarReplaceDialog({ item, host, canRestore, close }: { it
   const [result, setResult] = useState<Result>();
   const token = useRef(''), mounted = useRef(false), pending = useRef(false);
   const id = item.id, target = serviceLocation(item);
+  const directory = target.slice(0, Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')) + 1);
   const isJar = !item.kind || item.kind === 'jar';
   const restoring = mode === 'restore';
   useEffect(() => {
@@ -81,12 +90,16 @@ export default function JarReplaceDialog({ item, host, canRestore, close }: { it
       setError((failure as Error).message);
     } finally { pending.current = false; setProgress(''); }
   }
-  return <Modal title="替换服务文件" description={host + ' · ' + item.name} close={close}
+  return <Modal title="替换服务文件" className="jar-replacement" description={host + ' · ' + item.name} close={close}
     closeLabel="关闭替换服务文件窗口" busy={!!progress}
     footer={<footer className="pc-actions"><button className="secondary-button" onClick={close}>{result ? '关闭' : '取消'}</button>
       {!result && <MotionButton className="run-button" busy={!!progress} disabled={!!progress || (restoring ? !selected : ready && !file)} onClick={() => void submit()}>
         {restoring ? (start ? '恢复并启动' : '恢复备份') : ready ? '上传并替换' : '停止服务并继续'}</MotionButton>}</footer>}>
-    <p className="pc-field"><span>目标主机上的原文件</span><code className="jar-replace-path">{target}</code></p>
+    <section className="jar-replacement-target">
+      <span>目标主机上的原文件</span>
+      <code className="jar-replace-path">{target}</code>
+      {!result && <small>备份位置 · 原目录 <code>{directory}</code></small>}
+    </section>
     {result ? <div role="status">
       <p>{restoring ? '备份已恢复' : '文件已替换'}，{result.started ? '服务已启动。' : result.startError ? '启动失败。' : '服务已停止。'}</p>
       {result.startError && <p className="jar-error">{result.startError}</p>}
@@ -97,12 +110,19 @@ export default function JarReplaceDialog({ item, host, canRestore, close }: { it
       {restoring ? <>
         <p>选择此主机上的备份。确认后将停止服务，并把所选版本恢复到原路径。</p>
         {backups?.length ? <Field label="历史备份（最新在前）"><select value={selected} onChange={event => setSelected(event.target.value)}>
-          <option value="">请选择要恢复的备份</option>{backups.map(name => <option key={name} value={name}>{name}</option>)}
+          <option value="">请选择要恢复的备份</option>{backups.map(name => <option key={name} value={name}>{backupTime(name)}　{name}</option>)}
         </select></Field> : !error && <p role="status">{backups ? '此服务尚无备份。' : '正在读取备份…'}</p>}
+        {selected && <section className="jar-replacement-target">
+          <strong>{backupTime(selected)}</strong><code className="jar-replace-path">{directory + selected}</code>
+        </section>}
       </> : <p>{ready ? '服务已停止。取消后可在服务列表手动启动。' : '确认后先停止此服务，再从当前设备选择新文件。'}</p>}
       {ready &&
         <Field label={isJar ? '新的 JAR 文件' : '新的服务文件'}><input type="file" accept={isJar ? '.jar' : undefined}
-          onChange={event => setFile(event.target.files?.[0])} /></Field>}
+          onChange={event => { const value = event.target.files?.[0]; if (value) { setError(''); setFile(value); } }} /></Field>
+      }
+      {ready && file && <p className="jar-file-choice" role="status">
+        当前设备 · <strong>{file.name}</strong> · {file.size.toLocaleString()} 字节
+      </p>}
       {(ready || restoring) && <>
         <label className="jar-replace-option"><input type="checkbox" checked={backup} onChange={event => setBackup(event.target.checked)} />{restoring ? '恢复前备份当前文件' : '在原目录保留带时间戳的备份'}</label>
         <label className="jar-replace-option"><input type="checkbox" checked={start} onChange={event => setStart(event.target.checked)} />{restoring ? '恢复后启动服务' : '替换后启动服务'}</label>

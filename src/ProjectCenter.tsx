@@ -1,8 +1,9 @@
 import { useRetainWorkspace } from './WorkspacePane';
-import { useNarrowWorkspace } from './useNarrowWorkspace';
-import FloatingDetails from './FloatingDetails';
+import ProjectProfiles from './ProjectProfiles';
+import ActionPopover from './ActionPopover';
+import { ProfileImpact, ProjectInventoryPreview } from './ProjectReview';
 import { TextInput } from './TextControl';
-import { ProjectAddress, ProjectCardActions, ProjectProbe } from './ProjectCardControls';
+import { ProjectCardContents, ProjectProbe } from './ProjectCardControls';
 import { useMotionList, useSkeletonMorph, MotionButton, MotionPresence } from './Motion';
 import { buttonFeedback, copyText } from './motion-primitives';
 import ProjectComparison from './ProjectComparison';
@@ -10,7 +11,7 @@ import './features.css';
 import './project-directory.css';
 import ResultPager from './ResultPager';
 import { filterProjects, indexProjects, probeBatches, projectDraftError, projectsPerPage } from './project-directory';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FolderKanban,
   Plus,
@@ -23,18 +24,19 @@ import {
   Download,
   X,
   ShieldCheck,
-  Settings2,
   LayoutGrid,
   List,
-  CheckCircle2,
+  ListFilter,
+  CheckSquare,
+  ChevronDown,
+  Database,
   Power,
   PowerOff,
-  AlertCircle,
+
 } from "lucide-react";
 import {
   exportState,
   importState,
-  resolveProfile,
   mergeProjectState,
   validateState,
 } from "../shared/projects.mjs";
@@ -61,10 +63,20 @@ import {
 import { saveText } from "./files";
 import Skeleton from "./Skeleton";
 import SegmentedControl from "./SegmentedControl";
-import { SummaryNumber, TaskBeam } from "./SurfaceEffects";
+import { TaskBeam } from "./SurfaceEffects";
 import { canEditSection, workspaceGrantEnabled } from "./workspace-remote";
 
 const probeDisplayMs = 4000;
+// Used only to render a recoverable empty state. Never persist a placeholder profile.
+const noProfile: Profile = { id: '', name: '', description: '', variables: [], projects: [] };
+
+function focusWhenReady(target: HTMLElement) {
+  requestAnimationFrame(() => {
+    if (!target.isConnected || target.closest('[hidden], [inert]')) return;
+    if (document.querySelector('dialog[open][inert]')) { focusWhenReady(target); return; }
+    if (!document.querySelector('dialog[open]')) target.focus({ preventScroll: true });
+  });
+}
 
 function projectPreference(key: string) {
   try {
@@ -87,7 +99,7 @@ function upsert<T extends { id: string }>(items: T[], value: T): T[] {
     : [...items, value];
 }
 
-import { ResourceFields, ProjectOverview } from './ProjectOverview';
+import { ResourceFields } from './ProjectOverview';
 import { useRelatedCreation } from './related-workspaces';
 import { missingResourceLink, useWorkspaceResource } from './workspace-links';
 
@@ -102,17 +114,16 @@ export default function ProjectCenter({
 }) {
   const [loadedSession, setSession] = useState<Session | null>(null),
     [data, setData] = useState<ProjectState | null>(null);
-  const narrow = useNarrowWorkspace();
-  const [showFilters, setShowFilters] = useState(false);
-  const [profilesOpen, setProfilesOpen] = useState(false);
-  const [pinnedProfiles, setPinnedProfiles] = useState<boolean | null>(null);
-  const showProfiles = narrow ? profilesOpen : pinnedProfiles ?? (data?.profiles.length ?? 0) >= 4;
-  const switcher = useRef<HTMLButtonElement>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [importName, setImportName] = useState('');
+  const [entrySource, setEntrySource] = useState('');
+  const [profileSource, setProfileSource] = useState('');
+  const snapshotFocus = useRef('');
   function switchProfile(id: string) {
     setActive(id);
-    setGroup("");
-    setProfilesOpen(false);
-    if (narrow && profilesOpen) requestAnimationFrame(() => switcher.current?.focus());
+    setGroup('');
+    setPage(0);
+    setSelecting(false);
   }
   const [active, setActive] = useState(
       () => projectPreference("devkit:project-profile") || "",
@@ -124,7 +135,7 @@ export default function ProjectCenter({
   const [linkedProfile, linkedProject, extraLinkPart] = linked?.split(':') || [];
   const linkedExists = extraLinkPart === undefined && !!linkedProfile && !!data?.profiles.some(profile => profile.id === linkedProfile && profile.projects.some(project => project.id === linkedProject));
   const [page, setPage] = useState(0);
-  const [pageTarget, setPageTarget] = useState<{ profileId: string; id: string }>();
+  const [pageTarget, setPageTarget] = useState<{ profileId: string; id: string; repair?: boolean }>();
   useLayoutEffect(() => {
     if (linkedExists) {
       setPageTarget({ profileId: linkedProfile, id: linkedProject });
@@ -133,7 +144,6 @@ export default function ProjectCenter({
   }, [linkedProfile, linkedProject, linkedExists]);
   const linkedCard = useRef<HTMLElement>(null);
   const pager = useRef<HTMLDivElement>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
   const [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
@@ -164,7 +174,7 @@ export default function ProjectCenter({
   const [snapshotName, setSnapshotName] = useState("");
   const [confirmation, setConfirmation] = useState<{
     title: string;
-    description: string;
+    description: React.ReactNode;
     run: (base: ProjectState) => Promise<void>;
   } | null>(null);
   const busyRef = useRef(false),
@@ -181,8 +191,10 @@ export default function ProjectCenter({
           : confirmation
               ? confirmation.title
               : "";
+  const [draftTouched, setDraftTouched] = useState(false);
   useRetainWorkspace(!!openModalKey || busy || !!restoring || comparisonOpen);
   useEffect(() => {
+    setDraftTouched(false);
     if (openModalKey) {
       setError("");
       setMessage("");
@@ -203,18 +215,19 @@ export default function ProjectCenter({
   const canProbe = owner || (session?.services ? workspaceGrantEnabled(projectPolicy, "probe") : session?.role === "editor");
   const canEdit = owner || (session?.services ? canEditSection(projectPolicy) : session?.role === "editor");
   const [variableFocus, setVariableFocus] = useState<string | null>(null);
-  const profile =
-    data?.profiles.find((item) => item.id === active) || data?.profiles[0];
+  const profile = data?.profiles.find(item => item.id === active) ?? data?.profiles[0]
+    ?? (data && !scoped && canEdit ? noProfile : undefined);
+  const empty = profile === noProfile;
   function manageVariables(names: string[] = []) {
     if (!profile) return;
     const next = { ...profile, variables: [...profile.variables] }, known = new Set(next.variables.map(row => row.key));
     const missing = names.filter(name => !known.has(name));
     if (next.variables.length + missing.length > 100) { setMessage('变量最多100项，请先整理当前档案的变量。'); return; }
     next.variables.push(...missing.map(key => ({ key, value: '' })));
-    setVariableFocus(names[0] || '*'); setProfileDraft(next);
+    setProfileSource(''); setVariableFocus(names[0] || '*'); setProfileDraft(next);
   }
   useEffect(() => {
-    if (!profileDraft) { setVariableFocus(null); setPreviewOpen(false); return; }
+    if (!profileDraft) { setVariableFocus(null); return; }
     if (!variableFocus) return;
     const frame = requestAnimationFrame(() => {
       const inputs = [...document.querySelectorAll<HTMLInputElement>('.pc-dialog input[data-variable-value]')];
@@ -266,10 +279,11 @@ export default function ProjectCenter({
   }, [portalSession]);
   useEffect(() => {
     if (profile) {
-      saveProjectPreference("devkit:project-profile", profile.id);
+      if (profile.id) saveProjectPreference("devkit:project-profile", profile.id);
       setHealth({});
       setProbeProgress(null);
       setSelected([]);
+      setSelecting(false);
       setGroup("");
     }
   }, [profile?.id]);
@@ -304,7 +318,19 @@ export default function ProjectCenter({
     setHealth({});
     setProbeProgress(null);
     setMessage(`已保存 · 版本 ${saved.revision}`);
+    return saved;
   }
+  useLayoutEffect(() => {
+    if (restoring || !history || busy || !snapshotFocus.current) return;
+    const target = [...(stage.current?.querySelectorAll<HTMLElement>('[data-snapshot-id]') || [])]
+      .find(item => item.dataset.snapshotId === snapshotFocus.current);
+    const button = target?.querySelector('button');
+    if (button) {
+      button.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      snapshotFocus.current = '';
+    }
+  }, [restoring, history, busy]);
   async function refreshSnapshots() {
     const result = await projectRequest<Snapshot[]>("snapshots");
     setHistory((current) => (current === null ? null : result));
@@ -321,7 +347,10 @@ export default function ProjectCenter({
   const pages = Math.ceil(projects.length / projectsPerPage);
   const currentPage = Math.min(page, Math.max(0, pages - 1));
   const pageProjects = projects.slice(currentPage * projectsPerPage, (currentPage + 1) * projectsPerPage);
-  useLayoutEffect(() => { setPage(0); }, [profile?.id, search, group, filter, sort]);
+  useLayoutEffect(() => {
+    setPage(0);
+    if (grid.current) grid.current.scrollTop = 0;
+  }, [profile?.id, search, group, filter, sort]);
   useLayoutEffect(() => {
     if (!pageTarget || profile?.id !== pageTarget.profileId) return;
     const index = projects.findIndex(item => item.id === pageTarget.id);
@@ -329,7 +358,10 @@ export default function ProjectCenter({
       const targetPage = Math.floor(index / projectsPerPage);
       setPage(targetPage);
       if (targetPage !== currentPage) return;
-      linkedCard.current?.scrollIntoView({ block: 'center' });
+      const card = linkedCard.current;
+      card?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      const button = card?.querySelector<HTMLButtonElement>(pageTarget.repair ? '.pc-repair-variable' : '.pc-more > button');
+      if (button) focusWhenReady(button);
     }
     setPageTarget(undefined);
   }, [pageTarget, projects, profile?.id, currentPage]);
@@ -337,12 +369,13 @@ export default function ProjectCenter({
     setPage(next);
     requestAnimationFrame(() => {
       pager.current?.querySelector('select')?.focus({ preventScroll: true });
-      pager.current?.scrollIntoView({ block: 'start' });
+      if (grid.current) grid.current.scrollTop = 0;
     });
   }
   useEffect(() => {
     if (allSelected.current) allSelected.current.indeterminate = matchedSelected > 0 && matchedSelected < projects.length;
-  }, [projects, matchedSelected]);
+  }, [projects, matchedSelected, selecting]);
+  const validationId = useId();
   const draftError = useMemo(() => data && profile ? projectDraftError(data, profile, entry, profileDraft) : '',
     [data, profile, entry, profileDraft]);
   async function setEnabled(enabled: boolean, targets = selectedProjects) {
@@ -371,9 +404,10 @@ export default function ProjectCenter({
     editEntry({ id: newProjectId(), name: '', code: `project-${Date.now().toString(36)}`, group: '', description: '', url: 'http://{{host}}:8080/', enabled: true, query: [], ...(serviceId && { resources: { jar: serviceId } }) });
   }
   const addProject = () => newProject();
-  const finishCreation = useRelatedCreation('projects', visible && !!profile && canEdit && !busy, (from, id) => newProject(from === 'jar' ? id : undefined));
-  function closeEntry() { setEntry(null); finishCreation(); }
-  function editEntry(project: Project) {
+  const finishCreation = useRelatedCreation('projects', visible && !!profile && !empty && canEdit && !busy, (from, id) => newProject(from === 'jar' ? id : undefined));
+  function closeEntry() { setEntry(null); setEntrySource(''); finishCreation(); }
+  function editEntry(project: Project, source = '') {
+    setEntrySource(source);
     setError("");
     setEntry(structuredClone(project));
   }
@@ -482,7 +516,7 @@ export default function ProjectCenter({
         <small>仅用于可信局域网。HTTP 连接不加密，请勿复用重要账号密码。</small>
       </section>
     );
-  if (data && !data.profiles.length && scoped)
+  if (data && !data.profiles.length && (scoped || !canEdit))
     return <section ref={stage} className="project-center">
       <div className="pc-notice" role="status">
         <h2>暂时没有可查看的项目</h2>
@@ -506,8 +540,39 @@ export default function ProjectCenter({
     !!history ||
     !!confirmation;
   const progress = canProbe && probeProgress?.profileId === profile.id ? probeProgress : null;
-  const compactViewer = narrow && !canEdit;
-  const singleVisible = scoped && profile.projects.length === 1 && projects.length === 1 && !search && !group && filter === 'all';
+
+  const createProfile = () => {
+    setProfileSource('');
+    setProfileDraft({ id: newProjectId(), name:'', description:'', variables:[], projects:[] });
+  };
+  const profileActions = canEdit ? {
+    busy, canRemove: data.profiles.length > 1, create: createProfile,
+    edit: () => { setProfileSource(''); setProfileDraft(profile); },
+    variables: () => manageVariables(),
+    copy: () => {
+      let suffix = ' 副本', index = 2;
+      const candidate = () => profile.name.slice(0, 100 - suffix.length) + suffix;
+      while (data.profiles.some(item => item.name === candidate())) suffix = ' 副本 ' + index++;
+      setProfileSource(profile.name);
+      setProfileDraft({ ...structuredClone(profile), id: newProjectId(), name: candidate() });
+    },
+    remove: () => setConfirmation({
+      title: '删除配置档案？',
+      description: <>
+        <strong>{profile.name}</strong>
+        <p>移除 {profile.projects.length} 个项目 · {profile.variables.length} 个变量</p>
+        <small>删除前自动备份，其他档案保留。</small>
+      </>,
+      run: async base => {
+        const profiles = base.profiles.filter(item => item.id !== profile.id);
+        await persist({ ...base, profiles }, base.revision);
+        setActive(profiles[0].id);
+        const trigger = stage.current?.querySelector<HTMLElement>('.pc-profile-switch');
+        if (trigger) focusWhenReady(trigger);
+      },
+    }),
+  } : undefined;
+  const singleVisible = !canEdit && profile.projects.length === 1 && projects.length === 1 && !search && !group && filter === 'all';
   let importTarget: ProjectState | null = null,
     importError = "";
   if (imported)
@@ -517,43 +582,120 @@ export default function ProjectCenter({
     } catch (failure) {
       importError = (failure as Error).message;
     }
+  const menu = <ActionPopover className="pc-data" triggerClassName="secondary-button" label="项目数据"
+      trigger={<><Database size={15}/><span>数据</span><ChevronDown size={13}/></>}>
+            {scoped && <small className="pc-export-hint">导出全部已分配项目的实际入口地址，浏览器将下载 devkit-project-links.json。</small>}
+            {!!projects.length && <button type="button" className="text-button"
+              onClick={() => void copy(projects.map(item => `${item.name}\t${byId.get(item.id)!.url || "配置异常"}`).join("\n"))}>
+              <Copy size={14} aria-hidden="true" />复制当前清单
+            </button>}
+            <button disabled={empty || busy}
+              className="text-button"
+              onClick={() =>
+                void action(async () => {
+                  if (scoped) {
+                    // Recheck the session at export time. Never turn a scoped
+                    // directory into an importable replacement for the host.
+                    const visible = await projectRequest<ProjectState>('get');
+                    setData(visible);
+                    if (!visible.profiles.length) return;
+                    const profiles = visible.profiles.map(({ name, projects }) => ({
+                      name, projects: projects.map(({ name, code, group, description, enabled, url }) =>
+                        ({ name, code, group, description, enabled, url })),
+                    }));
+                    setMessage(await saveText(JSON.stringify({ profiles }, null, 2), 'devkit-project-links.json'));
+                    return;
+                  }
+                  setMessage(
+                    await saveText(
+                      exportState(data),
+                      "devkit-project-center.json",
+                    ),
+                  );
+                })
+              }
+            >
+              <Download size={14} />
+              <span>{scoped ? '导出可见项目清单（JSON）' : '导出项目与档案'}
+                <small>{scoped ? '全部已分配的入口地址' : `全部 ${data.profiles.length} 份档案 · ${data.profiles.reduce((sum,item) => sum + item.projects.length, 0)} 个项目`}</small></span>
+            </button>
+            {canEdit && (
+              <>
+                <MotionButton outcome={error ? "error" : ""} busy={busy}
+                  className="file-pick-button"
+                  disabled={busy}
+                  onClick={() => file.current?.click()}
+                >
+                  <Upload size={14} />
+                  导入项目中心 JSON…
+                </MotionButton>
+                <MotionButton outcome={error ? "error" : ""} busy={busy}
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() =>
+                    void action(async () =>
+                      setHistory(await projectRequest<Snapshot[]>("snapshots")),
+                    )
+                  }
+                >
+                  <Archive size={14} />
+                  <span>备份与恢复<small>自动备份 · 最近 30 份</small></span>
+                </MotionButton>
+              </>
+            )}
+
+    <small>{owner ? '项目与档案保存到安装目录的 configs' : '数据保存在主机，档案选择只影响自己。'}</small>
+  </ActionPopover>;
   return (
     <section
       ref={stage}
-      className={`project-center motion-skeleton-content ${portal ? "pc-portal" : ""} ${canEdit ? "" : "pc-viewer"} ${scoped ? 'pc-scoped' : ''}`}
+      className={`project-center project-directory motion-skeleton-content ${portal ? "pc-portal" : ""} ${canEdit ? "" : "pc-viewer"} ${scoped ? 'pc-scoped' : ''}`}
     >
       <MotionPresence kind="dialog" present={!!(comparisonOpen)}>{comparisonOpen && <ProjectComparison data={data} active={active} close={() => setComparisonOpen(false)} />}</MotionPresence>
-      <header className="pc-heading workspace-banner">
-        <div className="pc-brand">
-          <FolderKanban size={27} />
-          <div>
-            <h1>项目中心</h1>
+          {canEdit && <input
+            ref={file}
+            type="file"
+            hidden
+            accept=".json"
+            aria-label="导入项目中心 JSON"
+            onChange={(event) => {
+              const selected = event.target.files?.[0];
+              event.target.value = "";
+              if (!selected) return;
+              if (selected)
+                void action(async () => {
+                  setImportName(selected.name);
+                  if (selected.size > 4_100_000)
+                    throw new Error(selected.name + " 超过 4.1 MB，无法导入。");
+                  setImportMode("merge");
+                  setImportStage(1);
+                  try { setImported(importState(await selected.text())); setImportStage(2); }
+                  catch (failure) { setImportStage(0); throw failure; }
+                });
+            }}
+          />}
 
-          </div>
+      {empty ? <>
+        <div className="pc-empty">
+          <h2>新建配置档案</h2>
+          <p>按档案管理项目和环境变量，也可以从数据菜单导入已有档案。</p>
+          <button className="run-button" disabled={busy} onClick={createProfile}><Plus size={15}/>新建配置档案</button>
+          {menu}
         </div>
-        {(!scoped || data.profiles.length > 1) && <div className="pc-profile-picker">
-          <select aria-label="切换配置档案" value={profile.id} title={profile.name} disabled={busy} onChange={event => switchProfile(event.target.value)}>
-            {data.profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-          <button type="button" ref={switcher} className="secondary-button pc-profile-switch"
-            aria-expanded={showProfiles} onClick={() => narrow ? setProfilesOpen(!profilesOpen) : setPinnedProfiles(!showProfiles)}>
-            {showProfiles ? '收起档案' : canEdit ? '管理档案' : '档案列表'}
-          </button>
-        </div>}
-        <div className="pc-actions">{(!scoped || data.profiles.length > 1) && <MotionButton outcome={error ? "error" : ""} busy={busy} className="secondary-button" disabled={busy || data.profiles.length < 2} onClick={() => setComparisonOpen(true)}>对比方案</MotionButton>}
-          <span className="pc-role">
-            <ShieldCheck size={13} />
-            {scoped ? '仅看已分配项目 · 只读' : `${owner ? '主机管理 · ' : ''}数据版本${data.revision}`}
-          </span>
-          <MotionButton outcome={error ? "error" : ""} busy={busy}
-            className="secondary-button"
-            disabled={busy}
-            onClick={() => void action(load)}
-          >
-            <RefreshCw size={14} />
-            刷新
-          </MotionButton>
-        </div>
+        {!modalOpen && errorBox}
+      </> : <ProjectProfiles profiles={data.profiles} profile={profile} select={switchProfile} actions={profileActions}
+        compare={() => setComparisonOpen(true)} active={visible} scoped={scoped} busy={busy}
+        dataActions={<>
+          <small className="pc-role"><ShieldCheck size={13}/>{scoped ? '仅看已分配项目 · 只读' :
+            `${owner ? '主机管理 · ' : canEdit ? '可编辑 · ' : '只读 · '}版本 ${data.revision}`}</small>
+          <MotionButton className="icon-button pc-refresh" title="刷新" aria-label="刷新共享数据" disabled={busy}
+            busy={busy} onClick={() => void action(load)}><RefreshCw size={15}/></MotionButton>
+          {menu}
+          {canEdit && <MotionButton className="run-button pc-add-project" disabled={busy} onClick={addProject}>
+            <Plus size={15}/>添加项目
+          </MotionButton>}
+        </>}
+        notices={<>
         {progress && !progress.single && visible && !modalOpen && <div className="pc-probe-progress" role="status"
           data-state={probing.size ? 'pending' : progress.error || progress.failed || progress.done !== progress.total ? 'error' : 'online'}>
           <TaskBeam active={!!probing.size} />
@@ -565,7 +707,6 @@ export default function ProjectCenter({
             title="取消本次检测并保留已完成批次的结果">停止检测</button> :
             <button type="button" className="icon-button" aria-label="关闭探活结果" onClick={() => setProbeProgress(null)}><X size={15} /></button>}
         </div>}
-      </header>
       {!modalOpen && errorBox}
       {linked && !linkedExists && <p className="pc-notice" role="status">{missingResourceLink('项目')}</p>}
       {message && !progress && (
@@ -575,212 +716,66 @@ export default function ProjectCenter({
       )}
       {busy && !progress && (
         <p className="pc-busy" role="status">
-          正在处理，请稍候…
+          {importStage === 1 ? '正在读取 ' + importName + '…' : '正在处理，请稍候…'}
         </p>
       )}
 
-      <div className="pc-shell" data-profiles-open={showProfiles}>
-        <aside hidden={!showProfiles} className="pc-profiles" tabIndex={0} aria-label="配置档案">
-          <div className="pc-section-title">
-            <strong>配置档案</strong>
-            <MotionButton outcome={error ? "error" : ""} busy={busy}
-              className="icon-button"
-              title="新建配置档案"
-              aria-label="新建配置档案"
-              disabled={busy || !canEdit}
-              onClick={() =>
-                setProfileDraft({
-                  id: newProjectId(),
-                  name: "",
-                  description: "",
-                  variables: [],
-                  projects: [],
-                })
-              }
-            >
-              <Plus size={16} />
-            </MotionButton>
-          </div>
-          <p>选择仅影响当前使用者</p>
-          {data.profiles.map((item) => (
-            <MotionButton outcome={error ? "error" : ""} busy={busy}
-              key={item.id}
-              className={`pc-profile ${profile.id === item.id ? "selected" : ""}`}
-              aria-pressed={profile.id === item.id}
-              disabled={busy}
-              onClick={() => switchProfile(item.id)}
-            >
-              <strong>{item.name}</strong>
-              <small>
-                {item.description ||
-                  `${item.projects.length} 个项目 · ${item.variables.length} 个变量`}
-              </small>
-            </MotionButton>
-          ))}
-          <div className="pc-profile-tools">
-            <MotionButton outcome={error ? "error" : ""} busy={busy}
-              className="text-button"
-              disabled={busy || !canEdit}
-              onClick={() => setProfileDraft(profile)}
-            >
-              <Settings2 size={14} />
-              编辑当前档案
-            </MotionButton>
-            <MotionButton variant="copy"
-              className="text-button"
-              disabled={busy || !canEdit}
-              onClick={() =>
-                setProfileDraft({
-                  ...structuredClone(profile),
-                  id: newProjectId(),
-                  name: (() => {
-                    let name = `${profile.name} 副本`,
-                      index = 2;
-                    while (data.profiles.some((item) => item.name === name))
-                      name = `${profile.name} 副本 ${index++}`;
-                    return name;
-                  })(),
-                })
-              }
-            >
-              <Copy size={14} />
-              复制档案
-            </MotionButton>
-            <MotionButton outcome={error ? "error" : ""} busy={busy}
-              className="text-button"
-              disabled={busy || !canEdit || data.profiles.length <= 1}
-              onClick={() =>
-                setConfirmation({
-                  title: `删除配置档案“${profile.name}”？`,
-                  description:
-                    "此档案的项目和变量会一起移除，其他档案保留。删除前自动备份。",
-                  run: async (base) => {
-                    await persist(
-                      {
-                        ...base,
-                        profiles: base.profiles.filter(
-                          (item) => item.id !== profile.id,
-                        ),
-                      },
-                      base.revision,
-                    );
-                    setActive("");
-                  },
-                })
-              }
-            >
-              <Trash2 size={14} />
-              删除档案
-            </MotionButton>
-          </div>
-          <div className="pc-storage">
-            <Archive size={15} />
-            <span>
-              保存与恢复前自动备份
-              <br />
-              保留最近 30 份快照
-            </span>
-          </div>
-        </aside>
-        <div className="pc-content" tabIndex={0} role="region" aria-label="当前档案项目">
-          <div className="pc-environment">
-            <div>
-              {scoped && profile.name.length > 16
-                ? <details className="pc-scope-name" key={profile.id}>
-                    <summary title={profile.name}>{Array.from(profile.name).slice(0, 10).join('')}… <span>档案全名</span></summary>
-                    <h2>{profile.name}</h2>
-                  </details>
-                : <h2>{profile.name}</h2>}
-              {!scoped && <p>
-                {profile.description ||
-                  "在档案中填写环境变量，入口模板使用 {{变量名}} 引用。"}
-              </p>}
-            </div>
-            <span>
-              {profile.projects.length} 个项目{!scoped && ` · ${profile.variables.length} 个变量`}
-            </span>
-            <div className="pc-entry-actions">{canProbe && !!profile.projects.length && <button className="secondary-button" disabled={busy}
-              title="检测当前档案全部已启用项目，包含筛选外项目，跳过停用项目"
-              onClick={() => void action(() => probe(profile.projects))}>
-              <ShieldCheck size={15} />检测档案全部启用项（{profile.projects.length - disabled}）
-            </button>}
-            {canEdit && (
-              <MotionButton outcome={error ? "error" : ""} busy={busy}
-                className="run-button"
-                disabled={busy}
-                onClick={addProject}
-              >
-                <Plus size={15} />
-                添加项目
-              </MotionButton>
-            )}</div>
-          </div>
-          {!singleVisible && compactViewer && !!profile.projects.length && <button className="secondary-button" aria-expanded={showFilters}
-            onClick={() => setShowFilters(value => !value)}>
-            {showFilters ? '收起筛选与排序' : '筛选与排序'} · {projects.length} / {profile.projects.length} 项
-          </button>}
-          {!singleVisible && (!compactViewer || showFilters) && <div className="pc-metrics" aria-label="当前档案概况">
-            {profile.projects.length > 0 && <>
-              <span>
-                <CheckCircle2 size={14} />
-                <strong>
-                  <SummaryNumber value={available} />
-                </strong>
-                可打开
-              </span>
-              <span>
-                <strong>{disabled}</strong>
-                已停用
-              </span>
-              <button
-                className={
-                  invalid ? "pc-invalid" : ""
-                }
-                onClick={() => setFilter("invalid")}
-              >
-                <AlertCircle size={14} />
-                <strong>{invalid}</strong>
-                配置异常
-              </button>
-            </>}
-            {canEdit && (
-              <button onClick={() => manageVariables()}>
-                <Settings2 size={14} />
-                管理 {profile.name} 变量
-              </button>
-            )}
-          </div>}
-          {missingVariables.length > 0 && <div className="pc-missing-variables" role="status"><span>当前档案缺少变量：<strong>{missingVariables.join('、')}</strong>。请填写变量值后保存档案。</span>{canEdit && <button className="secondary-button" onClick={() => manageVariables(missingVariables)}>补齐缺少的变量</button>}</div>}
-          <div className="pc-toolbar" hidden={!profile.projects.length || singleVisible}>
-            <label className="pc-search">
-              <Search size={15} />
-              <TextInput
-                aria-label="搜索项目"
-                placeholder="搜索名称、编码、分组或地址…"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
+
+        </>}>
+        <div className="pc-content" role="region" aria-label="当前档案项目">
+          {missingVariables.length > 0 && <div className="pc-missing-variables" role="status"><span>当前档案缺少变量：<strong>{missingVariables.join('、')}</strong>。{canEdit ? "请填写变量值后保存档案。" : "请联系主机管理员补齐。"}</span>{canEdit && <button className="secondary-button" onClick={() => manageVariables(missingVariables)}>补齐缺少的变量</button>}</div>}
+
+          {!!profile.projects.length && !singleVisible && <div className="pc-directory-toolbar">
+            <label className="pc-directory-query"><Search size={15}/>
+              <TextInput type="search" aria-label="搜索项目" placeholder="查找项目、地址或编码" value={search}
+                onChange={event => setSearch(event.target.value)}/>
             </label>
-            {(!compactViewer || showFilters) && <><select
-              aria-label="筛选项目分组"
-              value={group}
-              onChange={(event) => setGroup(event.target.value)}
-            >
-              <option value="">全部分组</option>
-              {groups.map((item) => (
-                <option key={item}>{item}</option>
-              ))}
-            </select>
-            <SegmentedControl label="项目排序" value={sort}
-              options={[{ value: 'manual', label: '创建顺序' }, { value: 'name', label: '按名称' }, { value: 'group', label: '按分组' }]} onChange={setSort} />
-            <SegmentedControl label="项目显示方式" className="pc-view-toggle" value={view} onChange={setView} options={[{ value: 'grid', label: '卡片视图', content: <LayoutGrid size={16} /> }, { value: 'list', label: '列表视图', content: <List size={16} /> }]} />
-            <SegmentedControl label="筛选项目状态" className="pc-state-filter" value={filter} onChange={setFilter}
-              options={[
-                { value: 'all', label: '全部状态' }, { value: 'enabled', label: '已启用' },
-                { value: 'disabled', label: '已停用' }, { value: 'invalid', label: '配置异常' },
-              ]} /></>}
-          </div>
-          <div className={selectedProjects.length ? "pc-selection pc-bulk" : "pc-selection"} hidden={!profile.projects.length || singleVisible}>
+            {canEdit && <SegmentedControl label="筛选项目状态" className="pc-status-filters" value={filter}
+              onChange={setFilter} options={[
+                { value: 'all', label: '全部状态', content: '全部 ' + profile.projects.length },
+                { value: 'enabled', label: '已启用', content: '已启用 ' + (profile.projects.length - disabled) },
+                ...(filter === 'disabled' ? [{value:'disabled',label: '已停用 ' + disabled}] : []),
+                ...(filter === 'invalid' ? [{value:'invalid',label: '配置异常 ' + invalid}] : []),
+              ]}/>}
+            <ActionPopover className="pc-refine" triggerClassName="secondary-button" label="筛选与排序" keepOpen
+              trigger={<><ListFilter size={15}/><span>筛选{(group || sort !== 'manual' || filter !== 'all') && ' · 已应用'}</span></>}>
+              <label>分组<select aria-label="筛选项目分组" value={group} onChange={e => setGroup(e.target.value)}>
+                <option value="">全部分组</option>{groups.map(item => <option key={item}>{item}</option>)}
+              </select></label>
+              <label>状态<select aria-label="项目状态" value={filter} onChange={e => setFilter(e.target.value)}>
+                <option value="all">全部状态 · {profile.projects.length}</option>
+                <option value="enabled">已启用 · {profile.projects.length - disabled}</option>
+                <option value="disabled">已停用 · {disabled}</option>
+                <option value="invalid">配置异常 · {invalid}</option>
+              </select></label>
+              <label>排序<select aria-label="项目排序" value={sort} onChange={e => setSort(e.target.value)}>
+                <option value="manual">创建顺序</option><option value="name">按名称</option><option value="group">按分组</option>
+              </select></label>
+              <small>{available} 个可打开 · {invalid} 个配置异常</small>
+              <button type="button" onClick={() => { setGroup(''); setFilter('all'); setSort('manual'); }}>重置筛选和排序</button>
+            </ActionPopover>
+            <div className="pc-view-actions">
+              <button type="button" className="secondary-button pc-select-mode" aria-pressed={selecting} disabled={busy}
+                onClick={() => { setSelecting(!selecting); setSelected([]); }}>
+                <CheckSquare size={15}/>{selecting ? '完成选择' : '选择'}
+              </button>
+              {canProbe && <ActionPopover className="pc-probe-menu" label="检查可用性" triggerClassName="secondary-button"
+                trigger={<><ShieldCheck size={15}/>检查可用性</>}>
+                <button type="button" disabled={busy || profile.projects.length === disabled}
+                  onClick={() => void action(() => probe(profile.projects))}>档案全部启用项（{profile.projects.length - disabled}）</button>
+                <button type="button" disabled={busy || !projects.some(item => item.enabled)}
+                  onClick={() => void action(() => probe(projects))}>当前结果 · 全部分页（{projects.length}）</button>
+                <button type="button" disabled={busy || !selectedProjects.some(item => item.enabled)}
+                  onClick={() => void action(() => probe(selectedProjects))}>已选项目（{selectedProjects.length}）</button>
+                <small>由主机检测，跳过已停用的项目。</small>
+              </ActionPopover>}
+              <SegmentedControl label="项目显示方式" className="pc-view-toggle" value={view} onChange={setView}
+                options={[{value:'grid',label:'卡片视图',content:<><LayoutGrid size={15}/>网格</>},
+                  {value:'list',label:'列表视图',content:<><List size={15}/>列表</>}]}/>
+            </div>
+          </div>}
+          {selecting && !singleVisible && !!profile.projects.length && (
+          <div className={selectedProjects.length ? "pc-selection pc-bulk" : "pc-selection"}>
             <label className="pc-select-all">
               <input
                 ref={allSelected}
@@ -835,15 +830,24 @@ export default function ProjectCenter({
                       if (!profile || !selectedProjects.length) return;
                       const profileId = profile.id;
                       const ids = new Set(selectedProjects.map(item => item.id));
-                      const names = selectedProjects.map(item => item.name).join("、");
+
                       const hidden = hiddenSelected;
                       setConfirmation({
                         title: `删除所选 ${ids.size} 个项目？`,
-                        description: `将从档案“${profile.name}”删除：${names}。${hidden ? `包含 ${hidden} 个筛选外的已勾选项目。` : ""}删除前自动备份，可在“备份与恢复”中找回；其他档案不受影响。`,
+                        description: <>
+                          <strong>档案 · {profile.name}</strong>
+                          <p>已选 {ids.size} 个项目，包含 {hidden} 个筛选外的项目。</p>
+                          <ul className="pc-delete-list" tabIndex={0}>{selectedProjects.map(item =>
+                            <li key={item.id}>{item.name} · <code>{item.code}</code></li>)}</ul>
+                          <small>删除前自动备份，可在“备份与恢复”中找回。其他档案不受影响。</small>
+                        </>,
                         run: async base => {
                           await persist({ ...base, profiles: base.profiles.map(item => item.id === profileId ? {
                             ...item, projects: item.projects.filter(project => !ids.has(project.id)),
                           } : item) }, base.revision);
+                          const next = projects.filter(item => !ids.has(item.id));
+                          const neighbor = next[Math.min(currentPage * projectsPerPage, next.length - 1)];
+                          if (neighbor) setPageTarget({ profileId, id: neighbor.id });
                         },
                       });
                     }}
@@ -878,6 +882,8 @@ export default function ProjectCenter({
                 <Copy size={14} aria-hidden="true" /><span>复制所选清单</span>
             </button>}
           </div>
+
+          )}
           {!projects.length && (
             <div className="pc-empty">
               <FolderKanban size={34} />
@@ -903,9 +909,9 @@ export default function ProjectCenter({
               )}
             </div>
           )}
-          {pages > 1 && <div ref={pager}><ResultPager page={currentPage} pages={pages} onPage={changePage}
-            label="项目分页" jumpLabel="跳至项目页" /></div>}
-          <div ref={grid} className={`pc-grid ${view === "list" ? "pc-list" : ""}`}>
+
+          <div ref={grid} className={`pc-grid ${view === "list" ? "pc-list" : ""}`} tabIndex={projects.length ? 0 : undefined}
+            hidden={!projects.length} role="region" aria-label={profile.name + ' 项目清单'}>
             {pageProjects.map((project) => {
               const result = byId.get(project.id)!,
                 probeResult = health[`${profile.id}:${project.id}`];
@@ -917,9 +923,14 @@ export default function ProjectCenter({
                   data-linked={linkedProject === project.id && linkedProfile === profile.id || undefined}
                   data-motion-key={project.id}
                 >
-                  <div className="pc-card-top">
+
+                  <ProjectCardContents project={project} profileId={profile.id} profileName={profile.name} result={result} busy={busy}
+                    portal={portal} repair={canEdit ? manageVariables : undefined}
+                    canMonitor={owner || !!session.services?.monitor.enabled}
+                    toggle={() => void action(() => setEnabled(!result.enabled, [project]))}
+                    selection={selecting && !singleVisible && (
                     <label className="pc-card-select">
-                      {!singleVisible && <input
+                      <input
                         className="form-check" type="checkbox"
                         aria-label={`选择 ${project.name}`}
                         disabled={busy}
@@ -931,33 +942,10 @@ export default function ProjectCenter({
                               : current.filter((id) => id !== project.id),
                           )
                         }
-                      />}
-                      <span>{project.group || "未分组"}</span>
+                      />
+
                     </label>
-                    <small className="pc-code" title={project.code}>
-                      {project.code}
-                    </small>
-                    <ProjectOverview project={project} profileId={profile.id} url={result.url} />
-                  </div>
-                  <div className="pc-card-identity">
-                    <h3 title={project.name}>{project.name}</h3>
-                    {project.description && <p className="pc-card-description" title={project.description}>{project.description}</p>}
-                    <MotionButton outcome={error ? "error" : ""} busy={busy}
-                      className={`pc-status ${result.enabled ? "enabled" : ""}`}
-                      disabled={busy || !canEdit}
-                      aria-label={`${result.enabled ? "停用" : "启用"} ${project.name}（仅当前档案）`}
-                      onClick={() =>
-                        void action(() =>
-                          setEnabled(!result.enabled, [project]),
-                        )
-                      }
-                    >
-                      {result.enabled ? "已启用" : "已停用"}
-                    </MotionButton>
-                  </div>
-                  <ProjectAddress project={project} result={result} portal={portal} repair={canEdit ? manageVariables : undefined} />
-                  <ProjectCardActions project={project} profileId={profile.id} result={result} busy={busy}
-                    canMonitor={!scoped || !!session.services?.monitor.enabled}
+                    )}
                     probe={canProbe && <ProjectProbe name={project.name} busy={busy}
                       blocked={result.error || (!project.enabled ? '项目已停用' : '')}
                       probing={probing.has(project.id)} health={probeResult} auto={probeResult?.hideAt > expiredThrough}
@@ -969,9 +957,9 @@ export default function ProjectCenter({
                     duplicate={() => editEntry({
                       ...structuredClone(project),
                       id: newProjectId(),
-                      name: `${project.name} 副本`,
-                      code: `${project.code}-${Date.now().toString(36)}`,
-                    })}
+                      name: `${project.name.slice(0,97)} 副本`,
+                      code: `${project.code.slice(0,90)}-${Date.now().toString(36)}`,
+                    }, project.name)}
                     remove={() => setConfirmation({
                       title: `删除项目“${project.name}”？`,
                       description: "仅删除当前档案中的此项目，其他档案不受影响。删除前自动备份，可在“备份与恢复”中找回。",
@@ -982,104 +970,33 @@ export default function ProjectCenter({
                             ...item, projects: item.projects.filter(row => row.id !== project.id),
                           } : item),
                         }, base.revision);
+                        const position = projects.indexOf(project);
+                        const neighbor = projects[position + 1] ?? projects[position - 1];
+                        if (neighbor) setPageTarget({ profileId: profile.id, id: neighbor.id });
+                        else if (stage.current) {
+                          const trigger = stage.current.querySelector<HTMLElement>('.pc-add-project, .pc-profile-switch');
+                          if (trigger) focusWhenReady(trigger);
+                        }
                       },
                     })} />
                 </article>
               );
             })}
+
           </div>
-          <ResultPager page={currentPage} pages={pages} onPage={changePage} label="项目底部分页" jumpLabel="底部跳至项目页" />
-          <footer className="pc-footer">
-            {scoped && <small className="pc-export-hint">导出全部已分配项目的实际入口地址，浏览器将下载 devkit-project-links.json。</small>}
-            {!!projects.length && <button type="button" className="text-button"
-              onClick={() => void copy(projects.map(item => `${item.name}\t${byId.get(item.id)!.url || "配置异常"}`).join("\n"))}>
-              <Copy size={14} aria-hidden="true" />复制当前清单
-            </button>}
-            <button
-              className="text-button"
-              onClick={() =>
-                void action(async () => {
-                  if (scoped) {
-                    // Recheck the session at export time. Never turn a scoped
-                    // directory into an importable replacement for the host.
-                    const visible = await projectRequest<ProjectState>('get');
-                    setData(visible);
-                    if (!visible.profiles.length) return;
-                    const profiles = visible.profiles.map(({ name, projects }) => ({
-                      name, projects: projects.map(({ name, code, group, description, enabled, url }) =>
-                        ({ name, code, group, description, enabled, url })),
-                    }));
-                    setMessage(await saveText(JSON.stringify({ profiles }, null, 2), 'devkit-project-links.json'));
-                    return;
-                  }
-                  setMessage(
-                    await saveText(
-                      exportState(data),
-                      "devkit-project-center.json",
-                    ),
-                  );
-                })
-              }
-            >
-              <Download size={14} />
-              {scoped ? '导出可见项目清单（JSON）' : '导出项目与档案'}
-            </button>
-            {canEdit && (
-              <>
-                <MotionButton outcome={error ? "error" : ""} busy={busy}
-                  className="file-pick-button"
-                  disabled={busy}
-                  onClick={() => file.current?.click()}
-                >
-                  <Upload size={14} />
-                  导入预览
-                </MotionButton>
-                <MotionButton outcome={error ? "error" : ""} busy={busy}
-                  className="text-button"
-                  disabled={busy}
-                  onClick={() =>
-                    void action(async () =>
-                      setHistory(await projectRequest<Snapshot[]>("snapshots")),
-                    )
-                  }
-                >
-                  <Archive size={14} />
-                  备份与恢复
-                </MotionButton>
-              </>
-            )}
-            <span>
-              {owner
-                ? "项目与档案保存到安装目录的 configs；整目录复制可迁移，导出 JSON 可选择合并导入。"
-                : "数据保存在主机；当前档案和视图选择只影响你自己。"}
-            </span>
-          </footer>
-          <input
-            ref={file}
-            type="file"
-            hidden
-            accept=".json"
-            aria-label="导入项目中心 JSON"
-            onChange={(event) => {
-              const selected = event.target.files?.[0];
-              event.target.value = "";
-              if (selected)
-                void action(async () => {
-                  if (selected.size > 4_100_000)
-                    throw new Error("导入文件过大。");
-                  setImportMode("merge");
-                  setImportStage(1);
-                  try { setImported(importState(await selected.text())); setImportStage(2); }
-                  catch (failure) { setImportStage(0); throw failure; }
-                });
-            }}
-          />
+          {!!projects.length && !singleVisible && (canEdit || pages > 1) && <footer className="pc-directory-footer" ref={pager}>
+            <span role="status">当前结果　{currentPage * projectsPerPage + 1}–{currentPage * projectsPerPage + pageProjects.length} / {projects.length} 个项目</span>
+            {pages > 1 ? <ResultPager page={currentPage} pages={pages} onPage={changePage}
+              label="项目分页" jumpLabel="跳至项目页" /> : <small>第 1 / 1 页</small>}
+          </footer>}
         </div>
-      </div>
+      </ProjectProfiles>}
       <MotionPresence kind="dialog" present={!!(entry)}>{entry && (
         <Modal
           feedback={message}
-          title={`项目定义 · ${profile.name}`}
+          className="pc-project-form"
+          title={`${entrySource ? '复制定义' : byId.has(entry.id) ? '编辑项目' : '添加项目'} · ${profile.name}`}
+          description={entrySource ? '源项目 · ' + entrySource + '。已继承入口地址、参数与资源关联。' : undefined}
           active={visible}
           close={closeEntry}
           draft={entry}
@@ -1087,32 +1004,52 @@ export default function ProjectCenter({
           wide
         >
           <ModalForm
+            onChange={() => setDraftTouched(true)}
+            onInvalid={() => setDraftTouched(true)}
             footer={<footer className="pc-form-footer">
               <ModalCancel />
-              <MotionButton outcome={error ? "error" : ""} busy={busy} className="run-button" disabled={busy || !!draftError}>
+              <MotionButton outcome={error ? "error" : ""} busy={busy} className="run-button" disabled={busy} aria-describedby={draftTouched && draftError ? validationId : undefined}>
                 保存项目定义
               </MotionButton>
             </footer>}
             onSubmit={(event) => {
               event.preventDefault();
+              if (draftError) {
+                setDraftTouched(true);
+                const field = draftError.includes('编码') ? 'code' : draftError.includes('地址') ? 'url' :
+                  draftError.includes('参数') ? 'parameter' : 'name';
+                event.currentTarget.querySelector<HTMLInputElement>(`input[name="${field}"]`)?.focus();
+                return;
+              }
               void action(async () => {
-                await persist(withProjects(upsert(profile.projects, entry)));
-                if (!byId.has(entry.id)) setPageTarget({ profileId: profile.id, id: entry.id });
+                const updated = withProjects(upsert(profile.projects, entry));
+                await persist(updated);
+                const owner = updated.profiles.find(item => item.id === profile.id);
+                const next = filterProjects(indexProjects(owner),search,group,filter,sort);
+                if (!byId.has(entry.id) || next.some(item => item.id === entry.id)) {
+                  if (!byId.has(entry.id) && !next.some(item => item.id === entry.id)) {
+                    setSearch(''); setGroup(''); setFilter('all');
+                  }
+                  setPageTarget({ profileId: profile.id, id: entry.id });
+                } else {
+                  const neighbor = next[Math.max(0,Math.min(projects.findIndex(item => item.id === entry.id), next.length - 1))];
+                  if (neighbor) setPageTarget({ profileId: profile.id, id: neighbor.id });
+                  setMessage('项目已保存，当前筛选结果不含此项目。');
+                }
                 closeEntry();
               });
             }}
           >
             {errorBox}
-            <>
-                <div className="pc-scope">
-                  <Settings2 size={15} />
-                  项目仅属于当前档案“{profile.name}”，在此保存、启停或删除。
-                </div>
+            <div className="pc-definition">
+              <div className="pc-definition-fields">
                 <div className="pc-form-grid">
                   <Field label="项目名称">
                     <TextInput
                       required
                       maxLength={100}
+                      name="name" data-modal-focus
+                      onFocus={event => { if (entrySource) event.currentTarget.select(); }}
                       value={entry.name}
                       onChange={(event) =>
                         setEntry({ ...entry, name: event.target.value })
@@ -1123,6 +1060,7 @@ export default function ProjectCenter({
                     <TextInput
                       required
                       maxLength={100}
+                      name="code" aria-invalid={draftTouched && draftError.includes('编码') || undefined}
                       value={entry.code}
                       onChange={(event) =>
                         setEntry({ ...entry, code: event.target.value })
@@ -1148,27 +1086,25 @@ export default function ProjectCenter({
                     />
                   </Field>
                 </div>
-                <ResourceFields project={entry} change={resources => setEntry({ ...entry, resources })} />
                 <h3 className="pc-form-section">入口地址与参数</h3>
                 <Field label="HTTP(S) 地址模板">
                   <TextInput
                     required
                     maxLength={4000}
                     placeholder="http://{{host}}:8080/"
+                      name="url" aria-invalid={draftTouched && draftError.includes('地址') || undefined}
                     value={entry.url}
                     onChange={(event) =>
                       setEntry({ ...entry, url: event.target.value })
                     }
                   />
                 </Field>
-                <p className="pc-hint">
-                  使用 {"{{变量名}}"}{" "}
-                  引用档案变量；参数通过下表添加，会自动编码并保留重复项。
-                </p>
-                <p className="pc-hint">
-                  完整地址可包含路径和已有参数，例如 https://{"{{host}}"}
-                  /console?lang=zh。下表参数会追加到地址中。
-                </p>
+                <p className="pc-hint">用 {"{{变量名}}"} 引用档案变量。下方参数按顺序编码并追加，保留同名项。</p>
+              </div>
+              <UrlPreview project={entry} profile={profile} copy={copy} />
+              <div className="pc-definition-options">
+                <div className="pc-section-title">
+                  <strong>查询参数 · {entry.query.length}</strong>
                 <label className="pc-check">
                   <input
                     role="switch" className="liquid-toggle" type="checkbox"
@@ -1179,8 +1115,6 @@ export default function ProjectCenter({
                   />
                   默认启用
                 </label>
-                <div className="pc-section-title">
-                  <strong>查询参数</strong>
                   <button
                     type="button"
                     className="text-button"
@@ -1232,7 +1166,7 @@ export default function ProjectCenter({
                       }
                     />
                     <TextInput
-                      aria-label={`参数 ${index + 1} 名称`}
+                      name="parameter" aria-label={`参数 ${index + 1} 名称`}
                       maxLength={200}
                       value={row.key}
                       onChange={(event) =>
@@ -1280,10 +1214,11 @@ export default function ProjectCenter({
                     </button>
                   </div>
                 ))}
-            </>
-            <UrlPreview project={entry} profile={profile} copy={copy} />
-            {draftError && (
-              <p className="pc-validation" role="status">
+                <ResourceFields project={entry} change={resources => setEntry({ ...entry, resources })} />
+              </div>
+            </div>
+            {draftTouched && draftError && (
+              <p id={validationId} className="pc-validation" role="status">
                 {draftError}
               </p>
             )}
@@ -1293,36 +1228,60 @@ export default function ProjectCenter({
       <MotionPresence kind="dialog" present={!!(profileDraft)}>{profileDraft && (
         <Modal
           feedback={message}
-          title="编辑配置档案"
+          className="pc-profile-form"
+          title={profileSource ? '复制配置档案' : profileDraft.id === profile.id ? '编辑配置档案' : '新建配置档案'}
+          description={profileSource ? `源档案 · ${profileSource}　${profileDraft.projects.length} 个项目 · ${profileDraft.variables.length} 个变量` : undefined}
           close={() => setProfileDraft(null)}
           draft={{ name: profileDraft.name, description: profileDraft.description, variables: profileDraft.variables }}
           busy={busy}
           wide
         >
           <ModalForm
+            onChange={() => setDraftTouched(true)}
+            onInvalid={() => setDraftTouched(true)}
             footer={<footer className="pc-form-footer">
               <ModalCancel />
-              <MotionButton outcome={error ? "error" : ""} busy={busy} className="run-button" disabled={busy || !!draftError}>
+              <MotionButton outcome={error ? "error" : ""} busy={busy} className="run-button" disabled={busy} aria-describedby={draftTouched && draftError ? validationId : undefined}>
                 保存配置档案
               </MotionButton>
             </footer>}
             onSubmit={(event) => {
               event.preventDefault();
+              if (draftError) {
+                setDraftTouched(true);
+                event.currentTarget.querySelector<HTMLInputElement>(draftError.includes('变量') ? '[data-variable-key]' : '[name=profile]')?.focus();
+                return;
+              }
               void action(async () => {
-                await persist({
+                const saved = await persist({
                   ...data,
                   profiles: upsert(data.profiles, { ...profileDraft, projects: data.profiles.find(item => item.id === profileDraft.id)?.projects ?? profileDraft.projects }),
                 });
-                setActive(profileDraft.id);
+                if (profileDraft.id !== profile.id) {
+                  setSearch(''); setFilter('all'); switchProfile(profileDraft.id);
+                } else if (variableFocus && variableFocus !== '*') {
+                  const updated = indexProjects(saved.profiles.find(item => item.id === profileDraft.id));
+                  const next = filterProjects(updated, search, group, filter, sort)
+                    .find(item => updated.byId.get(item.id)?.missingVariables.length);
+                  if (next) setPageTarget({ profileId: profileDraft.id, id: next.id, repair: true });
+                  else if (updated.missingVariables.length) {
+                    const repair = stage.current?.querySelector<HTMLElement>('.pc-missing-variables button');
+                    if (repair) focusWhenReady(repair);
+                  }
+                }
                 setProfileDraft(null);
               });
             }}
           >
             {errorBox}
+            <div className="pc-profile-fields">
             <Field label="档案名称">
               <TextInput
                 required
                 maxLength={100}
+                name="profile" data-modal-focus
+                aria-invalid={draftTouched && draftError.includes('档案名称') || undefined}
+                onFocus={event => { if (profileSource) event.currentTarget.select(); }}
                 value={profileDraft.name}
                 onChange={(event) =>
                   setProfileDraft({ ...profileDraft, name: event.target.value })
@@ -1341,8 +1300,11 @@ export default function ProjectCenter({
                 }
               />
             </Field>
+            </div>
+            <div className="pc-variable-layout">
+            <div className="pc-variables">
             <div className="pc-section-title">
-              <strong>环境变量</strong>
+              <strong>环境变量 · {profileDraft.variables.length}</strong>
               <button
                 type="button"
                 className="text-button"
@@ -1365,8 +1327,10 @@ export default function ProjectCenter({
             </p>
             {profileDraft.variables.map((row, index) => (
               <div className="pc-row" key={index}>
+                {index >= (data.profiles.find(p => p.id === profileDraft.id)?.variables.length ?? profileDraft.variables.length) &&
+                  <small className="pc-new-variable">新增 · 未保存</small>}
                 <TextInput
-                  required
+                  required data-variable-key={row.key}
                   aria-label={`变量 ${index + 1} 名称`}
                   maxLength={80}
                   value={row.key}
@@ -1416,29 +1380,11 @@ export default function ProjectCenter({
                 </button>
               </div>
             ))}
-            {!profileDraft.variables.length && (
-              <p className="pc-hint">
-                暂无环境变量。不使用模板变量时可以留空。
-              </p>
-            )}
-            <FloatingDetails className="pc-profile-preview" onToggle={event => setPreviewOpen(event.currentTarget.open)}>
-              <summary>
-                查看此档案的项目地址预览（{profileDraft.projects.length}）
-              </summary>
-              {previewOpen && resolveProfile(profileDraft).map((result, index) => {
-                const item = profileDraft.projects[index];
-                return (
-                  <div key={item.id}>
-                    <strong>{item.name}</strong>
-                    <code className={result.error ? "pc-invalid" : ""}>
-                      {result.error || result.url}
-                    </code>
-                  </div>
-                );
-              })}
-            </FloatingDetails>
-            {draftError && (
-              <p className="pc-validation" role="status">
+            </div>
+            <ProfileImpact original={data.profiles.find(item => item.id === profileDraft.id)} draft={profileDraft} />
+            </div>
+            {draftTouched && draftError && (
+              <p id={validationId} className="pc-validation" role="status">
                 {draftError}
               </p>
             )}
@@ -1450,7 +1396,7 @@ export default function ProjectCenter({
       <MotionPresence kind="dialog" present={!!(imported)}>{imported && (
         <Modal
           feedback={message}
-          title="导入预览"
+          title="导入预览" description={importName} className="pc-import-dialog"
           close={() => setImported(null)}
           busy={busy}
         >
@@ -1458,7 +1404,7 @@ export default function ProjectCenter({
           <p>
             文件包含 {imported.profiles.flatMap(item => item.projects).length} 个项目、
             {imported.profiles.length}{" "}
-            个配置档案。确认前不会写入数据；导入前自动备份，访问口令和共享设置不变。
+            个配置档案。导入前自动备份，口令和共享设置不变。
           </p>
           <ImportSteps stage={importStage} />
           <fieldset className="pc-import-modes">
@@ -1498,22 +1444,7 @@ export default function ProjectCenter({
               {importError}
             </p>
           )}
-          <FloatingDetails className="pc-profile-preview" onToggle={event => setPreviewOpen(event.currentTarget.open)}>
-            <summary>查看导入内容</summary>
-            <p>
-              配置档案：{imported.profiles.map((item) => item.name).join("、")}
-            </p>
-            <ul>
-              {imported.profiles.flatMap(profile => profile.projects.map(item => ({ ...item, profileId: profile.id, profileName: profile.name }))).slice(0, 50).map((item) => (
-                <li key={JSON.stringify([item.profileId, item.id])}>
-                  {item.profileName} / {item.name} · {item.code} · {item.group || "未分组"}
-                </li>
-              ))}
-            </ul>
-            {imported.profiles.flatMap(item => item.projects).length > 50 && (
-              <p>仅展示前 50 项，全部内容均参与导入。</p>
-            )}
-          </FloatingDetails>
+          <ProjectInventoryPreview state={imported} label="查看导入内容"/>
           <footer>
             <ModalCancel />
             <MotionButton outcome={error ? "error" : ""} busy={busy}
@@ -1551,7 +1482,14 @@ export default function ProjectCenter({
       <MotionPresence kind="dialog" present={!!(history)}>{history && (
         <Modal
           feedback={message}
+          className="pc-snapshots-dialog"
           title={restoring ? "恢复预览" : "备份与恢复"}
+          description={restoring ? `${restoring.meta.name} · 版本 ${restoring.data.revision} · ${new Date(restoring.meta.createdAt).toLocaleString()}` : '当前版本 ' + data.revision + ' · 保留最近 30 份快照'}
+          onEscape={() => {
+            if (!restoring || busy) return false;
+            setRestoring(null);
+            return true;
+          }}
           close={() => {
             setHistory(null);
             setRestoring(null);
@@ -1561,26 +1499,10 @@ export default function ProjectCenter({
           {errorBox}
           {restoring ? (
             <>
-              <p>
-                准备恢复“{restoring.meta.name}”（
-                {new Date(restoring.meta.createdAt).toLocaleString()}
-                ）。项目和档案将替换为快照内容，当前共享设置和访问口令保持不变。
-              </p>
+              <strong>项目和档案将替换为快照内容</strong>
+              <p>当前共享设置和访问口令保持不变。恢复前自动备份。</p>
               <StateChanges current={data} next={restoring.data} />
-              <FloatingDetails className="pc-profile-preview" onToggle={event => setPreviewOpen(event.currentTarget.open)}>
-                <summary>查看快照内容</summary>
-                <p>
-                  档案：
-                  {restoring.data.profiles.map((item) => item.name).join("、")}
-                </p>
-                <ul>
-                  {restoring.data.profiles.flatMap(profile => profile.projects.map(item => ({ ...item, profileId: profile.id, profileName: profile.name }))).slice(0, 50).map((item) => (
-                    <li key={JSON.stringify([item.profileId, item.id])}>
-                      {item.profileName} / {item.name} · {item.code}
-                    </li>
-                  ))}
-                </ul>
-              </FloatingDetails>
+              <ProjectInventoryPreview state={restoring.data} label="查看快照内容"/>
               <footer>
                 <MotionButton outcome={error ? "error" : ""} busy={busy}
                   className="secondary-button"
@@ -1615,10 +1537,6 @@ export default function ProjectCenter({
             </>
           ) : (
             <>
-              <p>
-                自动保留最近 30
-                份快照。恢复先预览，再新增版本；恢复前的数据也会备份。
-              </p>
               <div className="pc-backup-create">
                 <TextInput
                   aria-label="快照名称"
@@ -1632,11 +1550,12 @@ export default function ProjectCenter({
                   disabled={busy}
                   onClick={() =>
                     void action(async () => {
-                      await projectRequest("backup", {
+                      const created = await projectRequest<{id: string}>("backup", {
                         name:
                           snapshotName.trim() ||
                           `手动快照 ${new Date().toLocaleString()}`,
                       });
+                      snapshotFocus.current = created.id;
                       setSnapshotName("");
                       await refreshSnapshots();
                       setMessage("已创建快照。");
@@ -1649,7 +1568,7 @@ export default function ProjectCenter({
               </div>
               <div className="pc-snapshots">
                 {history.map((item) => (
-                  <div key={item.id}>
+                  <div key={item.id} data-snapshot-id={item.id}>
                     <div>
                       <strong>{item.name}</strong>
                       <small>
@@ -1661,15 +1580,16 @@ export default function ProjectCenter({
                       className="secondary-button"
                       disabled={busy}
                       onClick={() =>
-                        void action(async () =>
+                        void action(async () => {
+                          snapshotFocus.current = item.id;
                           setRestoring({
                             meta: item,
                             data: await projectRequest<ProjectState>(
                               "snapshot",
                               { id: item.id },
                             ),
-                          }),
-                        )
+                          });
+                        })
                       }
                     >
                       预览恢复
@@ -1696,7 +1616,7 @@ export default function ProjectCenter({
           busy={busy}
         >
           {errorBox}
-          <p>{confirmation.description}</p>
+          <div className="pc-confirmation-description">{confirmation.description}</div>
           <footer>
             <ModalCancel />
             <MotionButton outcome={error ? "error" : ""} busy={busy}

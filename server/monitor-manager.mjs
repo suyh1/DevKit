@@ -247,6 +247,9 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
   }
   function view(access, payload) {
     const at = now(), compact = payload?.compact === true;
+    // The comparison list only needs histories for one visible page. Keep
+    // the existing compact defaults, authorization filter and response shape.
+    const trends = new Set(compact && Array.isArray(payload.trendIds) ? payload.trendIds.slice(0, 20) : []);
     const result = { contentRuleVersion: 1, revision: data.revision, storageError, monitors: data.monitors.filter(m => visibleSource(m.source, access)).map(monitor => {
       const runtime = Object.hasOwn(data.runtime, monitor.id) ? data.runtime[monitor.id] : blank();
       const detail = !compact || payload.detailId === monitor.id;
@@ -255,8 +258,8 @@ export async function createMonitorManager(directory, { projects, jar, lan, auto
       const sourceHost = monitor.source?.type === 'lan' && access.allowLan !== false ? lan?.()?.hostName?.(monitor.source.id) : undefined;
       const webhook = access.allowWebhook === false && monitor.webhook ? { ...monitor.webhook, url: '' } : monitor.webhook;
       return { ...monitor, ...runtime, ...(access.allowEdit === false ? { contentRule: undefined } : {}), webhook, state, executionHost: remoteHost, sourceHost, runRestriction: runRestriction(monitor.source, access), checking: running.has(monitor.id), delayed: at - waiting.get(monitor.id) >= 1000,
-        samples: compact ? runtime.samples.slice(detail ? -60 : -1) : runtime.samples,
-        incidents: detail ? runtime.incidents : runtime.incidents.filter(item => !item.end),
+        samples: compact ? runtime.samples.slice(detail || trends.has(monitor.id) ? -60 : -1) : runtime.samples,
+        incidents: detail || payload?.showEvents === true ? runtime.incidents : runtime.incidents.filter(item => !item.end),
         ...summary(runtime.samples, at) };
     }) };
     if (compact) {

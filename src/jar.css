@@ -1,4 +1,4 @@
-.jar-center{max-width:1500px;margin:0 auto;padding:30px 32px 60px;color:var(--text)}.jar-heading,.jar-toolbar,.jar-actions,.jar-log>header,.jar-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:12px}.jar-heading{margin-bottom:25px;align-items:flex-start}.jar-heading h1{font-size:28px;letter-spacing:-.7px;margin:9px 0}.jar-heading p,.jar-help,.jar-log header p{font-size:12px;color:var(--muted);line-height:1.7;margin:6px 0;overflow-wrap:anywhere}.jar-eyebrow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--accent);font-weight:600}.jar-actions{justify-content:flex-start;flex-wrap:wrap}.jar-toolbar{margin:20px 0 15px}.jar-search{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);min-width:240px;color:var(--muted)}.jar-search input{width:100%;border:0;outline:0;background:transparent;font-size:12px}.jar-auto{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}.jar-summary{display:flex;align-items:center;flex-wrap:wrap;gap:13px;font-size:12px;color:var(--muted);padding:12px 0 20px}.jar-summary strong{color:var(--text);font-size:20px}.jar-summary small{margin-left:auto}.jar-table-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.jar-table{width:100%;border-collapse:collapse;text-align:left;font-size:12px;min-width:850px}.jar-table th{padding:12px 16px;background:var(--soft);font-size:11px;color:var(--muted);font-weight:500}.jar-table td{padding:17px 16px;border-top:1px solid var(--line);vertical-align:top}.jar-table td:first-child{width:27%;min-width:210px}.jar-table td:nth-child(2){width:23%}.jar-table td:last-child{min-width:235px;max-width:310px}.jar-table td>strong,.jar-table td>span,.jar-table td>small{display:block;line-height:1.6}.jar-table td>strong{font-size:14px;margin-bottom:5px}.jar-table td>small{font-size:11px;color:var(--muted);margin-top:5px}.jar-full-path{overflow-wrap:anywhere}.jar-status{display:inline-flex!important;width:fit-content;font-size:11px;border-radius:20px;padding:2px 8px;color:var(--muted);background:var(--soft)}.jar-status.running{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}.jar-status.exited,.jar-status.unknown{color:var(--error);background:color-mix(in srgb,var(--error) 8%,transparent)}.jar-status-detail{max-width:310px}.jar-row-actions{display:flex;flex-wrap:wrap;gap:6px}.jar-row-actions .text-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:5px 7px;font-size:11px}.jar-danger{color:var(--error)!important}.jar-advanced{margin-top:10px;font-size:11px;color:var(--muted)}.jar-advanced summary{cursor:pointer}.jar-advanced p{overflow-wrap:anywhere;line-height:1.6}.jar-warning,.jar-error,.jar-notice{padding:12px 15px;border:1px solid var(--line);border-radius:9px;font-size:12px;line-height:1.7;overflow-wrap:anywhere}.jar-error{color:var(--error)}.jar-warning{background:var(--soft);color:var(--text)}.jar-notice{background:color-mix(in srgb,var(--accent) 6%,var(--surface));color:var(--text)}.jar-empty{display:flex;align-items:center;flex-direction:column;justify-content:center;min-height:270px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);gap:8px;padding:28px;text-align:center}.jar-empty h2{font-size:18px;color:var(--text);margin:6px}.jar-empty p{font-size:12px;margin:0 0 12px}.jar-log{margin-top:22px;border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--surface)}.jar-log h2{font-size:15px;margin:0}.jar-log pre{white-space:pre-wrap;overflow:auto;max-height:380px;min-height:90px;font-size:12px;line-height:1.7;padding:16px;border-radius:8px;background:var(--soft);overflow-wrap:anywhere}.jar-footer{margin-top:22px}.jar-dialog{width:min(700px,calc(100vw - 32px));max-height:90dvh;padding:0;border:1px solid var(--line);border-radius:15px;background:var(--surface);color:var(--text);box-shadow:0 25px 90px #0004}.jar-dialog::backdrop{background:#0006}.jar-dialog>header{padding:18px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);z-index:1}.jar-dialog h2{font-size:18px;margin:0}.jar-dialog form{padding:18px 22px 0}.jar-dialog fieldset{border:0;padding:0;margin:0;min-width:0}.jar-dialog label{display:flex;flex-direction:column;gap:7px;font-size:12px;margin-bottom:14px;font-weight:500;min-width:0}.jar-dialog input,.jar-dialog select,.jar-dialog textarea{width:100%;min-width:0;border:1px solid var(--line);border-radius:7px;background:var(--soft);padding:9px 11px;color:var(--text);font-size:12px}.jar-dialog textarea{line-height:1.6;font-family:ui-monospace,monospace}.jar-path-input{display:flex;align-items:center;gap:8px}.jar-path-input button{flex-shrink:0}.jar-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.jar-dialog footer{position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:12px;padding:14px 0;background:var(--surface);border-top:1px solid var(--line);margin-top:14px}.jar-center button{display:inline-flex;align-items:center;justify-content:center;gap:6px}.jar-dialog .jar-help{margin:-3px 0 17px}.jar-dialog .jar-error{margin:10px 0}.jar-dialog .icon-button{display:inline-flex;align-items:center;justify-content:center}@media(max-width:760px){.jar-center{padding:20px 16px 40px}.jar-heading,.jar-toolbar{align-items:stretch;flex-direction:column}.jar-heading h1{font-size:24px}.jar-search{min-width:0}.jar-summary small{margin-left:0;width:100%}.jar-form-grid{grid-template-columns:1fr}.jar-dialog form{padding:16px 16px 0}.jar-dialog>header{padding:16px}.jar-path-input{align-items:stretch;flex-direction:column}.jar-path-input button{align-self:flex-start}}
+.jar-center{max-width:1500px;margin:0 auto;padding:30px 32px 60px;color:var(--text)}.jar-heading,.jar-toolbar,.jar-actions,.jar-log>header,.jar-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:12px}.jar-heading p,.jar-help,.jar-log header p{font-size:12px;color:var(--muted);line-height:1.7;margin:6px 0;overflow-wrap:anywhere}.jar-eyebrow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--accent);font-weight:600}.jar-actions{justify-content:flex-start;flex-wrap:wrap}.jar-toolbar{margin:20px 0 15px}.jar-search{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);min-width:240px;color:var(--muted)}.jar-search input{width:100%;border:0;outline:0;background:transparent;font-size:12px}.jar-auto{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}.jar-danger{color:var(--error)!important}.jar-warning,.jar-error,.jar-notice{padding:12px 15px;border:1px solid var(--line);border-radius:9px;font-size:12px;line-height:1.7;overflow-wrap:anywhere}.jar-error{color:var(--error)}.jar-warning{background:var(--soft);color:var(--text)}.jar-notice{background:color-mix(in srgb,var(--accent) 6%,var(--surface));color:var(--text)}.jar-empty{display:flex;align-items:center;flex-direction:column;justify-content:center;min-height:270px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);gap:8px;padding:28px;text-align:center}.jar-empty h2{font-size:18px;color:var(--text);margin:6px}.jar-empty p{font-size:12px;margin:0 0 12px}.jar-log{margin-top:22px;border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--surface)}.jar-log h2{font-size:15px;margin:0}.jar-log pre{white-space:pre-wrap;overflow:auto;max-height:380px;min-height:90px;font-size:12px;line-height:1.7;padding:16px;border-radius:8px;background:var(--soft);overflow-wrap:anywhere}.jar-dialog{width:min(700px,calc(100vw - 32px));max-height:90dvh;padding:0;border:1px solid var(--line);border-radius:15px;background:var(--surface);color:var(--text);box-shadow:0 25px 90px #0004}.jar-dialog::backdrop{background:#0006}.jar-dialog>header{padding:18px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);z-index:1}.jar-dialog h2{font-size:18px;margin:0}.jar-dialog form{padding:18px 22px 0}.jar-dialog fieldset{border:0;padding:0;margin:0;min-width:0}.jar-dialog label{display:flex;flex-direction:column;gap:7px;font-size:12px;margin-bottom:14px;font-weight:500;min-width:0}.jar-dialog input,.jar-dialog select,.jar-dialog textarea{width:100%;min-width:0;border:1px solid var(--line);border-radius:7px;background:var(--soft);padding:9px 11px;color:var(--text);font-size:12px}.jar-dialog textarea{line-height:1.6;font-family:ui-monospace,monospace}.jar-path-input{display:flex;align-items:center;gap:8px}.jar-path-input button{flex-shrink:0}.jar-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.jar-dialog footer{position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:12px;padding:14px 0;background:var(--surface);border-top:1px solid var(--line);margin-top:14px}.jar-center button{display:inline-flex;align-items:center;justify-content:center;gap:6px}.jar-dialog .jar-help{margin:-3px 0 17px}.jar-dialog .jar-error{margin:10px 0}.jar-dialog .icon-button{display:inline-flex;align-items:center;justify-content:center}@media(max-width:760px){.jar-center{padding:20px 16px 40px}.jar-toolbar{align-items:stretch;flex-direction:column}.jar-search{min-width:0}.jar-form-grid{grid-template-columns:1fr}.jar-dialog form{padding:16px 16px 0}.jar-dialog>header{padding:16px}.jar-path-input{align-items:stretch;flex-direction:column}.jar-path-input button{align-self:flex-start}}
 .jar-setting-section{border-top:1px solid var(--line);padding:14px 0}.jar-setting-section>summary{font-size:13px;font-weight:600;cursor:pointer;margin-bottom:14px}.jar-dialog .jar-check{display:flex;flex-direction:row;align-items:center;gap:8px}.jar-dialog .jar-check input{width:auto}.jar-profile{padding:10px 12px;margin-bottom:10px;border:1px solid var(--line);border-radius:8px}.jar-profile summary{font-size:12px;cursor:pointer;margin-bottom:10px}.jar-health.healthy{color:var(--accent)!important}.jar-health.unhealthy,.jar-health.degraded{color:var(--error)!important}.jar-startup-content{padding:18px 22px 0}.jar-startup-content>label{margin-top:15px}.jar-startup-content small{display:block;margin-top:5px}.jar-runtime-settings .jar-help{margin:4px 0 10px}
 .jar-console-control{display:flex;align-items:center;flex-wrap:wrap;gap:12px;font-size:12px;margin:12px 0}.jar-console-input{display:flex;gap:9px;align-items:center}.jar-console-input>input{flex:1;min-width:0;border:1px solid var(--line);border-radius:7px;background:var(--soft);padding:10px;color:var(--text);font-size:12px}.jar-console pre{white-space:pre-wrap;min-height:180px;max-height:420px}.jar-console header p{max-width:680px}@media(max-width:760px){.jar-console-input{flex-wrap:wrap}.jar-console-input>input{flex-basis:100%}.jar-console-control{gap:8px}.jar-console .jar-actions{gap:8px}}
 .jar-dialog > header h2 {
@@ -95,25 +95,7 @@
 }
 .jar-host-filter { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:12px; color:var(--muted); }
 .jar-host-filter select { min-height:32px; max-width:230px; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:6px; }
-.jar-compact .jar-table-scroll { overflow:visible; background:transparent; border:0; }
-.jar-compact .jar-table, .jar-compact .jar-table tbody { display:block; min-width:0; }
-.jar-compact .jar-table thead, .jar-compact .jar-instance td:nth-child(3), .jar-compact .jar-instance td:nth-child(4), .jar-compact .jar-instance .jar-full-path { display:none; }
-.jar-compact .jar-host-group, .jar-compact .jar-host-group th { display:block; border-radius:8px; }
-.jar-compact .jar-instance { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); margin:8px 0 12px; background:var(--surface); border:1px solid var(--line); border-radius:10px; overflow-wrap:anywhere; }
-.jar-compact .jar-table .jar-instance td { width:auto; min-width:0; max-width:none; border:0; padding:10px; }
-.jar-compact .jar-table .jar-instance td:last-child { grid-column:1 / -1; border-top:1px solid var(--line); }
-.jar-compact .jar-instance .jar-row-actions .text-button { min-height:34px; }
-
-.jar-instance[data-linked] { border-color: var(--focus-ink); }
-
-.jar-instance-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.jar-instance .jar-target { font-size: 12px; }
-.jar-instance .jar-advanced .jar-row-actions { margin-block: 6px; }
-
 .jar-console pre, .jar-console-input > input { font: var(--code-size, 14px)/1.7 var(--font-mono); }
-.jar-heading.workspace-banner { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; }
-.jar-heading > .run-button { grid-area: 1 / 2; white-space: nowrap; }
-
 .jar-runtime-field > label { margin-bottom: 7px; }
 .jar-runtime-field ul { list-style: none; padding: 0; margin: 8px 0; border: 1px solid var(--line); border-radius: 7px; }
 .jar-runtime-field li + li { border-top: 1px solid var(--line); }
@@ -145,14 +127,6 @@
   .jar-dialog .jar-path-input { flex-flow: row wrap; }
   .jar-dialog .jar-path-input .text-control { flex-basis: min(13rem, 100%); }
 }
-.jar-center > .analysis-pagination {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding-block: 4px;
-  background: var(--bg);
-}
-.jar-center:has(> .analysis-pagination) .jar-table :focus-visible { scroll-margin-block-start: 3rem; }
 .jar-output-dialog .jar-log { margin: 0; padding: 0; min-width: 0; border: 0; }
 .jar-output-dialog .jar-log-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .jar-output-dialog .jar-help { overflow-wrap: anywhere; }
@@ -164,20 +138,303 @@
   .jar-output-dialog .jar-console pre { max-height: 23dvh; }
 }
 
-.jar-summary, .jar-table, .jar-console-control, .jar-replace-progress { font-variant-numeric: tabular-nums; }
-.jar-table .jar-host-group th { overflow-wrap: anywhere; }
-.jar-table .jar-instance td { overflow-wrap: anywhere; }
-/* The collapsed path is ellipsized. Its full text must not determine the
-   table's intrinsic width and push the action column outside the viewport. */
-.jar-table .jar-instance .path-summary { contain: inline-size; }
-.jar-table .jar-group-toggle { color: var(--accent); }
-.jar-table .jar-instance-title strong { min-width: 0; overflow-wrap: anywhere; }
-.jar-table .jar-instance .jar-status.running { color: var(--success); background: var(--success-tint); }
-.jar-table .jar-instance .jar-status.exited { color: var(--warning); background: var(--warning-tint); }
-.jar-table .jar-instance:is([data-linked], :focus-within) > td:first-child { box-shadow: inset 3px 0 var(--accent); }
-.jar-table .jar-instance .jar-target { color: var(--accent); }
-.jar-table .jar-instance .jar-advanced > summary { font-weight: 550; }
+.jar-summary, .jar-directory, .jar-console-control, .jar-replace-progress { font-variant-numeric: tabular-nums; }
 .jar-row-actions .text-button.jar-danger, .jar-console-control .jar-danger { color: var(--error); }
 .jar-replace-path { user-select: text; overflow-wrap: anywhere; }
 .jar-replace-progress { padding: 8px 12px; border-inline-start: 3px solid var(--accent); background: var(--tint); }
 .jar-console-input:focus-within { border-color: var(--accent); }
+
+/* The filter strip and pager stay outside the scrolling service catalog. */
+.jar-center {
+  container: jar-center / inline-size;
+  --jar-gap: 16px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 12px;
+}
+.workspace > .jar-center {
+  max-width: 1440px;
+  padding-block-end: 0;
+  max-height: 100%;
+}
+.workspace:has(> .jar-center) { padding-bottom: 10px; }
+.jar-center > :not(.jar-directory) { flex: none; }
+.jar-center > :is(.jar-notice,.jar-warning,.jar-error) { margin: 0; padding: 8px 12px; }
+.jar-center > .host-progress { margin: 0; max-height: 24dvh; overflow: auto; }
+.jar-filters { display: grid; gap: 10px; }
+.jar-filters .jar-heading, .jar-filters .jar-toolbar {
+  justify-content: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.jar-heading .run-button { margin-left: auto; white-space: nowrap; min-height: 34px; }
+.jar-filters .jar-host-filter {
+  position: relative;
+  min-width: 0;
+  max-width: min(17rem,100%);
+}
+.jar-filters .jar-host-filter select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  text-overflow: ellipsis;
+  font: inherit;
+  font-size: 13px;
+}
+.jar-heading .jar-state-filter {
+  padding: 0;
+  gap: 6px;
+  flex-wrap: wrap;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.jar-heading .jar-state-filter button {
+  min-height: 34px;
+  padding: 4px 9px;
+  font-size: 13px;
+  white-space: nowrap;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  box-shadow: none;
+}
+/* Status counts use one fixed underline, including while the host window resizes. */
+.jar-heading .jar-state-filter > .motion-pill { display: none; }
+.jar-heading .jar-state-filter button:focus-visible { outline-offset: -3px; }
+.jar-heading .jar-state-filter button[aria-pressed=true] { color: var(--accent); border-bottom-color: currentColor; }
+.jar-filters .jar-toolbar .jar-search { max-width: 320px; padding: 6px 10px; min-width: 120px; }
+.jar-filters .jar-kind-filter select { padding-inline-start: 30px; }
+.jar-kind-filter > svg { position: absolute; inset-inline-start: 9px; z-index: 1; pointer-events: none; color: var(--text); }
+.jar-filters .jar-actions { gap: 9px; font-size: 12px; color: var(--muted); }
+.jar-filters .jar-actions .icon-button { width: auto; min-width: 32px; border: 1px solid var(--line); background: var(--surface); }
+.jar-summary time { white-space: nowrap; }
+.jar-layout-choice button { font-size: 12px; gap: 5px; }
+.jar-directory {
+  min-height: min(156px,32dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  margin: -2px;
+  scroll-padding-block: 4px;
+}
+.jar-service-group + .jar-service-group { margin-top: 14px; }
+.jar-host-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.jar-host-group small { color: var(--muted); font-size: 12px; }
+.jar-host-group .jar-group-toggle { order: 1; margin-left: auto; }
+.jar-services { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--jar-gap); }
+.jar-instance {
+  container: service / inline-size;
+  display: grid;
+  gap: 11px;
+  grid-template-rows: auto 1fr auto;
+  align-items: center;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  padding: 14px 16px 10px;
+  background: var(--surface);
+  min-width: 0;
+  font-size: 13px;
+  box-shadow: 0 2px 4px #00000004;
+}
+.jar-instance[data-linked], .jar-instance:focus-visible { border-color: var(--focus-ink); outline-offset: -3px; }
+.jar-instance-title { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.jar-symbol {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  color: var(--accent);
+  background: var(--tint);
+  border-radius: 9px;
+}
+.jar-symbol[data-kind=npm] { color: var(--success); background: var(--success-tint); }
+.jar-symbol[data-kind=script] { color: var(--warning); background: var(--warning-tint); }
+.jar-symbol[data-kind=program] { color: var(--subtle); background: var(--soft); }
+.jar-instance-title h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.38;
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.jar-instance .jar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.jar-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.jar-status.running { color: var(--success); }
+.jar-status.exited { color: var(--warning); }
+.jar-status.unknown { color: var(--error); }
+.jar-readings, .jar-summary-text { display: grid; align-items: start; color: var(--muted); gap: 4px 18px; }
+.jar-readings { grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); }
+.jar-readings > div, .jar-summary-text > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.jar-readings b, .jar-summary-text time { color: var(--text); font-size: 13px; font-weight: 550; }
+.jar-readings meter { display: block; width: 100%; height: 5px; background: var(--soft); border: 0; border-radius: 5px; appearance: none; }
+.jar-readings meter::-webkit-meter-bar { background: var(--soft); height: 5px; border: none; }
+.jar-readings meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: 5px; }
+.jar-readings > :last-child meter::-webkit-meter-optimum-value { background: var(--success); }
+.jar-summary-text > span {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12px;
+}
+.jar-instance footer { display: flex; justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap; }
+.jar-runtime-label { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.jar-runtime-label > span { padding-inline: 4px; }
+.jar-row-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-inline-start: auto; }
+.jar-row-actions > :is(.text-button,.secondary-button) { gap: 5px; padding: 4px 9px; min-height: 32px; font-size: 13px; }
+.jar-row-actions > .jar-primary { color: var(--accent); background: var(--tint); border-color: transparent; }
+.jar-instance .jar-advanced > summary {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted);
+  border-radius: 7px;
+  cursor: pointer;
+  list-style: none;
+}
+.jar-advanced > summary:hover { color: var(--text); background: var(--soft); }
+.jar-instance .jar-advanced > summary :is(.floating-details-icon) { display: none; }
+.jar-details { display: grid; gap: 7px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.jar-details strong { color: var(--text); }
+.jar-details small { font-size: 12px; }
+.jar-details p { margin: 0; }
+.jar-details code { font: 12px/1.55 var(--font-mono); user-select: text; }
+.jar-details .jar-row-actions { margin: 4px 0; border-block: 1px solid var(--line); padding-block: 8px; }
+.jar-runtime-values { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin: 0 0 5px; gap: 8px; }
+.jar-runtime-values div { background: var(--soft); border-radius: 8px; padding: 8px 10px; }
+.jar-runtime-values dd { margin: 0; color: var(--text); font-weight: 550; }
+.jar-force { border-top: 1px solid var(--line); padding-top: 9px; }
+.jar-pager { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted); }
+.jar-pager .analysis-pagination { padding: 0; margin: 0; }
+.jar-directory[data-view=list] .jar-services { grid-template-columns: 1fr; gap: 8px; }
+@container jar-center (min-width: 960px) {
+  .jar-directory[data-view=list] .jar-instance {
+    grid-template-columns: minmax(0,1fr) minmax(290px,1fr) minmax(320px,.95fr);
+    grid-template-rows: auto;
+    gap: 24px;
+    padding: 11px 14px;
+  }
+}
+@container jar-center (max-width: 1150px) {
+  .jar-services { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+}
+@container jar-center (max-width: 930px) {
+  .jar-filters { gap: 7px; }
+  .jar-instance { gap: 7px; padding: 10px 12px 8px; }
+  .jar-instance-title h2 { font-size: 15px; }
+  .jar-layout-choice button span { display: none; }
+}
+@container jar-center (max-width: 746px) {
+  .jar-services { grid-template-columns: 1fr; gap: 10px; }
+  .jar-filters .jar-heading .jar-state-filter { order: 1; width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+  .jar-heading .jar-state-filter button { padding-inline: 5px; }
+  .jar-filters .jar-actions { margin-inline-start: 0; }
+  .jar-filters .jar-toolbar .jar-search { max-width: none; }
+  .jar-layout-choice { display: none; }
+  .jar-filters .jar-actions { flex-wrap: wrap; }
+  .jar-heading .jar-host-filter { max-width: 55%; }
+  .jar-pager .analysis-pagination { margin-inline-start: auto; }
+}
+@container service (max-width: 370px) {
+  .jar-readings { gap: 10px; grid-template-columns: minmax(0,.65fr) minmax(0,1.35fr); }
+  .jar-readings b, .jar-readings > div { font-size: 12px; }
+  .jar-instance footer > .jar-row-actions { gap: 1px; }
+  .jar-instance footer > .jar-row-actions > button { padding-inline: 7px; }
+  .jar-runtime-label > span { padding: 0; }
+}
+
+
+.jar-filters .jar-actions > .icon-button { padding-inline: 7px; }
+.jar-center .jar-empty { min-height: 0; padding-block: 32px; background: var(--surface); }
+.jar-center .jar-empty h2 { font-size: 17px; }
+.jar-center .jar-empty p { margin-bottom: 2px; font-size: 13px; }
+.jar-instance-editor > header small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.jar-dialog.jar-instance-editor { width: min(760px,calc(100vw - 24px)); }
+.jar-dialog .jar-host-choice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px 12px; margin-bottom: 14px; }
+.jar-dialog .jar-host-choice label { display: flex; flex-direction: row; align-items: center; gap: 12px; margin: 0; white-space: nowrap; }
+.jar-dialog .jar-host-choice select { width: auto; max-width: min(46vw,240px); }
+.jar-dialog .jar-host-choice p.jar-help { margin: 0; }
+.jar-dialog .jar-host-choice label span { min-width: 0; }
+.jar-dialog .choice-field { margin-bottom: 14px; }
+.jar-dialog .jar-runtime-field ul { max-height: 220px; overflow: auto; }
+.jar-dialog .jar-runtime-field li strong { display: inline-flex; align-items: center; gap: 4px; }
+.jar-dialog .jar-runtime-field li button { justify-content: start; justify-items: start; }
+.jar-dialog .jar-runtime-field .jar-help { margin: 7px 0; }
+.jar-runtime-probe { margin-block: 8px 14px; }
+.jar-dialog .jar-setting-section { padding: 0; }
+.jar-dialog .jar-setting-section > summary {
+  min-height: 41px;
+  margin: 0;
+  padding-block: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.jar-dialog .jar-setting-section > summary small { padding-inline-start: 10px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.jar-dialog .jar-setting-section > summary:hover { color: var(--accent); }
+.jar-dialog .jar-setting-section[open] > summary { margin-bottom: 5px; }
+.jar-dialog .jar-parameters .jar-form-grid label:only-child { grid-column: 1/-1; }
+.jar-dialog .jar-profile { padding: 0 12px; }
+.jar-dialog .jar-profile > summary { padding-block: 9px; margin: 0; font-size: 13px; }
+.jar-dialog .jar-profile .jar-danger { margin-bottom: 8px; }
+.jar-dialog .jar-runtime-settings .jar-help { margin-block: 4px 12px; }
+.jar-dialog .jar-runtime-settings .floating-details-body { gap: 4px; }
+.jar-paused { color: var(--accent); font-weight: 550; font-size: 12px; }
+.jar-output-dialog .jar-log pre { margin-block: 8px 0; font: var(--code-size,13px)/1.65 var(--font-mono); user-select: text; }
+.jar-output-dialog .jar-log > code { display: block; user-select: text; }
+.jar-output-dialog .jar-toolbar { margin: 0 0 8px; gap: 8px 12px; }
+.jar-output-dialog .jar-console-input { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px 10px; }
+.jar-output-dialog .jar-console-input .text-button { grid-column: 1/-1; justify-self: end; }
+.jar-output-dialog .jar-console-input .text-control { min-width: 0; }
+.jar-output-dialog .jar-console > details { margin-bottom: 0; }
+.jar-startup-content footer button:first-child { margin-inline-end: auto; }
+.jar-startup-content .jar-notice { margin: 0 0 14px; }
+@media(max-height: 760px) {
+  .jar-output-dialog .jar-console pre { max-height: 26dvh; min-height: 5rem; }
+}
+
+
+.service-projects strong small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.service-projects .success-text { font-size: 12px; }
+.jar-replacement-target { display: grid; gap: 5px; padding: 12px; margin-bottom: 12px; border-radius: 10px; background: var(--soft); }
+.jar-replacement-target :is(span,small) { color: var(--muted); font-size: 12px; }
+.jar-replacement-target code, .jar-file-choice { overflow-wrap: anywhere; font-size: 13px; }
+.jar-replacement .pc-field input[type=file] { max-width: 100%; }
+.jar-replacement .jar-replace-option { font-size: 13px; }
+.jar-config-dialog .jar-config-source { position: sticky; top: 0; z-index: 2; }
+.jar-config-dialog .change-preview { max-height: min(52dvh,540px); overflow: auto; }
+@media (max-height: 650px) {
+  .jar-config-dialog .jar-config-source { position: static; }
+}

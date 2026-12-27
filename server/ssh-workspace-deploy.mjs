@@ -12,7 +12,7 @@ const managerFiles = [
   'server/nginx-draft.mjs', 'server/backend-launch.mjs', 'server/runtime-discovery.mjs', 'server/backend-job.mjs', 'server/backend-group.mjs', 'server/backend-job.ps1',
   'server/log-center.mjs', 'server/log-history.mjs', 'server/log-text.mjs', 'server/log-redaction.mjs',
   'server/ssh-workspace-agent.mjs', 'server/ssh-windows-process.mjs', 'server/ssh-lines.mjs', 'server/managed-workspace.mjs', 'server/project-lock.mjs', 'server/atomic-file.mjs',
-  ...['manager', 'process', 'policies', 'supervisor-client', 'supervisor-worker', 'autostart', 'replacement', 'configs', 'log-writer', 'console'].map(name => `server/jar-${name}.mjs`),
+  ...['manager', 'process', 'policies', 'runtime', 'supervisor-client', 'supervisor-worker', 'autostart', 'replacement', 'configs', 'log-writer', 'console'].map(name => `server/jar-${name}.mjs`),
   ...['manager', 'process', 'create', 'inspection', 'directories'].map(name => `server/nginx-${name}.mjs`),
   'server/darwin-process.mjs', 'shared/nginx.mjs', 'shared/file-timestamp.mjs',
 ];
@@ -158,7 +158,10 @@ export async function selectSshRuntime(target, { exists, version, loadRuntime = 
   const labels = { 'win32-x64': 'Windows x64', 'linux-x64': 'Linux x64', 'linux-arm64': 'Linux ARM64' };
   const platform = labels[target.key] || target.key;
   const hint = release ? `，也可在管理端的“官方插件”中安装适用于 ${platform} 的 Node.js 运行时后重试` : '';
-  throw new Error(`目标机（${platform}）需要 Node.js 24 或更高版本。请在目标机安装，并确认用同一 SSH 账号执行 node --version 可看到 v24 或更高版本${hint}。`);
+  const error = new Error(`目标机（${platform}）需要 Node.js 24 或更高版本。请在目标机安装，并确认用同一 SSH 账号执行 node --version 可看到 v24 或更高版本${hint}。`);
+  // Only the current catalog can identify a compatible package for this target.
+  if (release?.id) error.missingRuntime = { id: release.id, target: target.key };
+  throw error;
 }
 
 export async function inspectSshRuntime(client, target, loadRuntime = sshNodeAsset) {

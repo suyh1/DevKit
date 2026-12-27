@@ -54,9 +54,9 @@ app.whenReady().then(async () => {
       await js(window, `{const input=document.querySelector('.portal-login input[type=password]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'jar-portal-test');input.dispatchEvent(new Event('input',{bubbles:true}));}`);
       await wait(window, '!!document.querySelector(\'.portal-login button[type="submit"]:enabled\')');
       await js(window, 'document.querySelector(\'.portal-login button[type="submit"]\').click()');
-      await wait(window, 'document.querySelector(".jar-table")?.textContent.includes("共享交互应用")');
-      await wait(window, 'document.querySelector(".jar-status")?.textContent === "运行中" && [...document.querySelectorAll(".jar-center button")].some(b=>b.textContent.trim()==="控制台"&&!b.disabled)');
-      await click(window, '控制台'); await wait(window, 'document.querySelector(".jar-console pre")?.textContent.includes("PORTAL-CONSOLE-READY")');
+      await wait(window, 'document.querySelector(".jar-directory")?.textContent.includes("共享交互应用")');
+      await wait(window, 'document.querySelector(".jar-status")?.textContent === "运行中" && [...document.querySelectorAll(".jar-center button")].some(b=>b.textContent.trim()==="输出"&&!b.disabled)');
+      await click(window, '输出'); await wait(window, 'document.querySelector(".jar-console pre")?.textContent.includes("PORTAL-CONSOLE-READY")');
       return window;
     }
     const viewer = await portal();
@@ -72,7 +72,7 @@ app.whenReady().then(async () => {
     await click(first, '检测 Java');
     await wait(first, 'document.querySelector(".jar-instance .jar-runtime-probe [role=status]")?.textContent.includes("java")');
     await js(first, "document.querySelector('.jar-instance details').open = false");
-    await click(first, '控制台');
+    await click(first, '输出');
     await click(first, '取得输入控制权'); await wait(first, '!document.querySelector(".jar-console-input input").disabled');
     await wait(second, 'document.querySelector(".jar-console-control")?.textContent.includes("输入控制者")');
     assert.equal(await js(second, 'document.querySelector(".jar-console-input input").disabled'), true);

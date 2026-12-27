@@ -665,11 +665,13 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
   assert.match(missing.checks.find(check => check.name === '远程运行时').detail, /同一 SSH 账号.*node --version.*官方插件/);
   const plugin = plugins.list().find(item=>item.kind==='runtime' && item.platforms.includes(process.platform+'-'+process.arch));
   assert.ok(plugin);
+  assert.deepEqual(missing.preparation, { id: plugin.id, target: process.platform + '-' + process.arch });
   await plugins.importFile(sample?.archive ?? await (await import('../scripts/test-plugins.mjs')).testPackage(plugin.id));
   const diagnosis = await lan.hostRequest('diagnose', { id });
   assert.deepEqual(diagnosis.checks.map(item => [item.name, item.state]), [
     ['地址解析', 'pass'], ['TCP 端口', 'pass'], ['SSH 主机指纹', 'pass'], ['SSH 登录', 'pass'], ['部署通道', 'pass'], ['远程运行时', 'pass'], ['Java', 'pass'], ['Nginx', 'fail'],
   ], JSON.stringify(diagnosis.checks));
+  assert.equal(diagnosis.preparation, undefined);
   assert.match(diagnosis.checks[5].detail, new RegExp(`${process.platform}-${process.arch}`));
   const shell = await lan.hostRequest('terminal-open', { id, cols: 80, rows: 24 });
   await lan.hostRequest('terminal-resize', { id: shell.id, cols: 100, rows: 33 });
@@ -834,6 +836,9 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
       const [restored] = await lan.request(null, 'jar', 'statuses', { hostId: stdio.id });
       assert.equal(restored.pid, started.status.pid);
       assert.equal(restored.state, 'running');
+      assert.ok(restored.memory > 0 && restored.physicalMemory > 0);
+      assert.equal(restored.cgroupMemoryLimit, started.status.cgroupMemoryLimit);
+      assert.doesNotMatch(JSON.stringify(restored), /runId|lastExit|\/sys\/fs\/cgroup/);
       await waitForOutput();
       const bytes = await readFile(runnableJar);
       const { token } = await lan.request(null, 'jar', 'replace-begin', { id: example.id, expectedPath: await realpath(runnableJar) });
@@ -851,6 +856,11 @@ test('SSH verifies host identity, runs a PTY, and deploys portable Node through 
       assert.equal(rollback.started, true, rollback.startError);
       await waitForOutput();
     } finally { await command('stop'); }
+    const [stopped] = await lan.request(null, 'jar', 'statuses', { hostId: stdio.id });
+    assert.ok(Date.parse(stopped.exitedAt));
+    assert.ok(stopped.exitCode != null || stopped.exitSignal);
+    assert.equal(stopped.memory, undefined);
+    assert.equal(stopped.cgroupMemoryLimit, undefined);
   });
   const main = path.join(folder, 'nginx.conf');
   const executable = process.env.DEVKIT_NGINX_TEST_EXECUTABLE || '';

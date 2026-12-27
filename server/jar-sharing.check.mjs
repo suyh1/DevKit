@@ -43,6 +43,7 @@ test('shared console: remote/local duplicate prevention, read grants, one writer
   try {
     item = (await manager.request('upsert', { revision: 0, instance: { name: '交互测试', jar, executable: java.executable, jvmArgs: ['-Xmx64m', '-Dprivate=test-secret'], appArgs: [], logMode: 'console', env: { TOKEN: 'shared-env-secret' }, profiles: [{ id: 'test', name: '测试', env: { PASSWORD: 'profile-secret' } }], profile: 'test' } })).instances[0];
     await host.start(settings); let a = await login(), b = await login();
+    assert.equal((await call('statuses', '')).status, 401);
     const readonly = await invoke('get', a); assert.equal(JSON.stringify(readonly).includes('test-secret'), false); assert.equal(JSON.stringify(readonly).includes('shared-env-secret'), false); assert.deepEqual(readonly.instances[0].profiles[0].env, {});
     for (const action of ['command', 'detect', 'upsert', 'console-claim', 'console-input', 'startup-install', 'pick']) assert.equal((await call(action, a, { id: item.id, command: 'start' })).status, 403);
     const configPath = path.join(folder, 'application.yml');
@@ -75,8 +76,15 @@ test('shared console: remote/local duplicate prevention, read grants, one writer
     try {
       const started = await invoke('command', a, { id: remoteId, command: 'start' });
       assert.equal(started.status.state, 'running');
+      const shared = (await invoke('statuses', a)).find(entry => entry.id === remoteId);
+      assert.ok(shared.physicalMemory > 0);
+      assert.equal(shared.cgroupMemoryLimit, started.status.cgroupMemoryLimit);
+      assert.doesNotMatch(JSON.stringify(shared), /runId|lastExit|test-secret|shared-env-secret|profile-secret|\/sys\/fs\/cgroup|\/proc\//);
       assert.equal((await manager.request('statuses')).find(entry => entry.id === remoteId).pid, started.status.pid);
     } finally { await manager.request('command', { id: remoteId, command: 'force-stop' }).catch(() => {}); }
+    const remoteExit = (await invoke('statuses', a)).find(entry => entry.id === remoteId);
+    assert.ok(Date.parse(remoteExit.exitedAt));
+    assert.equal(remoteExit.memory, undefined);
     await invoke('command', a, { id: item.id, command: 'start' });
     await assert.rejects(manager.request('command', { id: item.id, command: 'start' }), /已在运行/);
     const clientA = randomUUID(), clientB = randomUUID(), clientLocal = randomUUID();

@@ -38,10 +38,10 @@ module.exports = async (window, output) => {
       select.value = 'keyword'; select.dispatchEvent(new Event('change', { bubbles:true }));
     })()`);
     await fill('关键词（区分大小写）', 'monitor fixture');
-    await click('保存监控'); await wait(window.webContents, `!document.querySelector('dialog[open]')&&document.querySelectorAll('.monitor-card').length===1`);
+    await click('仅保存'); await wait(window.webContents, `!document.querySelector('dialog[open]')&&document.querySelectorAll('.monitor-card').length===1`);
     let state = await ipc('get'), id = state.monitors[0].id;
     assert.deepEqual(state.monitors[0].contentRule, { kind: 'keyword', value: 'monitor fixture' });
-    await js(`document.querySelector('.monitor-card button[aria-label="启用 共享健康检测"]').click()`);
+    await js(`document.querySelector('.monitor-menu > button').click(); document.querySelector('.monitor-card button[aria-label="启用 共享健康检测"]').click()`);
     await wait(window.webContents, `document.querySelector('.monitor-card button[aria-label="暂停 共享健康检测"]')!==null`);
     // Scheduler runs on the host even while the monitor page is hidden.
     await js(`document.querySelector('.sidebar .brand').click()`);
@@ -67,7 +67,7 @@ module.exports = async (window, output) => {
     await wait(window.webContents, `document.querySelector('.monitor-chart input').value===document.querySelector('.monitor-chart input').max`);
     await new Promise(resolve => setTimeout(resolve, 550));
     await fs.writeFile(path.join(output, 'monitor-desktop.png'), (await window.webContents.capturePage()).toPNG());
-    await js(`document.querySelector('.monitor-card button[aria-label="编辑 共享健康检测"]').click()`); await fill('监控名称', '未保存修改'); await click('取消');
+    await js(`document.querySelector('.monitor-menu > button').click(); document.querySelector('.monitor-card button[aria-label="编辑 共享健康检测"]').click()`); await fill('监控名称', '未保存修改'); await click('取消');
     await wait(window.webContents, `!!document.querySelector('.pc-discard')`); await click('放弃更改'); await wait(window.webContents, `!document.querySelector('dialog[open]')`);
     const portServer = net.createServer(); await new Promise(resolve => portServer.listen(0, '127.0.0.1', resolve)); const port = portServer.address().port; await new Promise(resolve => portServer.close(resolve));
     const settings = { host: '127.0.0.1', port, password: 'monitor-smoke-only', services: { projects: { enabled: false, edit: false, probe: false }, nginx: { enabled: false, edit: false, control: false }, http: { enabled: false, edit: false, send: false }, jar: { enabled: false, edit: false, control: false }, monitor: { enabled: true, edit: false, control: false } } };
@@ -82,7 +82,7 @@ module.exports = async (window, output) => {
     await remote.webContents.executeJavaScript(`document.querySelector('.portal-login button[type=submit]').click()`, true);
     await wait(remote.webContents, `document.querySelector('.monitor-card .monitor-status')?.textContent==='正常'`);
     assert.equal(await remote.webContents.executeJavaScript(`!![...document.querySelectorAll('.monitor-center button')].find(e=>e.textContent==='添加监控'||e.textContent==='立即检测')`), false, 'Read-only visitor cannot edit or run checks');
-    assert.equal(await remote.webContents.executeJavaScript(`[...document.querySelectorAll('.portal-sidebar .portal-nav-row > button:first-of-type')].map(button => button.title).join(',')`), '监控中心', 'Only monitoring service is exposed');
+    assert.equal(await remote.webContents.executeJavaScript(`[...document.querySelectorAll('.portal-drawer .portal-nav-row > button:first-of-type')].map(button => button.title).join(',')`), '监控中心', 'Only monitoring service is exposed');
     for (const action of ['check', 'upsert', 'toggle', 'remove']) {
       assert.equal(await remote.webContents.executeJavaScript(`fetch('/api/monitor/${action}',{method:'POST',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ id, revision: state.revision }))}}).then(r=>r.status)`), 403, 'Read-only API rejects ' + action);
     }
@@ -117,7 +117,9 @@ module.exports = async (window, output) => {
       remote.webContents.debugger.detach();
     }
     remote.setContentSize(1440, 900);
-    await wait(remote.webContents, `!document.querySelector('.portal-drawer[open]')`);
+    await wait(remote.webContents, `innerWidth >= 1400 && document.querySelector('.portal-drawer[open]')?.offsetWidth <= 400`);
+    await remote.webContents.executeJavaScript(`document.querySelector('.portal-drawer [aria-label=关闭共享导航]').click()`);
+    await wait(remote.webContents, `!document.querySelector('.portal-drawer[open]') && document.activeElement.matches('.portal-menu-button')`);
     for (const style of require('./theme-fixtures.cjs').styles) for (const theme of ['light', 'dark']) {
       await remote.webContents.executeJavaScript(`document.documentElement.dataset.themeStyle=${JSON.stringify(style)};document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
       assert.equal(await remote.webContents.executeJavaScript(`document.querySelector('.monitor-center').scrollWidth<=document.querySelector('.monitor-center').clientWidth`), true, style + '/' + theme);

@@ -35,13 +35,17 @@ module.exports = async function checkManualProbes(window, fixture, output) {
       const box = tip.getBoundingClientRect(), trigger = button.getBoundingClientRect();
       const bounds = card.getBoundingClientRect();
       const arrow = box.left + parseFloat(tip.style.getPropertyValue('--probe-arrow'));
-      return box.width > 0 && box.bottom < trigger.top && trigger.top - box.bottom <= 12 &&
-        box.top >= bounds.top && box.left >= bounds.left && box.right <= bounds.right &&
-        Math.abs(arrow - trigger.left - trigger.width / 2) <= 2 &&
-        button.getAttribute('aria-describedby') === tip.id && !button.title;
+      const above = box.bottom < trigger.top && trigger.top - box.bottom <= 12 &&
+        Math.abs(arrow - trigger.left - trigger.width / 2) <= 2;
+      const side = card.closest('.pc-list') && box.right <= trigger.left &&
+        box.bottom <= bounds.bottom + 1 && Math.abs(box.bottom - trigger.bottom) <= 3;
+      if(!(box.width > 0 && (above || side) &&
+        box.top >= bounds.top - 1 && box.left >= bounds.left && box.right <= bounds.right &&
+        button.getAttribute('aria-describedby') === tip.id && !button.title))return JSON.stringify({box,trigger,bounds,above,side,arrow,title:button.title,described:button.getAttribute('aria-describedby'),id:tip.id});
+      return true;
     })`);
     assert.equal(tips.length, count);
-    assert.ok(tips.every(Boolean), 'A probe tooltip lost its anchor or escaped its card');
+    assert.ok(tips.every(tip => tip === true), 'A probe tooltip lost its anchor or escaped its card: ' + tips.find(tip => tip !== true));
   };
   const hover = async selector => {
     const point = await js(`(() => {
@@ -104,12 +108,14 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await wait(`!document.querySelector('.pc-probe-result')`);
     assert.equal(calls.length, 1, 'Reviewing a result must not send another request');
     assert.deepEqual(await layout(), initial);
-    await js(`[...document.querySelectorAll('.pc-actions button')].find(button => button.textContent.trim() === '刷新').click()`);
+    await js(`document.querySelector('.pc-refresh').click()`);
     await wait(`!document.querySelector('.pc-probe[data-state],.pc-busy')`);
     // Probe the entire profile even while only one item is visible.
     await js(`{const e=document.querySelector('input[aria-label="搜索项目"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'探活项目 0');e.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await wait('document.querySelectorAll(".pc-card").length===1');
-    await js(`[...document.querySelectorAll('.pc-environment button')].find(e=>e.textContent.includes('检测档案全部启用项')).click()`);
+    await js(`document.querySelector('.pc-probe-menu > button').click()`);
+    await wait('!!document.querySelector(".pc-probe-menu :popover-open")');
+    await js(`[...document.querySelectorAll('.pc-probe-menu :popover-open button')].find(e=>e.textContent.includes('档案全部启用项')).click()`);
     await wait(`document.querySelector('.pc-probe-progress')?.textContent.includes('主机探活中')`);
     assert.equal(await js(`document.querySelector('button[aria-label="探活 探活项目 0"]').disabled`), true);
     await wait(`document.querySelector('.pc-probe-progress')?.textContent.includes('25/25')`);
@@ -128,6 +134,8 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     assert.equal(await js(`document.querySelector('button[aria-label="探活 探活项目 25"]').disabled`), true);
     assert.equal(await js(`document.querySelector('button[aria-label="探活 探活项目 24"]').disabled`), true);
     // All selected, with no 20-item truncation.
+    await js(`document.querySelector('.pc-select-mode').click()`);
+    await wait('!!document.querySelector(".pc-selection")');
     await js(`document.querySelector('input[aria-label="选择当前结果"]').click()`);
     await js(`[...document.querySelectorAll('.pc-bulk button')].find(e=>e.textContent.includes('检测所选入口')).click()`);
     await wait(`document.querySelector('.pc-probe-progress')?.textContent.includes('主机探活中')`);
@@ -150,11 +158,9 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await layout();
     await checkTips(25);
     await fs.writeFile(path.join(output, 'project-probe-narrow.png'), (await window.webContents.capturePage()).toPNG());
-    await js(`(() => {
-      const picker=document.querySelector('[aria-label="切换配置档案"]');
-      picker.value=[...picker.options].find(e=>e.textContent.includes('探活配置 B')).value;
-      picker.dispatchEvent(new Event('change',{bubbles:true}));
-    })()`);
+    await js(`document.querySelector('.pc-profile-switch').click()`);
+    await wait('!!document.querySelector(".pc-profile-dialog[open] .pc-profile")');
+    await js(`[...document.querySelectorAll('.pc-profile-dialog[open] .pc-profile')].find(e=>e.textContent.includes('探活配置 B')).click()`);
     await wait('document.querySelectorAll(".pc-card").length===1');
     assert.equal(await js(`document.querySelector('.pc-probe-progress')===null`), true);
     assert.equal(await js(`document.querySelector('.pc-probe[data-state]')===null`), true);
@@ -167,8 +173,10 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     }));
     const saved = await fixture.store.save(large, original.revision);
     try {
-      await js(`[...document.querySelectorAll('.pc-actions button')].find(button => button.textContent.trim() === '刷新').click()`);
+      await js(`document.querySelector('.pc-refresh').click()`);
       await wait(`document.querySelectorAll('.pc-grid .pc-card').length === 30 && !document.querySelector('.pc-busy')`);
+      await js(`document.querySelector('.pc-select-mode').click()`);
+      await wait('!!document.querySelector(".pc-card-select input")');
       await js(`document.querySelector('.pc-card-select input').click()`);
       await js(`{const pager=document.querySelector('[aria-label="跳至项目页"]'); pager.value="9"; pager.dispatchEvent(new Event('change',{bubbles:true}));}`);
       await wait(`document.querySelector('[data-motion-key="item-299"]') && document.activeElement.matches('[aria-label="跳至项目页"]')`);

@@ -19,7 +19,11 @@ try {
   }
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(executable, args, { env, detached: !windows, stdio: 'inherit', windowsHide: true, shell: false });
-  child.once('spawn', () => { process.send?.({ ready: true, pid: child.pid }); process.disconnect?.(); });
+  child.once('spawn', () => {
+    process.send?.({ ready: true, pid: child.pid });
+    // Keep the existing launch IPC solely for the final business process event.
+    process.channel?.unref();
+  });
   function signalGroup(signal) {
     try { process.kill(-child.pid, signal); }
     catch (error) { if (error.code !== 'ESRCH') throw error; }
@@ -29,7 +33,11 @@ try {
     process.on('SIGTERM', () => { stopping = true; signalGroup('SIGTERM'); });
     process.on('SIGUSR2', () => signalGroup('SIGKILL'));
   }
-  child.once('exit', async code => {
+  child.once('exit', async (code, signal) => {
+    if (process.connected) {
+      const businessExit = { code, signal, at: new Date().toISOString() };
+      process.send({ businessExit }, () => { if (process.connected) process.disconnect(); });
+    }
     if (!windows) {
       // npm may exit before the HTTP server finishes handling TERM. Keep the
       // launcher available for a later force-stop until the whole group exits.

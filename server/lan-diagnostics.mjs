@@ -2,11 +2,11 @@ import { hostTarget, portDetails, probePort, resolveAddress } from './lan-probe.
 import { sshOutput } from './ssh-exec.mjs';
 import { closeSftp, detectSshTarget, inspectSshRuntime, trySftp } from './ssh-workspace-deploy.mjs';
 
-export async function diagnoseHost(host, { profile, openSsh, openShare, openPort = probePort, resolve = resolveAddress }) {
+export async function diagnoseHost(host, { local = false, profile, openSsh, openShare, openPort = probePort, resolve = resolveAddress }) {
   const { address, port } = hostTarget(host);
   const checks = [];
   const checkedAt = new Date().toISOString();
-  let fingerprint;
+  let fingerprint, preparation;
   const record = (name, state, detail) => checks.push({ name, state, detail });
   async function check(name, run) {
     try { record(name, 'pass', await run()); return true; }
@@ -58,11 +58,16 @@ export async function diagnoseHost(host, { profile, openSsh, openShare, openPort
       await check('部署通道', async () => { await closeSftp(sftp); return sftp ? '优先通过 SFTP 上传' : '通过 SSH 命令通道上传'; });
       await check('远程运行时', async () => {
         const target = await detectSshTarget(client, host.platform);
-        return `${target.key} · ${(await inspectSshRuntime(client, target)).detail}`;
+        try {
+          return `${target.key} · ${(await inspectSshRuntime(client, target)).detail}`;
+        } catch (error) {
+          if (local && error.missingRuntime?.target === target.key) preparation = error.missingRuntime;
+          throw error;
+        }
       });
       if (host.modules.jar) await check('Java', () => sshOutput(client, 'java -version'));
       if (host.modules.nginx) await check('Nginx', () => sshOutput(client, 'nginx -v'));
     }
   } finally { client.destroy(); }
-  return { checks, checkedAt };
+  return { checks, checkedAt, ...(preparation && { preparation }) };
 }

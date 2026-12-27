@@ -54,9 +54,20 @@ public class Picker {
 
 module.exports = async (window, output) => {
   const js = source => window.webContents.executeJavaScript(source, true);
+  async function capture(name) {
+    // A dialog can already be in the DOM while the compositor still shows its predecessor.
+    await js(`(async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      await Promise.allSettled(document.getAnimations()
+        .filter(animation => animation.playState === 'running' && animation.effect?.getComputedTiming().endTime < Infinity)
+        .map(animation => animation.finished));
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
+    await fs.writeFile(path.join(output, name + '.png'), (await window.webContents.capturePage()).toPNG());
+  }
   async function checkServiceHeader() {
-    assert.deepEqual(await js("[...document.querySelectorAll('.jar-heading button')].map(b => b.textContent.trim())"), ['添加服务']);
-    assert.equal(await js("document.querySelector('.jar-heading select') === null"), true);
+    assert.deepEqual(await js("[...document.querySelectorAll('.jar-heading .run-button')].map(b => b.textContent.trim())"), ['添加服务']);
+    assert.equal(await js("!!document.querySelector('.jar-heading .jar-host-filter select')"), true);
   }
   async function wait(expression) {
     for (let index = 0; index < 180; index++) {
@@ -122,20 +133,29 @@ module.exports = async (window, output) => {
     await click('检测 Node.js 和 npm', '.jar-dialog');
     await wait('document.querySelectorAll(".jar-dialog .jar-runtime-probe .jar-error").length === 2');
     const chosenNode = require('node:child_process').execFileSync('node', ['-p', 'process.execPath'], { encoding: 'utf8', windowsHide: true }).trim();
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosenNode] });
+    let chooser;
+    const selectFile = file => async (_parent, options) => {
+      chooser = options;
+      return { canceled: false, filePaths: [file] };
+    };
+    dialog.showOpenDialog = selectFile(chosenNode);
     await click('手动选文件', '.jar-runtime-field');
     await click('系统选择…', '.host-directory');
     await wait('document.querySelector(".jar-dialog input[placeholder*=PATH]").value === ' + JSON.stringify(chosenNode));
+    assert.equal(chooser.title, '选择 Node.js 程序');
+    assert.deepEqual(chooser.properties, ['openFile']);
     assert.equal(await js("document.querySelector('.jar-dialog .jar-runtime-probe [role=status]')"), null);
     await click('检测 Node.js 和 npm', '.jar-dialog');
     await wait('document.querySelectorAll(".jar-dialog .jar-runtime-probe .jar-help").length === 2');
     await fill('公共环境变量', '');
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [project] });
+    dialog.showOpenDialog = selectFile(project);
     await click('选择目录', '.jar-dialog');
     await click('系统选择…', '.host-directory');
     await wait('document.querySelector(".jar-dialog code")?.textContent === "npm run serve:test"');
+    assert.equal(chooser.title, '选择 npm 项目目录');
+    assert.deepEqual(chooser.properties, ['openDirectory']);
     await click('保存服务', '.jar-dialog');
-    await wait('!document.querySelector(".jar-dialog[open]") && !!document.querySelector(".jar-table")');
+    await wait('!document.querySelector(".jar-dialog[open]") && !!document.querySelector(".jar-directory")');
     const service = await js('window.devkitJar.request("get").then(r => r.data.instances.find(i => i.kind === "npm"))');
     assert.equal(service.nodePath, await fs.realpath(chosenNode));
     await js(`(async () => {
@@ -144,6 +164,8 @@ module.exports = async (window, output) => {
       const result = await window.devkitProjects.request('save', { data, revision: data.revision });
       if (result.error) throw Error(result.error);
     })()`);
+    await js('document.querySelector(".jar-instance .jar-advanced summary").click()');
+    await wait('!!document.querySelector(".jar-advanced .floating-details-panel:popover-open")');
     await click('关联项目', '.jar-instance');
     await wait('document.querySelector(".service-projects")?.textContent.includes("服务关联测试")');
     const association = 'Array.from(document.querySelectorAll(".service-projects li")).find(row=>row.textContent.includes("服务关联测试"))';
@@ -155,13 +177,14 @@ module.exports = async (window, output) => {
     await js(association + '.querySelector(".secondary-button").click()');
     await wait(association + '.querySelector(".secondary-button").textContent === "关联项目"');
     await click('新建关联项目', 'dialog[open]');
-    await wait('document.querySelector("dialog[open] h2")?.textContent.includes("项目定义")');
+    await wait('document.querySelector("dialog[open] h2")?.textContent.includes("添加项目")');
     await js(`{ const field = [...document.querySelectorAll('dialog[open] label')].find(label => label.querySelector('span')?.textContent === '项目名称').querySelector('input');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, '从服务新建的项目');
       field.dispatchEvent(new Event('input', { bubbles: true })); }`);
     await click('保存项目定义', 'dialog[open]');
     await wait('!document.querySelector("dialog[open]") && !!document.querySelector(".jar-instance")');
     assert.equal(await js("window.devkitProjects.request('get').then(r=>r.data.profiles.flatMap(p=>p.projects).find(p=>p.name==='从服务新建的项目')?.resources?.jar)"), service.id);
+    await js('document.querySelector(".jar-instance .jar-advanced summary").click()');
     await click('设置', '.jar-instance');
     await wait('document.querySelector(".jar-dialog[open] input[placeholder*=PATH]")?.value === ' + JSON.stringify(service.nodePath));
     await click('取消', '.jar-dialog');
@@ -172,14 +195,21 @@ module.exports = async (window, output) => {
     };
     try {
       await backend('command', { id: service.id, command: 'start' });
-      assert.match((await backend('log-tail', { id: service.id })).text, /npm desktop ready/);
+      // The supervisor can report a running process before npm writes its first line.
+      const deadline = Date.now() + 12_000;
+      let outputText = (await backend('log-tail', { id: service.id })).text;
+      while (!outputText.includes('npm desktop ready') && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        outputText = (await backend('log-tail', { id: service.id })).text;
+      }
+      assert.match(outputText, /npm desktop ready/);
     } finally {
       await backend('command', { id: service.id, command: 'force-stop' });
       await backend('remove', { id: service.id, revision: (await backend('get')).revision });
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [jar] });
     }
     await click('刷新');
-    await wait('!document.querySelector(".jar-table") && !document.querySelector(".jar-heading .run-button").disabled');
+    await wait('!document.querySelector(".jar-directory") && !document.querySelector(".jar-heading .run-button").disabled');
     await click('添加服务'); await wait('!!document.querySelector(".jar-dialog[open]")');
     if (await js('!matchMedia("(forced-colors: active)").matches')) {
       await js('document.querySelector(".jar-dialog select").showPicker()');
@@ -190,6 +220,8 @@ module.exports = async (window, output) => {
     }
     assert.equal(await js(`(() => {
       const dialog = document.querySelector('.jar-instance-editor'), body = dialog.querySelector('.jar-form-body');
+      dialog.querySelector('.jar-parameters').open = true;
+      dialog.querySelector('.jar-log-settings').open = true;
       body.scrollTop = body.scrollHeight;
       const header = dialog.querySelector('header').getBoundingClientRect(), footer = dialog.querySelector('footer').getBoundingClientRect();
       const ok = body.scrollTop > 0 && dialog.scrollHeight <= dialog.clientHeight + 1 &&
@@ -215,7 +247,7 @@ module.exports = async (window, output) => {
     await js(`{const input=[...document.querySelectorAll('.jar-check')].find(el=>el.textContent.includes('非正常退出')).querySelector('input');input.click();}`);
     await fill('重试上限', '3');
     await click('保存服务'); await wait('!document.querySelector(".jar-dialog[open]")');
-    await wait('document.querySelector(".jar-table")?.textContent.includes("订单服务 · 测试环境")');
+    await wait('document.querySelector(".jar-directory")?.textContent.includes("订单服务 · 测试环境")');
     await wait('document.querySelector(".jar-status")?.textContent === "已停止"');
     const state = await js('window.devkitJar.request("get").then(r=>r.data)');
     const item = state.instances.find(item => item.jar === jar);
@@ -225,7 +257,9 @@ module.exports = async (window, output) => {
     assert.equal(item.restart.enabled, true); assert.equal(item.restart.maxRetries, 3);
     assert.equal(item.profile, 'test'); assert.equal(item.profiles.find(profile => profile.id === 'test').env.APP_MODE, 'test');
     assert.equal(item.env.TOKEN, 'a=b');
-    await click('替换服务文件', '.jar-instance td > .jar-row-actions');
+    await js('document.querySelector(".jar-instance .jar-advanced summary").click()');
+    await wait('!!document.querySelector(".jar-advanced .floating-details-panel:popover-open")');
+    await click('替换服务文件', '.jar-instance .jar-details');
     const replacement = 'dialog[open].pc-dialog';
     const uploadButton = replacement + ' .run-button';
     await wait(`document.querySelector('${replacement}')?.textContent.includes('替换服务文件')`);
@@ -279,20 +313,32 @@ module.exports = async (window, output) => {
     await checkServiceHeader();
     assert.equal(await js(`(() => {
       const row = document.querySelector('.jar-instance'), bounds = row.getBoundingClientRect();
-      const actions = [...row.querySelectorAll('td > .jar-row-actions button')];
-      return bounds.right <= innerWidth && ['启动', '停止', '替换服务文件', '配置文件', '日志'].every(label => actions.some(button => button.textContent.trim() === label))
-        && actions.every(button => button.offsetWidth > 0 && button.getBoundingClientRect().right <= bounds.right) && !row.querySelector('details').open;
-    })()`), true, 'Narrow JAR cards expose replacement and other primary actions without horizontal scrolling');
+      const actions = [...row.querySelectorAll('footer > .jar-row-actions > button')];
+      const more = row.querySelector('.jar-advanced summary');
+      return bounds.right <= innerWidth && ['启动', '输出'].every(label => actions.some(button => button.textContent.trim() === label))
+        && [...actions, more].every(button => button.offsetWidth > 0 && button.getBoundingClientRect().right <= bounds.right)
+        && !row.querySelector('details').open && !actions.some(b=>b.textContent.trim() === '停止');
+    })()`), true, 'Stopped service offers output, start and more without horizontal scrolling');
+    await js('document.querySelector(".jar-advanced summary").click()');
+    await wait(`['替换服务文件','配置文件'].every(label=>[...document.querySelectorAll(".jar-advanced .floating-details-panel:popover-open button")].some(button=>button.textContent.trim()===label && button.getBoundingClientRect().right<=innerWidth))`);
+    await js('document.querySelector(".jar-advanced .floating-details-close").click()');
+    await wait('!document.querySelector(".jar-advanced .floating-details-panel:popover-open")');
+    await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     await js('document.querySelector(".jar-instance").scrollIntoView({ block: "center", behavior: "instant" })');
-    await fs.writeFile(path.join(output, 'jar-mobile-card.png'), (await window.webContents.capturePage()).toPNG());
+    await capture('jar-mobile-card');
     window.setMinimumSize(...cardMinimum); window.setSize(...cardSize);
-    await wait('innerWidth > 920');
+    // The toolbar follows a ResizeObserver, one render after innerWidth changes.
+    await wait('innerWidth > 920 && document.querySelector(".top-actions [aria-label=配置文件]")?.checkVisibility()');
     await js('document.querySelector(".top-actions [aria-label=配置文件]").click()');
-    await wait('document.querySelector(".config-storage-dialog .pc-path code")?.textContent.endsWith("configs")');
+    await wait('document.querySelector(".config-storage-dialog .config-section code")?.textContent.endsWith("configs")');
     assert.equal(await js('document.querySelector(".config-storage-dialog select")'), null);
-    await js('document.querySelector(".config-directory-list details:nth-child(2) summary").click()');
+    for (const selector of ['.config-guide > summary', '.config-guide-group > summary', '.config-directory-list details:nth-child(2) summary']) {
+      await wait(`document.querySelector("${selector}")?.checkVisibility()`);
+      await js(`document.querySelector("${selector}").click()`);
+    }
+    await wait('document.querySelector(".config-directory-list details[open] dd")?.checkVisibility()');
     await js('Promise.all(document.querySelector(".config-storage-dialog").getAnimations().map(animation => animation.finished))');
-    await fs.writeFile(path.join(output, 'workbench-configs.png'), (await window.webContents.capturePage()).toPNG());
+    await capture('workbench-configs');
     const backupPath = path.join(folder, 'DevKit-configs.zip');
     const previousSave = dialog.showSaveDialog;
     try {
@@ -301,9 +347,11 @@ module.exports = async (window, output) => {
       await wait('document.querySelector(".config-storage-dialog [role=status]")?.textContent.includes("已保存到")');
       assert.equal((await fs.readFile(backupPath)).subarray(0, 2).toString(), 'PK');
     } finally { dialog.showSaveDialog = previousSave; }
-    await click('知道了', '.config-storage-dialog');
+    await click('完成', '.config-storage-dialog');
     await wait('!document.querySelector(".config-storage-dialog")');
-    await fs.writeFile(path.join(output, 'service-config-entry.png'), (await window.webContents.capturePage()).toPNG());
+    await capture('service-config-entry');
+    await js('document.querySelector(".jar-instance .jar-advanced summary").click()');
+    await wait('!!document.querySelector(".jar-advanced .floating-details-panel:popover-open")');
     await js('document.querySelector(' + JSON.stringify('[data-service-config="' + item.id + '"]') + ').click()');
     await wait("!!document.querySelector('.jar-configs option[value=\"application.yml\"]')");
     assert.equal(await js(`{
@@ -316,7 +364,7 @@ module.exports = async (window, output) => {
     await js(`{ const field = document.querySelector('.jar-configs select'); field.value = 'application.yml'; field.dispatchEvent(new Event('change',{bubbles:true})); }`);
     await wait('!!document.querySelector(".jar-configs .cm-content")');
     await js(`Promise.allSettled(document.querySelector('.jar-config-dialog').getAnimations().map(animation => animation.finished))`);
-    await fs.writeFile(path.join(output, 'jar-config-light.png'), (await window.webContents.capturePage()).toPNG());
+    await capture('jar-config-light');
     const configWindowSize = window.getSize(), configMinimumSize = window.getMinimumSize();
     window.setMinimumSize(360, 600);
     window.setSize(390, 700);
@@ -331,7 +379,7 @@ module.exports = async (window, output) => {
       const save = footer.querySelector('.run-button').getBoundingClientRect();
       modal.scrollWidth <= modal.clientWidth + 1 && editor.height >= 180 && save.right <= bounds.right && save.bottom <= innerHeight;
     }`), true, 'The configuration editor and save button remain usable in a narrow window');
-    await fs.writeFile(path.join(output, 'jar-config-dark-narrow.png'), (await window.webContents.capturePage()).toPNG());
+    await capture('jar-config-dark-narrow');
     window.setMinimumSize(...configMinimumSize);
     window.setSize(...configWindowSize);
     await js('document.documentElement.dataset.theme="light"');
@@ -347,13 +395,13 @@ module.exports = async (window, output) => {
     await wait('!!document.querySelector(".jar-configs .change-preview")');
     await js('document.querySelector(\'button[aria-label="关闭服务配置文件"]\').click()');
     await fs.writeFile(path.join(folder, item.logName), 'fixture log 中文\nready for inspection\n');
-    await click('日志'); await wait('document.querySelector(".jar-log pre")?.textContent.includes("fixture log 中文")');
-    await new Promise(resolve => setTimeout(resolve, 450));
-    await fs.writeFile(path.join(output, 'jar-list-light.png'), (await window.webContents.capturePage()).toPNG());
+    await click('输出'); await wait('document.querySelector(".jar-log pre")?.textContent.includes("fixture log 中文")');
+    await capture('jar-output-light');
     await js('document.querySelector(\'[aria-label="关闭日志"]\').click()');
+    await wait('!document.querySelector(".jar-output-dialog[open]")');
+    await capture('jar-list-light');
     await click('设置'); await wait('!!document.querySelector(".jar-dialog[open]")');
-    await new Promise(resolve => setTimeout(resolve, 250));
-    await fs.writeFile(path.join(output, 'jar-runtime-settings.png'), (await window.webContents.capturePage()).toPNG());
+    await capture('jar-runtime-settings');
     await fill('显示名称', '未保存名称'); await click('取消');
     await wait('!!document.querySelector(".confirm-dialog[open]")');
     await click('继续编辑', '.confirm-dialog[open]');
@@ -361,28 +409,28 @@ module.exports = async (window, output) => {
     await click('取消'); await click('放弃修改', '.confirm-dialog[open]');
     await wait('!document.querySelector(".jar-dialog[open]")');
     await click('系统自启'); await wait('document.querySelector(".jar-startup-content")?.textContent.includes("未启用")');
-    await fs.writeFile(path.join(output, 'jar-startup-settings.png'), (await window.webContents.capturePage()).toPNG());
+    await capture('jar-startup-settings');
     await click('关闭', '.jar-dialog[open]'); await wait('!document.querySelector(".jar-dialog[open]")');
     await js('document.documentElement.dataset.theme="dark"');
-    await new Promise(resolve => setTimeout(resolve, 350));
-    await fs.writeFile(path.join(output, 'jar-list-dark.png'), (await window.webContents.capturePage()).toPNG());
+    await capture('jar-list-dark');
     const [width, height] = window.getMinimumSize(); window.setMinimumSize(360, 600); window.setSize(430, 850);
     await new Promise(resolve => setTimeout(resolve, 150));
     assert.equal(await js('document.documentElement.scrollWidth > innerWidth'), false);
-    await fs.writeFile(path.join(output, 'jar-list-narrow.png'), (await window.webContents.capturePage()).toPNG());
+    await capture('jar-list-narrow');
     window.setMinimumSize(width, height); window.setSize(1440, 1000);
     await js('document.documentElement.dataset.theme="light"');
     await click('移除'); await wait('!!document.querySelector(".confirm-dialog[open]")');
     await click('移除记录', '.confirm-dialog[open]');
-    await wait('!document.querySelector(".jar-table tbody tr")');
+    await wait('!document.querySelector(".jar-instance")');
     assert.equal(await fs.readFile(jar, 'utf8'), 'replacement fixture');
-    await js('document.querySelector(\'.nav-item[title="设置"]\').click()');
+    await navigation(window).openSettings();
+    await js('document.querySelector(".settings-index button[aria-controls=preference-performance]").click()');
     await wait('!!document.querySelector(\'.settings-page button[value="performance"]\')');
     await js(`document.querySelector('.settings-page button[value="performance"]').click()`);
     await wait('document.documentElement.dataset.displayMode === "performance"');
     assert.equal(await js('JSON.parse(localStorage.getItem("devkit:preferences")).displayMode'), 'performance');
     await navigation(window).openWorkspace('服务管理');
-    await wait('document.querySelector(".jar-summary").textContent.includes("每 15 秒")');
+
     window.show();
     window.focus();
     const { detectJava } = await import('../server/jar-process.mjs');
@@ -397,17 +445,23 @@ module.exports = async (window, output) => {
       const result = await js(`window.devkitJar.request('get').then(r=>window.devkitJar.request('upsert',{revision:r.data.revision,instance:{name:'Electron 独立守护',jar:${JSON.stringify(liveJar)},executable:${JSON.stringify(java.executable)},logMode:'console'}}))`);
       assert.equal(result.error, undefined); const live = result.data.instances.find(item => item.jar === liveJar);
       try {
-        await click('刷新'); await wait('document.querySelector(".jar-table")?.textContent.includes("Electron 独立守护")');
-        await wait(`[...document.querySelectorAll('.jar-table .jar-row-actions button:enabled')].some(button => button.textContent.trim() === '启动')`);
-        await click('启动'); await wait('document.querySelector(".jar-table")?.textContent.includes("独立守护中")');
+        await click('刷新'); await wait('document.querySelector(".jar-directory")?.textContent.includes("Electron 独立守护")');
+        await wait(`[...document.querySelectorAll('.jar-directory .jar-row-actions button:enabled')].some(button => button.textContent.trim() === '启动')`);
+        await wait('document.querySelector(".jar-summary").textContent.includes("每 15 秒")');
+        await click('启动'); await wait('document.querySelector(".jar-directory")?.textContent.includes("独立守护中")');
         await wait('document.querySelector(".jar-console pre")?.textContent.includes("ELECTRON-SUPERVISOR-READY")');
         await click('取得输入控制权'); await wait('!document.querySelector(".jar-console-input input").disabled');
         await js(`{const input=document.querySelector('.jar-console-input input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'console 中文');input.dispatchEvent(new Event('input',{bubbles:true}));}`);
         await click('发送'); await wait('document.querySelector(".jar-console pre")?.textContent.includes("ECHO:console 中文")');
-        await fs.writeFile(path.join(output, 'jar-console-light.png'), (await window.webContents.capturePage()).toPNG());
+        await capture('jar-console-light');
         await js('document.querySelector(\'button[aria-label="关闭控制台"]\').click()');
         assert.equal(await js('document.querySelector(".jar-status").textContent'), '运行中');
-        await click('控制台'); await wait('document.querySelector(".jar-console pre")?.textContent.includes("ECHO:console 中文")');
+        const [running] = await js("window.devkitJar.request('statuses').then(result => result.data)");
+        assert.ok(running.memory > 0 && running.physicalMemory > 0);
+        assert.equal(await js("document.querySelector('.jar-readings > :last-child meter')?.max"),
+          running.cgroupMemoryLimit > 0 ? running.cgroupMemoryLimit : undefined);
+        await capture('jar-running-memory');
+        await click('输出'); await wait('document.querySelector(".jar-console pre")?.textContent.includes("ECHO:console 中文")');
         await click('停止应用', '.jar-console'); await wait('!!document.querySelector(".confirm-dialog[open]")'); await click('停止服务', '.confirm-dialog[open]');
         await wait('document.querySelector(".jar-status")?.textContent === "已停止"');
         await js('document.querySelector(\'[aria-label="关闭控制台"]\').click()');
@@ -415,11 +469,18 @@ module.exports = async (window, output) => {
           const response = await js(`window.devkitJar.request(${JSON.stringify(action)},${JSON.stringify({ id: live.id, ...payload })})`);
           assert.equal(response.error, undefined); return response.data;
         };
+        const [stopped] = await request('statuses');
+        assert.ok(Date.parse(stopped.exitedAt));
+        assert.equal(await js("document.querySelector('.jar-summary-text time')?.dateTime"), stopped.exitedAt);
+        assert.equal(await js("document.querySelector('.jar-instance .jar-readings')"), null);
+        await capture('jar-stopped-exit');
         const validJar = await fs.readFile(liveJar);
         const { token } = await request('replace-begin', { expectedPath: live.jar });
         await request('replace-chunk', { token, offset: 0, data: 'YWJj' });
         const archived = await request('replace-finish', { token, size: 3, backup: true, start: false });
-        await click('替换服务文件', '.jar-instance td > .jar-row-actions');
+        await js('document.querySelector(".jar-instance .jar-advanced summary").click()');
+        await wait('!!document.querySelector(".jar-advanced .floating-details-panel:popover-open")');
+        await click('替换服务文件', '.jar-instance .jar-details');
         await click('恢复历史备份', replacement);
         await wait(`!!document.querySelector('${replacement} select option[value]:not([value=""])')`);
         assert.equal(await js(`document.querySelector('${replacement} .run-button').disabled`), true);
@@ -471,7 +532,7 @@ async function verifyHostEditor(window, output, click, wait) {
       const title = document.querySelector('.lan-host-dialog h2').getBoundingClientRect();
       title.left > icon.right && title.height < 30;
     }`), true, 'Host title fits on one line next to the icon');
-    assert.equal(await js(`Array.from(document.querySelectorAll('.lan-host-form .lan-field')).every(field => {
+    assert.equal(await js(`Array.from(document.querySelectorAll('.lan-host-form .lan-field')).filter(field => field.checkVisibility()).every(field => {
       const label = field.firstElementChild.getBoundingClientRect(), control = field.querySelector('input,select,[role=group]').getBoundingClientRect();
       return label.bottom < control.top && Math.abs(label.left - control.left) < 2;
     })`), true, 'Host labels sit above left-aligned inputs');
@@ -521,6 +582,7 @@ async function verifyHostEditor(window, output, click, wait) {
     assert.ok(await js(`(() => {
       const dialog = document.querySelector('.lan-host-dialog'), body = dialog.querySelector('.lan-host-body');
       const last = body.querySelector('input[placeholder="00:11:22:33:44:55"]');
+      last.closest('details').open = true;
       last.focus();
       return body.scrollTop > 0 && dialog.scrollTop === 0 &&
         last.getBoundingClientRect().bottom <= dialog.querySelector('footer').getBoundingClientRect().top;
@@ -580,7 +642,12 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
     }
     throw new Error('Remote window condition failed: ' + expression + '\n' + await js(target, 'document.body.innerText'));
   }
-  const input = (target, selector, value) => js(target, `{const field=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,${JSON.stringify(value)});field.dispatchEvent(new Event('input',{bubbles:true}));}`);
+  const input = (target, selector, value) => js(target, `{
+    const field = document.querySelector(${JSON.stringify(selector)});
+    if (!(field instanceof HTMLInputElement)) throw Error('Missing input: ' + ${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }`);
   let id, gatewayWindow, gatewayStarted = false;
   const { openWorkspace: go } = navigation(window);
   try {
@@ -589,8 +656,8 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
     await click('添加主机', '.lan-center');
     await wait('!!document.querySelector("dialog[open] .lan-host-form")');
     await js(window, 'document.querySelector(\'.lan-host-form input[value="share"]\').click()');
-    await input(window, '.lan-host-form input[placeholder="例如：测试服务器"]', '远程测试主机');
-    await input(window, '.lan-host-form input[placeholder="http://192.168.1.20:8765"]', origin);
+    await input(window, '.lan-host-form .lan-host-name input', '远程测试主机');
+    await input(window, '.lan-host-form .lan-address input', origin);
     await input(window, '.lan-host-form input[type=password]', 'devkit-lan-smoke');
     await js(window, 'document.querySelectorAll(".lan-module-settings input").forEach(field => field.click())');
     await click('保存连接', '.lan-host-form');
@@ -655,7 +722,7 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
     await input(window, '.jar-dialog input[placeholder^="例如"]', '远端 Java');
     await input(window, '.jar-dialog input[placeholder^="留空"]', executable);
     await click('保存服务', '.jar-dialog');
-    await when(window, '[...document.querySelectorAll(".jar-table tbody")].some(group => group.textContent.includes("远程测试主机") && group.textContent.includes("远端 Java") && group.textContent.includes("已停止"))');
+    await when(window, '[...document.querySelectorAll(".jar-service-group")].some(group => group.textContent.includes("远程测试主机") && group.textContent.includes("远端 Java") && group.textContent.includes("已停止"))');
     id = (await jvm.request('get')).instances[0].id;
     assert.equal(await js(window, `window.devkitJar.request('get').then(result => result.data.instances.some(item => item.jar === ${JSON.stringify(remoteJar)}))`), false);
     services.projects.enabled = true;
@@ -663,14 +730,41 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
     const started = await js(window, `window.devkitProjects.request('start', ${JSON.stringify({ host: '127.0.0.1', port: gatewayPort, services, password: 'devkit-gateway-smoke' })})`);
     assert.ok(!started.error, started.error);
     gatewayStarted = true;
-    gatewayWindow = new BrowserWindow({ show: false, webPreferences: { partition: 'devkit-gateway-smoke', sandbox: true, contextIsolation: true, backgroundThrottling: false } });
-    await gatewayWindow.loadURL(`${gatewayOrigin}/#jar`);
+    const openGateway = () => js(window, `window.devkitDesktop.openLanHost(${JSON.stringify(gatewayOrigin)},'jar')`);
+    const gatewayWindows = () => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL() === gatewayOrigin + '/#jar');
+    assert.deepEqual(await openGateway(), {});
+    gatewayWindow = gatewayWindows()[0];
+    assert.ok(gatewayWindow);
+    assert.ok(gatewayWindow.getTitle().startsWith('远程 · 127.0.0.1 · 服务管理'));
+    assert.ok(gatewayWindow.getTitle().endsWith(String(gatewayPort)));
+    gatewayWindow.webContents.setBackgroundThrottling(false);
     assert.equal(await js(gatewayWindow, 'typeof window.devkitDesktop'), 'undefined');
     await when(gatewayWindow, '!!document.querySelector(".portal-login .run-button:enabled")');
     await input(gatewayWindow, '.portal-login input[type=password]', 'devkit-gateway-smoke');
     await js(gatewayWindow, 'document.querySelector(".portal-login .run-button").click()');
-    const group = 'Array.from(document.querySelectorAll(".jar-table tbody")).find(group => group.textContent.includes("远程测试主机"))';
+    const group = 'Array.from(document.querySelectorAll(".jar-service-group")).find(group => group.textContent.includes("远程测试主机"))';
     await when(gatewayWindow, `${group}?.querySelector('.jar-status')?.textContent === '已停止'`);
+    await input(gatewayWindow, '.jar-search input', '远端 Java');
+    assert.deepEqual(await openGateway(), {});
+    assert.deepEqual(gatewayWindows().map(w => w.id), [gatewayWindow.id]);
+    assert.equal(await js(gatewayWindow, 'document.querySelector(".jar-search input").value'), '远端 Java');
+    for (const width of [1240, 480]) {
+      gatewayWindow.setSize(width, 820);
+      await when(gatewayWindow, width < 500 ? 'innerWidth < 500' : 'innerWidth > 1100');
+      await js(gatewayWindow, 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      assert.equal(await js(gatewayWindow, 'document.documentElement.scrollWidth <= innerWidth'), true);
+      assert.ok(await js(gatewayWindow, `(() => {
+        const filter = document.querySelector('.jar-state-filter');
+        const active = filter.querySelector('button[aria-pressed=true]');
+        const marker = filter.querySelector('.motion-pill');
+        const style = getComputedStyle(active);
+        return !marker?.getClientRects().length && style.borderBottomColor === style.color &&
+          parseFloat(style.borderBottomWidth) >= 1 && active.scrollWidth <= active.clientWidth;
+      })()`), 'Only the current status count is underlined at ' + width);
+      await fs.writeFile(path.join(output, 'jar-gateway-' + width + '.png'), (await gatewayWindow.webContents.capturePage()).toPNG());
+    }
+    gatewayWindow.setSize(1240,820);
+    await when(gatewayWindow, 'innerWidth > 1100');
     await js(gatewayWindow, 'document.querySelector(".portal-account [aria-label=配置文件]").click()');
     const downloadButton = '.config-storage-dialog .run-button:enabled';
     await when(gatewayWindow, `document.querySelector('${downloadButton}')?.textContent.includes('下载 configs ZIP')`);
@@ -704,6 +798,8 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
     await js(gatewayWindow, 'Promise.all(document.querySelector(".config-storage-dialog").getAnimations().map(animation => animation.finished))');
     await fs.writeFile(path.join(output, 'portal-configs.png'), (await gatewayWindow.webContents.capturePage()).toPNG());
     await js(gatewayWindow, 'document.querySelector(".config-storage-dialog footer button").click()');
+    await js(gatewayWindow, `(${group}).querySelector('.jar-advanced summary').click()`);
+    await when(gatewayWindow, `!!(${group}).querySelector('.jar-advanced :popover-open [data-service-config]')`);
     await js(gatewayWindow, `(${group}).querySelector('[data-service-config]').click()`);
     await when(gatewayWindow, "!!document.querySelector('.jar-configs option[value=\"remote.yml\"]')");
     await js(gatewayWindow, `{
@@ -716,7 +812,28 @@ async function verifyLanHost(window, folder, jar, executable, click, wait, outpu
     await when(gatewayWindow, '!document.querySelector(".jar-config-dialog[open]")');
     await js(gatewayWindow, `Array.from((${group}).querySelectorAll('.jar-row-actions button')).find(b=>b.textContent.trim()==='启动').click()`);
     await when(gatewayWindow, `${group}?.querySelector('.jar-status')?.textContent === '运行中'`, 35_000);
-    assert.ok((await jvm.request('statuses'))[0].pid > 1);
+    const [remoteRunning] = await jvm.request('statuses');
+    assert.ok(remoteRunning.pid > 1 && remoteRunning.memory > 0);
+    assert.equal(await js(gatewayWindow, `${group}.querySelector('.jar-readings > :last-child meter')?.max`),
+      remoteRunning.cgroupMemoryLimit > 0 ? remoteRunning.cgroupMemoryLimit : undefined);
+    const remoteStop = await jvm.request('command', { id, command: 'force-stop' });
+    assert.ok(Date.parse(remoteStop.status.exitedAt));
+    await js(gatewayWindow, `Array.from(document.querySelectorAll('.jar-filters button')).find(b=>b.textContent.trim()==='刷新').click()`);
+    await when(gatewayWindow, `${group}?.querySelector('.jar-summary-text time')?.dateTime === ${JSON.stringify(remoteStop.status.exitedAt)}`);
+    assert.ok(!await js(gatewayWindow, `!!${group}.querySelector('.jar-readings')`));
+    console.log('JAR status: local and remote memory sources and observed exits matched the target host');
+    // A loopback server that accepts the request but never replies exercises the real 10 s timeout.
+    const stalled = require('node:http').createServer(() => {});
+    await new Promise(resolve => stalled.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = '127.0.0.1:' + stalled.address().port;
+      const result = await js(window, `window.devkitDesktop.openLanHost(${JSON.stringify('http://' + address)},'jar')`);
+      assert.ok(result.error?.includes(address));
+      assert.equal(BrowserWindow.getAllWindows().some(w => w.getTitle().endsWith(String(stalled.address().port))), false);
+    } finally {
+      stalled.closeAllConnections();
+      await new Promise(resolve => stalled.close(resolve));
+    }
     await go('Nginx 配置');
     await when(window, '!document.querySelector(".ng-center .ng-heading .run-button")?.disabled');
     await click('添加实例', '.ng-center');

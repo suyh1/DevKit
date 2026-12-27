@@ -89,3 +89,9 @@
 .log-history-list details[open] { box-shadow: inset 3px 0 var(--accent); }
 .log-history-list details[open] > summary { color: var(--accent); }
 .log-history-list { scrollbar-gutter: stable; overscroll-behavior: contain; }
+
+.log-history form { position:sticky; top:0; z-index:1; background:var(--surface); padding-block:8px; }
+.log-history-actions { align-items:center; }
+.log-history-list { min-height:6rem; }
+.log-history-list > details summary { padding-block:6px; }
+.log-history-list > details pre { overflow:auto; user-select:text; max-height:28dvh; }

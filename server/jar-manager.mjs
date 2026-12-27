@@ -8,6 +8,7 @@ import { acquireProjectLock } from './project-lock.mjs';
 import { detectJava, inspectJava, launchJar, signalJava, pathKey, sameProcessBirth, inspectWindowsProcesses, statusInventory } from './jar-process.mjs';
 import { normalizePolicies, effectiveEnvironment, probeHealth } from './jar-policies.mjs';
 import { clearSupervisorResult, readSupervisorResult, supervisorPath, supervisorRequest, supervisorResultPath, launchSupervisor } from './jar-supervisor-client.mjs';
+import { serviceMemory, exitFields } from './jar-runtime.mjs';
 import { createJarAutostart } from './jar-autostart.mjs';
 import { discoverRuntimes } from './runtime-discovery.mjs';
 import { groupMembers, hasGroupWitness, launchedThisBoot } from './backend-group.mjs';
@@ -138,6 +139,31 @@ export async function createJarManager(directory, dependencies = {}) {
     return target;
   } });
   const children = new Map(), samples = new Map();
+  // Persist only an observed event for the exact launch. A delayed exit must
+  // never overwrite a later start, a re-registration or a reused PID.
+  function watchExit(item, child, runId, paths) {
+    children.set(item.id, { child, runId });
+    child.ended?.then(event => {
+      if (!event || closed) return;
+      return enqueue(async () => {
+        if (children.get(item.id)?.runId !== runId) return;
+        const identity = await optional(paths.identityPath, true);
+        if (identity?.serviceId !== item.id || identity.runId !== runId || identity.pid !== child.pid) return;
+        identity.lastExit = { ...exitFields(event), runId };
+        await atomic(paths.identityPath, identity);
+      });
+    }).catch(() => {}); // A failed history write must not change launch/stop behavior.
+  }
+  function lastExit(item, pid, identity) {
+    if (!identity?.runId || identity.serviceId !== item.id || identity.pid !== pid ||
+        (isJar(item) ? identity.jar !== item.jar : identity.kind !== item.kind)) return {};
+    const current = children.get(item.id);
+    if (current?.runId === identity.runId && current.child.pid === pid)
+      return exitFields(current.child.event ? current.child.event() : current.child.exit());
+    const saved = identity.lastExit;
+    return saved?.runId === identity.runId
+      ? exitFields({ code: saved.exitCode, signal: saved.exitSignal, at: saved.exitedAt }) : {};
+  }
   const discoveries = new Map();
   const snapshot = () => ({ ...structuredClone(state), backendTypes: true, platform: process.platform, directory: folder });
   function find(id) { const item = state.instances.find(item => item.id === id); if (!item) throw new Error('服务记录不存在，请刷新列表。'); return item; }
@@ -185,19 +211,20 @@ export async function createJarManager(directory, dependencies = {}) {
           return { ...base, state: 'unknown', pid, businessPid, detail: `启动进程已退出。请在目标主机核对业务进程 PID ${businessPid} 的工作目录与进程树，通过该服务的停止方式结束后刷新。` };
       }
       if (raw === null)
-        return { ...base, state: identity && !identity.stopped ? 'exited' : 'stopped', detail: identity && !identity.stopped ? '进程已退出；请查看日志排查。' : '未运行' };
+        return { ...base, ...lastExit(item, pid, identity), state: identity && !identity.stopped ? 'exited' : 'stopped', detail: identity && !identity.stopped ? '进程已退出；请查看日志排查。' : '未运行' };
       if (!info) {
-        const exit = children.get(item.id)?.exit();
-        return { ...base, state: identity?.stopped ? 'stopped' : 'exited', pid, exitCode: exit?.code, detail: `PID 对应的进程已退出${exit ? `（退出码 ${exit.code ?? exit.signal}）` : ''}；PID 文件已失效。` };
+        const exit = lastExit(item, pid, identity);
+        const reason = exit.exitCode != null ? '退出码 ' + exit.exitCode : exit.exitSignal;
+        return { ...base, ...exit, state: identity?.stopped ? 'stopped' : 'exited', pid, detail: `PID 对应的进程已退出${reason ? `（${reason}）` : ''}；PID 文件已失效。` };
       }
       if (!matchesService(item, info, identity)) return { ...base, state: 'unknown', pid, detail: '进程身份不匹配或无法核实（旧脚本 PID、权限不足或 PID 复用），拒绝启动和终止。' };
       const business = identity.business && await inspect(identity.business.pid);
       const sample = identity.business ? (sameProcessBirth(identity.business, business) ? business : {}) : info;
       const previous = samples.get(item.id), now = Date.now();
       let cpu;
-      if (previous && previous.created === sample.created && now > previous.at && Number.isFinite(sample.cpuSeconds)) cpu = Math.max(0, (sample.cpuSeconds - previous.seconds) / ((now - previous.at) / 1000) * 100);
-      samples.set(item.id, { at: now, created: sample.created, seconds: sample.cpuSeconds });
-      return { ...base, state: 'running', pid, uptime: info.uptime, memory: sample.memory, cpu, businessPid: sample.pid, executable: sample.executable, startedAt: identity.startedAt, detail: info.executableDeleted ? '运行程序文件已被更新或移除，原进程身份已确认，可正常停止。' : '服务进程身份已确认；业务是否就绪请检查应用日志。' };
+      if (previous && previous.pid === sample.pid && previous.created === sample.created && now > previous.at && Number.isFinite(sample.cpuSeconds)) cpu = Math.max(0, (sample.cpuSeconds - previous.seconds) / ((now - previous.at) / 1000) * 100);
+      samples.set(item.id, { at: now, pid: sample.pid, created: sample.created, seconds: sample.cpuSeconds });
+      return { ...base, ...await serviceMemory(sample), state: 'running', pid, uptime: info.uptime, memory: sample.memory, cpu, businessPid: sample.pid, executable: sample.executable, startedAt: identity.startedAt, detail: info.executableDeleted ? '运行程序文件已被更新或移除，原进程身份已确认，可正常停止。' : '服务进程身份已确认；业务是否就绪请检查应用日志。' };
     } catch (error) { return { ...base, state: 'unknown', detail: message(error) }; }
   }
   async function status(item) {
@@ -229,7 +256,7 @@ export async function createJarManager(directory, dependencies = {}) {
     const target = await launchSpec(item, runtime.detect);
     const job = !isJar(item);
     const spec = job ? { executable: await realpath(process.execPath), args: [jobRunner, item.id, target.executable, ...target.args] } : target;
-    const identityFields = launchIdentity(item, spec);
+    const identityFields = { ...launchIdentity(item, spec), serviceId: item.id, runId: randomUUID() };
     const paths = jarPaths(item);
     for (const target of [paths.pidPath, paths.identityPath, ...(item.logMode === 'file' ? [paths.logPath] : [])]) await regular(target);
     // Only a PID proven absent may be cleared. Reserve with wx across managers.
@@ -239,7 +266,7 @@ export async function createJarManager(directory, dependencies = {}) {
     try {
       if (item.logMode === 'file' && !runtime.captureLogs) output = await open(paths.logPath, 'a', 0o600);
       child = await runtime.launch(spec.executable, spec.args, paths.directory, output?.fd, target.env || effectiveEnvironment(item), job);
-      children.set(item.id, child);
+      watchExit(item, child, identityFields.runId, paths);
       await reservation.writeFile(String(child.pid));
       await reservation.sync();
       const startedAt = new Date().toISOString();
@@ -318,13 +345,29 @@ export async function createJarManager(directory, dependencies = {}) {
     await runtime.signal(current.pid, force, identity.created, !isJar(item));
     const deadline = Date.now() + item.stopTimeout * 1000;
     for (let attempt = 0; attempt < item.stopTimeout * 4 && Date.now() < deadline; attempt++) {
-      const live = await runtime.inspect(current.pid);
+      let live = await runtime.inspect(current.pid);
+      // Linux may clear cmdline while the exiting process still has an exe
+      // link. Only the first post-signal sample can get one read-only retry.
+      if (attempt === 0 && process.platform === 'linux' && live?.pid === current.pid &&
+          sameProcessBirth(identity, live) && live.executable === identity.executable &&
+          Array.isArray(live.args) && live.args.length === 0) {
+        await runtime.delay(Math.min(25, Math.max(0, deadline - Date.now())));
+        live = await runtime.inspect(current.pid);
+        if (live && !matchesService(item, live, identity)) throw new Error('等待停止时进程身份无法核实，保留 PID 文件。');
+      }
       if (!live || (!live.unknown && !sameProcessBirth(identity, live))) {
         // A launcher may crash during a requested stop, leaving its group alive.
         if ((process.platform === 'linux' || process.platform === 'darwin') && identity.business && (await groupMembers(identity.business.pid)).length) {
           const remaining = await status(item);
           if (remaining.canStopGroup) return stopGroup(item, remaining, force);
           throw new Error('业务进程组仍有成员，请核对目标主机后刷新。');
+        }
+        // On fast platforms the OS can report a dead PID before Node delivers
+        // the exit callback. Give the observed child a short, bounded drain.
+        const currentLaunch = children.get(item.id);
+        if (currentLaunch && currentLaunch.runId === identity.runId && currentLaunch.child.ended) {
+          await Promise.race([currentLaunch.child.ended, delay(500, undefined, { ref: false })]);
+          identity.lastExit = { ...lastExit(item, current.pid, identity), runId: identity.runId };
         }
         identity.stopped = true; identity.stoppedAt = new Date().toISOString(); await atomic(paths.identityPath, identity);
         if (await optional(paths.pidPath) === String(current.pid)) await unlink(paths.pidPath);

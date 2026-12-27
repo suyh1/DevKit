@@ -2,83 +2,106 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
+// Commands now stay outside the scrolling document. Verify their positions,
+// the footer and keyboard reachability in both editor modes.
 module.exports = async function checkNginxDock(window, output) {
-  const js = source => window.webContents.executeJavaScript(source);
-  const settle = () => new Promise(resolve => setTimeout(resolve, 200));
-  async function wait(expression) {
-    for (let attempt = 0; attempt < 120; attempt++) { if (await js(expression)) return; await new Promise(resolve => setTimeout(resolve, 40)); }
-    throw new Error(`Sticky controls condition failed: ${expression}`);
-  }
-  const size = window.getSize(), report = [];
-  await js(`window.__ngDockDetails=[...document.querySelectorAll('.ng-block')].map(element=>({element,open:element.open}));document.querySelectorAll('.ng-block').forEach(element=>element.open=true)`);
+  const js = (source) => window.webContents.executeJavaScript(source);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 220));
+  const size = window.getSize(),
+    report = [];
+  const rects = () =>
+    js(`(() => {
+    const rect = s => {
+      const el = document.querySelector(s), r = el.getBoundingClientRect();
+      return { top:r.top, bottom:r.bottom, left:r.left, right:r.right,
+        height:r.height, overflow:el.scrollWidth-el.clientWidth, scroll:el.scrollTop };
+    };
+    return { dock:rect('.ng-control-dock'), footer:rect('.ng-editor-footer'),
+      editor:rect('.ng-editor-fieldset'), workspace:rect('.nginx-workspace'), detail:rect('.ng-detail') };
+  })()`);
   try {
-    for (const width of [1440, 1024, 390]) {
-      window.setContentSize(width, width === 390 ? 780 : 980); await settle();
+    for (const width of [1440, 1024, 900, 390]) {
+      window.setContentSize(width, width === 390 ? 780 : width === 900 ? 720 : 980);
+      await settle();
       for (const theme of ['light', 'dark']) {
-        await js(`document.documentElement.dataset.theme=${JSON.stringify(theme)};document.querySelector('.nginx-workspace').scrollTop=0`);
-        await wait('document.querySelector(".ng-control-dock")?.dataset.stuck === "false"'); await settle();
-        const expandedHeight = await js('document.querySelector(".ng-control-dock").getBoundingClientRect().height');
-        if (width === 390) {
-          assert.equal(await js(`(() => { const dock = document.querySelector('.ng-control-dock');
-            return dock.scrollHeight <= dock.clientHeight + 1 && dock.querySelector('.ng-dock-details:last-child').getBoundingClientRect().bottom <= dock.getBoundingClientRect().bottom + 1;
-          })()`), true, 'The expanded narrow panel shows every action without a nested scrollbar');
+        await js(
+          `document.documentElement.dataset.theme=${JSON.stringify(theme)};document.querySelector('.nginx-workspace').scrollTop=0`,
+        );
+        for (const mode of ['结构', '全文']) {
+          await js(`[...document.querySelectorAll('.ng-mode button')].find(b => b.textContent === '${mode}').click()`);
+          await settle();
+          const first = await rects();
+          assert.ok(
+            first.dock.top >= first.workspace.top - 1 && first.footer.bottom <= first.workspace.bottom + 1,
+            JSON.stringify(first),
+          );
+          assert.ok(first.detail.right <= width + 1 && first.detail.overflow <= 1, JSON.stringify(first));
+          assert.ok(
+            first.dock.bottom <= first.editor.top + 1 && first.footer.top >= first.editor.bottom - 1,
+            JSON.stringify(first),
+          );
+          assert.deepEqual(
+            await js(`[...document.querySelectorAll('.ng-toolbar button')].map(button=>button.textContent.trim())`),
+            ['重新读取文件', '检查配置', '应用配置'],
+          );
+          assert.equal(
+            await js(
+              `new Set([...document.querySelectorAll('.ng-toolbar button')].map(b=>Math.round(b.getBoundingClientRect().top + b.offsetHeight / 2))).size`,
+            ),
+            1,
+          );
+          if (mode === '全文' && width >= 900) assert.ok(first.editor.height >= 8 * 24, JSON.stringify(first));
+          const scroll = mode === '结构' ? '.ng-fields' : '.ng-source .cm-scroller';
+          const moved = await js(
+            `(() => { const n=document.querySelector('${scroll}');n.scrollTo({top:n.scrollHeight,behavior:'instant'});return [n.scrollTop,n.scrollHeight-n.clientHeight] })()`,
+          );
+          assert.ok(moved[1] <= 1 || moved[0] > 0, `${width} ${mode} must scroll: ${JSON.stringify({ moved, first })}`);
+          await settle();
+          const last = await rects();
+          assert.ok(
+            Math.abs(first.dock.top - last.dock.top) <= 1 && Math.abs(first.footer.top - last.footer.top) <= 1,
+            'Controls stay fixed',
+          );
+          await fs.writeFile(
+            path.join(output, `nginx-${mode === '结构' ? 'fields' : 'source'}-${theme}-${width}.png`),
+            (await window.webContents.capturePage()).toPNG(),
+          );
+          if (mode === '结构') {
+            await js(
+              `{const input=document.querySelector('.ng-argument input');input.scrollIntoView({block:'start'});input.focus()}`,
+            );
+            await settle();
+            const focus = await js(
+              `({field:document.activeElement.getBoundingClientRect().top,dock:document.querySelector('.ng-field-tools').getBoundingClientRect().bottom})`,
+            );
+            assert.ok(focus.field >= focus.dock - 2, `${width}: field is clear of the toolbar ${JSON.stringify(focus)}`);
+          }
+          await js('document.querySelector(".ng-toolbar button").focus()');
+          assert.ok(
+            await js(
+              'document.activeElement.matches(".ng-toolbar button") && document.activeElement.getBoundingClientRect().right <= innerWidth+1',
+            ),
+          );
+          report.push({ width, theme, mode, ...first, moved });
         }
-        await js(`{const root=document.querySelector('.nginx-workspace'),anchor=document.querySelector('.ng-dock-anchor');root.scrollTop=anchor.getBoundingClientRect().top-root.getBoundingClientRect().top+root.scrollTop+130;}`);
-        await wait('document.querySelector(".ng-control-dock")?.dataset.stuck === "true"'); await settle();
-        const first = await js(`(()=>{const dock=document.querySelector('.ng-control-dock'),root=document.querySelector('.nginx-workspace'),bar=document.querySelector('.ng-toolbar'),d=dock.getBoundingClientRect(),r=root.getBoundingClientRect(),b=bar.getBoundingClientRect();return {top:d.top,bottom:d.bottom,height:d.height,left:d.left,right:d.right,rootTop:r.top,rootContentTop:r.top+parseFloat(getComputedStyle(root).paddingTop),rootBottom:r.bottom,barTop:b.top,barBottom:b.bottom,scroll:root.scrollTop};})()`);
-        const ancestors = await js(`(()=>{let node=document.querySelector('.ng-control-dock');const rows=[];while(node){const s=getComputedStyle(node),r=node.getBoundingClientRect();rows.push({class:node.className,overflow:s.overflow,position:s.position,top:r.top,height:r.height,scrollTop:node.scrollTop,scrollHeight:node.scrollHeight,padding:s.paddingTop,transform:s.transform});node=node.parentElement}return rows})()`);
-        await fs.writeFile(path.join(output, 'nginx-sticky-debug.json'), JSON.stringify({ width, expandedHeight, ...first, ancestors }, null, 2));
-        assert.ok(Math.abs(first.top - first.rootContentTop) <= 2, `${width}: dock sticks below workbench navigation with workspace padding`);
-        assert.ok(first.height < expandedHeight, `${width}: compact dock saves editor space`);
-        assert.ok(first.barTop >= first.rootTop && first.barBottom <= first.rootBottom, `${width}: actions remain visible`);
-        assert.ok(first.left >= 0 && first.right <= width + 1, `${width}: dock fits viewport`);
-        await js('document.querySelector(".nginx-workspace").scrollTop += 160'); await settle();
-        const secondTop = await js('document.querySelector(".ng-control-dock").getBoundingClientRect().top');
-        assert.ok(Math.abs(secondTop - first.top) <= 2, `${width}: scrolling the config does not move controls`);
-        assert.ok(Math.abs(first.height - (first.barBottom - first.barTop)) <= 2, `${width}: dock occupies one action row`);
-        assert.deepEqual(await js(`[...document.querySelectorAll('.ng-toolbar button')].map(button=>button.textContent.trim())`),
-          ['检查配置', '启动', '重载', '停止', '保存文件']);
-        assert.equal(await js(`[...document.querySelectorAll('.ng-dock-details')].every(section=>section.inert && section.clientHeight === 0 && getComputedStyle(section).visibility === 'hidden')`),
-          true, `${width}: no instance or execution details remain visible`);
-        assert.equal(await js(`new Set([...document.querySelectorAll('.ng-toolbar button')].map(button=>{const bounds=button.getBoundingClientRect();return Math.round(bounds.top + bounds.height / 2)})).size`),
-          1, 'Buttons stay on one line');
-        if (process.env.DEVKIT_NGINX_TEST_EXECUTABLE && width === 1440 && theme === 'light') {
-          await js(`document.querySelector('.ng-toolbar button').click()`);
-          await wait(`!document.querySelector('.ng-toolbar button').disabled && !!document.querySelector('.ng-output')`);
-          assert.equal(await js(`getComputedStyle(document.querySelector('.ng-output')).visibility`), 'hidden', 'New command output stays hidden while pinned');
-        }
-        await fs.writeFile(path.join(output, `nginx-sticky-${theme}-${width}.png`), (await window.webContents.capturePage()).toPNG());
-        await js(`{const input=document.querySelector('.ng-argument input');input.scrollIntoView({block:'start'});input.focus();}`); await settle();
-        const focus = await js(`({field:document.querySelector('.ng-argument input').getBoundingClientRect().top,dock:document.querySelector('.ng-control-dock').getBoundingClientRect().bottom})`);
-        assert.ok(focus.field >= focus.dock - 2, `${width}: scrolled field is not covered by dock`);
-        if (width === 390) {
-          await js(`document.querySelector('.ng-toolbar button').focus()`); await settle();
-          assert.equal(await js('(()=>{const r=document.activeElement.getBoundingClientRect();return document.activeElement.matches(".ng-toolbar button")&&r.left>=0&&r.right<=innerWidth+1})()'), true, 'The narrow action row accepts keyboard focus');
-          await js('document.activeElement.blur()');
-        }
-        await js('document.querySelector(".nginx-workspace").scrollTop=0');
-        await wait('document.querySelector(".ng-control-dock").dataset.stuck === "false"'); await settle();
-        assert.equal(await js(`[...document.querySelectorAll('.ng-dock-details')].every(section=>!section.inert && getComputedStyle(section).visibility === 'visible')`), true);
-        if (await js(`!!document.querySelector('.ng-output')`)) {
-          assert.equal(await js(`getComputedStyle(document.querySelector('.ng-output')).visibility`), 'visible', 'Execution output returns with the details');
-        }
-        report.push({ width, theme, ...first, editorFieldUncovered: true });
       }
     }
     window.webContents.debugger.attach('1.3');
     try {
-      await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-      assert.equal(await js('getComputedStyle(document.querySelector(".ng-dock-details")).transitionDuration'), '0s');
-      if (await js('!!document.querySelector(".ng-output-body")')) {
+      await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+      });
+      assert.equal(await js('getComputedStyle(document.querySelector(".ng-control-dock")).transitionDuration'), '0s');
+      if (await js('!!document.querySelector(".ng-output-body")'))
         assert.equal(await js('getComputedStyle(document.querySelector(".ng-output-body")).animationName'), 'none');
-      }
     } finally {
-      await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] }); window.webContents.debugger.detach();
+      window.webContents.debugger.detach();
     }
     await fs.writeFile(path.join(output, 'nginx-sticky-report.json'), JSON.stringify(report, null, 2));
-    console.log('Nginx sticky controls passed: a fixed single row, hidden command feedback and restored details, editor focus clearance, three widths, both themes, keyboard and reduced motion.');
+    console.log('Nginx pinned controls passed: both modes, four widths, both themes, keyboard and reduced motion.');
   } finally {
-    await js(`window.__ngDockDetails?.forEach(({element,open})=>element.open=open);delete window.__ngDockDetails;document.querySelector('.nginx-workspace').scrollTop=0;document.documentElement.dataset.theme='light'`);
-    window.setSize(...size); await settle();
+    await js('document.querySelector(".ng-mode button").click();document.documentElement.dataset.theme="light"');
+    window.setSize(...size);
+    await settle();
   }
 };

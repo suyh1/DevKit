@@ -57,7 +57,7 @@ export type Sharing = {
 };
 export type ProjectScope = { version: 1; mode: 'inherit' | 'closed' } | { version: 1; mode: 'selected'; allow: string[] };
 export type SharingVisitor = { name: string; services: SharingServices; password?: string; hasPassword?: boolean; projectScope?: ProjectScope };
-export type SharingAudit = { at: string; visitor: string; action: string; outcome: string };
+export type SharingAudit = { at: string; visitor: string; action: string; outcome: string; sourceAddress?: string };
 export type ConfigPluginSnapshot = {
   pluginInventory?: PluginBackupRecord[];
   pluginWarning?: string;

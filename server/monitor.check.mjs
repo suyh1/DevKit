@@ -129,6 +129,11 @@ test('thresholds create one incident, recovery closes it, persisted history surv
   await f.manager.request('check', { id: item.id }); assert.equal((await f.manager.request('get')).monitors[0].incidents.length, 1);
   healthy = true; clock += 10000; state = await f.manager.request('check', { id: item.id });
   assert.equal(state.monitors[0].state, 'up'); assert.ok(state.monitors[0].incidents[0].end); assert.equal(state.monitors[0].availability, 25);
+  const compact = await f.manager.request('get', { compact: true });
+  assert.deepEqual(compact.monitors[0].incidents, []);
+  const events = await f.manager.request('get', { compact: true, showEvents: true, known: compact.version });
+  assert.deepEqual(events.monitors[0].incidents, state.monitors[0].incidents);
+  assert.deepEqual(await f.manager.request('get', { compact: true, known: compact.version }), { unchanged: true });
   await f.reopen(); state = await f.manager.request('get'); assert.equal(state.monitors[0].samples.length, 4); assert.equal(state.monitors[0].incidents.length, 1);
   clock += 31000; assert.equal((await f.manager.request('get')).monitors[0].state, 'unknown');
   clock += 86400000; assert.equal((await f.manager.request('get')).monitors[0].availability, null);
@@ -167,6 +172,15 @@ test('pause and maintenance suppress checks; revisions reject stale writes and s
   const java = await add(f.manager, { source: { type: 'jar', id: 'java' } }); await f.manager.request('check', { id: java.id }); assert.equal(targets.at(-1).type, 'tcp');
   const sources = await f.manager.request('sources'); assert.equal(JSON.stringify(sources).includes('never-expose'), false);
   assert.deepEqual(await f.manager.request('sources', {}, { allowProjects: false, allowJar: false }), []);
+  const trends = { compact: true, trendIds: [project.id], showEvents: true };
+  const allowed = await f.manager.request('get', trends, { projectAllow: new Set(['dev:web']) });
+  assert.equal(allowed.monitors.find(item => item.id === project.id).samples.length, 2);
+  for (const access of [{ allowProjects: false }, { projectAllow: new Set(['dev:other']) }]) {
+    const hidden = await f.manager.request('get', { ...trends, known: allowed.version }, access);
+    assert.notEqual(hidden.version, allowed.version);
+    assert.deepEqual(hidden, await f.manager.request('get', { compact: true }, access));
+    assert.equal(hidden.monitors.some(item => item.id === project.id), false);
+  }
   await assert.rejects(f.manager.request('remove', { id: paused.id, revision: 0 }), /已被更新/);
 });
 
@@ -212,6 +226,11 @@ test('retention prunes old samples; locks and invalid storage fail closed, atomi
   assert.deepEqual(await f.manager.request('get', { compact: true, known: summary.version }), { unchanged: true });
   const detail = await f.manager.request('get', { compact: true, known: summary.version, detailId: item.id });
   assert.equal(detail.monitors[0].samples.length, 60);
+  const page = await f.manager.request('get', { compact: true, trendIds: [item.id] });
+  assert.deepEqual(page.monitors[0].samples, detail.monitors[0].samples);
+  const hidden = await f.manager.request('get', { compact: true, trendIds: [...Array(20).fill('other'), item.id] });
+  assert.equal(hidden.monitors[0].samples.length, 1);
+  assert.deepEqual(await f.manager.request('get',{compact:true,trendIds:[item.id],known:page.version}),{unchanged:true});
   const index = JSON.parse(await readFile(filename, 'utf8'));
   assert.equal(index.schemaVersion, 2);
   assert.ok(index.runtime[item.id].sampleFile);

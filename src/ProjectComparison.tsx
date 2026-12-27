@@ -1,3 +1,4 @@
+import ActionPopover from './ActionPopover';
 import ResultPager from "./ResultPager";
 import { usePageSlice } from "./usePageSlice";
 import { useMemo, useRef, useState } from "react";
@@ -56,16 +57,38 @@ export default function ProjectComparison({
     requestAnimationFrame(() => {
       const row = table.current?.tBodies[0].rows[index % 20];
       row?.focus({ preventScroll: true });
-      row?.scrollIntoView({ block: 'center' });
+      row?.scrollIntoView({ block: 'center', inline: 'nearest' });
     });
   }
+  async function exportReport(trigger: HTMLButtonElement) {
+    if (!report) return;
+    const row = table.current?.querySelector<HTMLTableRowElement>('tbody tr[aria-current="true"]');
+    try {
+      const result = await saveText(JSON.stringify(report, null, 2), "devkit-scheme-comparison.json");
+      setError("");
+      setMessage(result);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    }
+    // Saving can outlive this dialog, or the user may already be editing a new search.
+    if (document.activeElement === trigger && row?.isConnected && row.ariaCurrent === "true") {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+  // The saved report keeps the selected order. Only the visual comparison
+  // moves the baseline and its peer to the first two columns.
+  const columns = (report?.profiles ?? []).map((profile, index) => ({
+    profile, index, order: profile.id === base ? -2 : profile.id === other ? -1 : index,
+  })).sort((a,b) => a.order - b.order);
   const variables = items.flatMap(item => item.type === 'variable' ? [item.row] : []);
   const projects = items.flatMap(item => item.type === 'project' ? [item.row] : []);
   const [expanded, setExpanded] = useState(new Set<string>());
   const pager = (suffix = '') => <ResultPager label={'方案对比分页' + suffix} jumpLabel="跳转到对比页" page={page} pages={pages} onPage={number => {
     setLocated(undefined);
     onPage(number);
-    document.getElementById("project-comparison-result")?.scrollIntoView({ block: "start" });
+    if (table.current?.parentElement) table.current.parentElement.scrollTop = 0;
+
   }} />;
   const actions = (
     <footer>
@@ -75,33 +98,19 @@ export default function ProjectComparison({
       <button
         className="secondary-button"
         disabled={!report}
-        onClick={() =>
-          void saveText(
-            JSON.stringify(report, null, 2),
-            "devkit-scheme-comparison.json",
-          ).then(setMessage, error => setError(error.message))
-        }
+        onClick={(event) => void exportReport(event.currentTarget)}
       >
         导出完整差异报告{report && ` · ${report.projects.length} 个项目、${report.variables.length} 个变量`}
       </button>
     </footer>
   );
   return (
-    <Modal title="对比方案" close={close} wide footer={actions} feedback={error || message}>
-      <p className="pc-muted">
-        选择 2–4
-        个独立档案，按项目编码对齐，比较项目有无、名称、分组、说明、启停、地址模板、查询参数和最终入口，以及各方案的变量。这里只读取已保存的数据。
-      </p>
-      <fieldset className="pc-compare-picks">
-        <legend>参与对比的档案 · {ids.length}/4</legend>
-        <div className="selected-profiles" role="status">
-          {ids.map(id => <span key={id}>{data.profiles.find(profile => profile.id === id)?.name}</span>)}
-          {ids.length >= 2 && (
-            <button type="button" className="secondary-button" onClick={() => document.getElementById("project-comparison-result")?.scrollIntoView({ block: "start" })}>
-              查看对比
-            </button>
-          )}
-        </div>
+    <Modal title="对比方案" className="pc-compare-dialog" close={close} wide footer={actions} feedback={error || message}>
+      <div className="pc-compare-controls">
+        <ActionPopover className="pc-compare-picker" keepOpen triggerClassName="secondary-button"
+          label="选择对比档案" trigger={`参与对比的档案 · ${ids.length}/4`}>
+          <fieldset className="pc-compare-picks">
+            <legend>选择 2–4 份已保存的档案</legend>
         {data.profiles.map((profile) => (
           <label key={profile.id}>
             <input
@@ -119,26 +128,28 @@ export default function ProjectComparison({
             <span>{profile.name}</span>
           </label>
         ))}
-      </fieldset>
-      <label className="pc-check pc-compare-filter">
+          </fieldset>
+        </ActionPopover>
+        {report && <div className="pc-compare-pair">
+          <label>基准档案<select value={base} onChange={e => setBasePick(e.target.value)}>
+            {report.profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></label>
+          <label>对照档案<select value={other} onChange={e => setOtherPick(e.target.value)}>
+            {report.profiles.filter(p => p.id !== base).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></label>
+        </div>}
+        <label className="pc-check pc-compare-filter">
         <input
           role="switch" className="liquid-toggle" type="checkbox"
           checked={onlyChanged}
           onChange={(event) => setOnlyChanged(event.target.checked)}
         />
-        只看差异
-      </label>
+          只看差异
+        </label>
+      </div>
       {!report && <p role="status">请选择至少两个方案。</p>}
       {report && (
         <div className="pc-comparison" id="project-comparison-result">
-          <div className="pc-compare-pair">
-            <label>基准档案<select value={base} onChange={e => setBasePick(e.target.value)}>
-              {report.profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select></label>
-            <label>对照档案<select value={other} onChange={e => setOtherPick(e.target.value)}>
-              {report.profiles.filter(p => p.id !== base).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select></label>
-          </div>
           {index && <p className="pc-muted">项目差异 {index.changed} · 部分档案缺少 {index.missing} · 地址变化 {index.addresses} · 变量差异 {index.variables}</p>}
           <div className="feature-toolbar">
             <label>查找项目或变量<input type="search" placeholder="编码、名称、地址或字段" value={search} onChange={e => setSearch(e.target.value)} /></label>
@@ -149,11 +160,12 @@ export default function ProjectComparison({
             </>}
             {pager()}
           </div>
-          <table ref={table}>
+          <div className="pc-compare-scroll" role="region" aria-label="已保存的项目和变量对比" tabIndex={0}>
+          <table ref={table} style={{ minWidth: `calc(var(--pair-key) + ${columns.length} * var(--pair-cell))` }}>
             <thead>
               <tr>
                 <th scope="col">变量 / 项目编码</th>
-                {report.profiles.map((profile) => (
+                {columns.map(({profile}) => (
                   <th scope="col" key={profile.id} data-base={profile.id === base}>
                     {profile.name}
                     {profile.id === base && <span className="pc-baseline">基准</span>}
@@ -170,7 +182,7 @@ export default function ProjectComparison({
                 .map((row) => (
                   <tr tabIndex={-1} aria-current={located?.row === row ? "true" : undefined} key={`v:${row.key}`}>
                     <th scope="row">变量 · {row.key}</th>
-                    {row.values.map((value, index) => (
+                    {columns.map(({ index }) => ({ index, value: row.values[index] })).map(({value, index}) => (
                       <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}
                         data-base={report.profiles[index].id === base}>
                         <strong className="pc-compare-profile" aria-hidden="true">{report.profiles[index].name}</strong>
@@ -195,7 +207,7 @@ export default function ProjectComparison({
                         return next;
                       })}>{expanded.has(row.code) ? "收起详情" : "地址模板与参数"}</button>
                     </th>
-                    {row.values.map((value, index) => (
+                    {columns.map(({ index }) => ({ index, value: row.values[index] })).map(({value, index}) => (
                       <td key={index} data-pair={report.profiles[index].id === base || report.profiles[index].id === other}
                         data-base={report.profiles[index].id === base}>
                         <strong className="pc-compare-profile" aria-hidden="true">{report.profiles[index].name}</strong>
@@ -244,6 +256,7 @@ export default function ProjectComparison({
                 ))}
             </tbody>
           </table>
+          </div>
           {pager('（底部）')}
           {search && !rows.length && <p role="status">未找到匹配的项目或变量。</p>}
           {onlyChanged && !search &&

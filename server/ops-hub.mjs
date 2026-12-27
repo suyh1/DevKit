@@ -1,3 +1,4 @@
+import { mergeHostsContent } from '../shared/hosts-text.mjs';
 import { workspaceLoader } from './workspace-loader.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -12,33 +13,10 @@ import { createAuditLog } from './sharing-visitors.mjs';
 const execFileAsync = promisify(execFile);
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
-const HOSTS_MARKER_START = '# >>> DevKit Hosts Start >>>';
-const HOSTS_MARKER_END = '# <<< DevKit Hosts End <<<';
-
 export function systemHostsPath(platform = process.platform) {
   return platform === 'win32'
     ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'drivers', 'etc', 'hosts')
     : '/etc/hosts';
-}
-
-function sanitizeProfileContent(content) {
-  return String(content || '')
-    .split(/\r?\n/)
-    .filter((line) => line.trim() !== HOSTS_MARKER_START && line.trim() !== HOSTS_MARKER_END)
-    .join('\n')
-    .trim();
-}
-
-function mergeHostsContent(baseText, activeProfiles) {
-  const pattern = new RegExp(`\\r?\\n?${HOSTS_MARKER_START}[\\s\\S]*?${HOSTS_MARKER_END}\\r?\\n?`, 'g');
-  const cleaned = baseText.replace(pattern, '').trimEnd();
-  if (!activeProfiles.length) return cleaned + '\n';
-  const block = [
-    HOSTS_MARKER_START,
-    ...activeProfiles.flatMap((p) => [`# Profile: ${p.name}`, sanitizeProfileContent(p.content)]),
-    HOSTS_MARKER_END,
-  ].join('\n');
-  return `${cleaned}\n\n${block}\n`;
 }
 
 function parseLsofListening(stdout) {

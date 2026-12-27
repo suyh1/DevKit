@@ -59,68 +59,11 @@
 .project-center select {
   font: inherit;
 }
-.pc-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 22px;
-}
-.pc-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.pc-brand > svg {
-  color: var(--accent);
-}
-.pc-brand h1 {
-  margin: 0 0 5px;
-  font-size: 24px;
-  letter-spacing: -0.5px;
-}
-.pc-brand p,
-.pc-environment p {
-  color: var(--muted);
-  margin: 0;
-  line-height: 1.6;
-}
 .pc-actions {
   display: flex;
   align-items: center;
   gap: 9px;
   flex-wrap: wrap;
-}
-.pc-role {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 11px;
-}
-.pc-shell {
-  display: grid;
-  grid-template-columns: 210px minmax(0, 1fr);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  flex: 1;
-  min-height: 220px;
-  grid-template-rows: minmax(0, 1fr);
-  overflow: hidden;
-}
-.pc-shell > .pc-profiles,
-.pc-shell > .pc-content {
-  position: relative;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-}
-.pc-profiles {
-  border-right: 1px solid var(--line);
-  padding: 18px 14px;
 }
 .pc-section-title {
   display: flex;
@@ -128,82 +71,6 @@
   align-items: center;
   gap: 10px;
   margin-bottom: 8px;
-}
-.pc-profiles > p {
-  color: var(--muted);
-  font-size: 11px;
-  margin: 0 0 15px;
-}
-.pc-profile {
-  display: block;
-  width: 100%;
-  background: transparent;
-  padding: 12px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  text-align: left;
-  margin: 5px 0;
-}
-.pc-profile strong,
-.pc-profile small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.pc-profile small {
-  color: var(--muted);
-  font-size: 11px;
-  margin-top: 5px;
-  line-height: 1.5;
-}
-.pc-profile.selected {
-  border-color: var(--accent);
-  background: var(--tint);
-}
-.pc-profile:hover {
-  background: var(--soft);
-}
-.pc-profile-tools {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  border-top: 1px solid var(--line);
-  margin-top: 20px;
-  padding-top: 16px;
-}
-.pc-storage {
-  display: flex;
-  gap: 8px;
-  margin-top: 28px;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.7;
-}
-.pc-content {
-  padding: 22px;
-  min-width: 0;
-}
-.pc-environment {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 22px;
-}
-.pc-environment h2 {
-  margin: 0 0 5px;
-  font-size: 18px;
-}
-.pc-environment > span {
-  font-size: 11px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.pc-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 .project-center input:not([type="checkbox"]):not([type="radio"]),
 .project-center select,
@@ -216,17 +83,6 @@
   padding: 9px 10px;
   min-width: 0;
   font-size: 12px;
-}
-.pc-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 200px;
-  color: var(--muted);
-}
-.pc-search input {
-  width: 100%;
 }
 .pc-bulk {
   display: flex;
@@ -247,69 +103,6 @@
 }
 .pc-bulk button:hover {
   color: var(--accent);
-}
-.pc-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
-  gap: 14px;
-}
-.pc-card {
-  padding: 17px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  min-width: 0;
-  background: var(--surface);
-}
-.pc-card.disabled {
-  background: var(--soft);
-}
-.pc-card-top {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.pc-card h3 {
-  font-size: 16px;
-  margin: 14px 0 4px;
-  overflow-wrap: anywhere;
-}
-.pc-code {
-  font-family: var(--font-mono);
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.pc-card p {
-  color: var(--muted);
-  line-height: 1.6;
-  font-size: 12px;
-  margin: 10px 0;
-}
-.pc-card code {
-  display: block;
-  padding: 10px;
-  background: var(--soft);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font:
-    11px/1.7 Consolas,
-    monospace;
-  overflow-wrap: anywhere;
-}
-.pc-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 15px;
-  padding-top: 22px;
-  margin-top: 22px;
-  border-top: 1px solid var(--line);
-}
-.pc-footer > span {
-  width: 100%;
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.6;
 }
 .pc-error {
   display: flex;
@@ -389,7 +182,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.pc-dialog footer {
+.pc-dialog footer:not(:where(.pc-modal-body footer)) {
   display: flex;
   gap: 10px;
   justify-content: flex-end;
@@ -518,56 +311,15 @@ body:has(.pc-login) {
   .project-center {
     padding: 20px 16px;
   }
-  .pc-shell {
-    grid-template-columns: 175px minmax(0, 1fr);
-  }
-  .pc-content {
-    padding: 16px;
-  }
 }
 @media (max-width: 640px) {
-  .pc-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: fit-content(35%) minmax(0, 1fr);
-  }
-  .pc-profiles {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .pc-profile {
-    display: inline-block;
-    width: auto;
-    min-width: 120px;
-    margin-right: 7px;
-    vertical-align: top;
-  }
-  .pc-profile-tools {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 14px;
-    margin-top: 12px;
-    padding-top: 12px;
-  }
-  .pc-storage {
-    margin-top: 14px;
-  }
-  .pc-environment {
-    flex-direction: column;
-  }
   .pc-form-grid {
     grid-template-columns: 1fr;
   }
   .pc-actions {
     gap: 8px;
   }
-  .pc-search {
-    width: 100%;
-    flex-basis: 100%;
-  }
 }
-.pc-viewer .pc-profile-tools,
-.pc-viewer .pc-profiles .pc-section-title .icon-button,
-.pc-viewer .pc-toolbar > .run-button,
 .pc-viewer .pc-bulk button:not(:last-child) {
   display: none;
 }
@@ -587,66 +339,6 @@ body:has(.pc-login) {
   align-items: center;
   gap: 6px;
   min-height: 32px;
-}
-.pc-role {
-  font-size: 12px;
-}
-.pc-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 20px;
-  padding: 0 0 18px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.pc-metrics > :is(span, button) {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.pc-metrics button {
-  background: transparent;
-  padding: 0;
-  color: inherit;
-}
-.pc-metrics strong {
-  color: var(--text);
-  font-size: 15px;
-}
-.pc-metrics > button:last-child {
-  margin-left: auto;
-}
-.pc-toolbar {
-  padding: 12px;
-  background: var(--soft);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-}
-.pc-search {
-  min-width: min(210px, 100%);
-}
-.pc-search input {
-  background: var(--surface) !important;
-}
-.pc-view-toggle {
-  display: inline-flex;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 2px;
-}
-.pc-view-toggle button {
-  display: grid;
-  place-items: center;
-  width: 31px;
-  height: 31px;
-  background: transparent;
-  color: var(--muted);
-  border-radius: 4px;
-}
-.pc-view-toggle button[aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--surface);
 }
 .pc-bulk {
   gap: 8px 13px;
@@ -686,81 +378,9 @@ body:has(.pc-login) {
   accent-color: var(--accent);
   flex-shrink: 0;
 }
-.pc-card {
-  position: relative;
-  transition:
-    border-color 160ms,
-    background-color 160ms;
-}
-.pc-card:hover {
-  border-color: var(--muted);
-}
-.pc-card.is-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.pc-card-top {
-  align-items: center;
-  min-height: 24px;
-  font-size: 11px;
-}
-.pc-card h3 {
-  margin-right: 65px;
-  line-height: 1.5;
-}
-.pc-status {
-  position: absolute;
-  right: 15px;
-  top: 62px;
-  padding: 3px 7px;
-  font-size: 11px !important;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--muted);
-  background: var(--soft);
-  min-height: 26px;
-}
-.pc-status.enabled {
-  color: var(--success);
-  background: var(--success-tint);
-}
-.pc-status:disabled {
-  opacity: 1;
-  cursor: default;
-}
-.pc-card code {
-  font-size: 12px;
-}
 .pc-dialog .icon-button:hover {
   background: var(--soft);
   color: var(--accent);
-}
-.pc-grid.pc-list {
-  grid-template-columns: 1fr;
-  gap: 9px;
-}
-.pc-list .pc-card {
-  display: grid;
-  grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr);
-  column-gap: 25px;
-  padding: 14px 17px;
-}
-.pc-list .pc-card-top {
-  grid-column: 1 / -1;
-}
-.pc-list .pc-card h3 {
-  grid-column: 1;
-  margin-top: 9px;
-  margin-bottom: 2px;
-}
-.pc-list .pc-code {
-  grid-column: 1;
-}
-.pc-list .pc-status {
-  position: static;
-  grid-column: 1;
-  width: max-content;
-  margin: 7px 0 0;
 }
 .pc-busy,
 .pc-notice {
@@ -818,7 +438,8 @@ body:has(.pc-login) {
   margin: 3px 0 0;
   line-height: 1.45;
 }
-.pc-dialog footer {
+.pc-dialog footer:not(:where(.pc-modal-body footer)) {
+  /* Only modal actions bleed into the inset. A card inside the body owns its footer. */
   position: sticky;
   bottom: 0;
   z-index: 2;
@@ -1120,18 +741,40 @@ body:has(.pc-login) {
   user-select: text;
   margin-bottom: 12px;
 }
-.config-storage-dialog .pc-actions { flex-wrap: wrap; }
-.config-backup { container-type: inline-size; }
-.config-backup .run-button { margin-left: 0; }
-.config-backup > p { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.config-path-actions { display: flex; flex-wrap: wrap; margin-inline-start: auto; }
-.config-storage-dialog .pc-inline-feedback { max-height: 22dvh; overflow: auto; user-select: text; }
-@container (max-width: 470px) {
-  .config-backup .pc-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .config-backup .run-button, .config-path-actions, .config-backup .run-button + .secondary-button:last-of-type { grid-column: 1 / -1; }
-  .config-path-actions { margin: 0; justify-content: space-around; }
-  .config-backup .pc-actions > button { white-space: normal; padding-inline: 6px; }
+.config-storage-dialog .pc-actions, .config-section-heading, .config-path-actions {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;
 }
+.config-section { display:grid; gap:10px; padding-block:18px; border-bottom:1px solid var(--line); }
+.config-section:first-child { padding-block-start:0; }
+.config-section-heading { justify-content:space-between; }
+.config-section-heading > div:first-child { flex:1 1 260px; min-width:0; }
+.config-section-heading h3 { margin:0; font-size:15px; font-weight:630; }
+.config-section-heading .backup-protection {
+  display:inline-flex; align-items:center; gap:8px; border:0; margin:0; padding:4px 0;
+}
+.config-storage-dialog .config-section p, .config-storage-dialog .config-guide p {
+  margin:0; color:var(--muted); line-height:1.65; overflow-wrap:anywhere;
+}
+.config-restore .config-section-heading h3 { margin-bottom:7px; }
+.config-storage-dialog code { user-select:text; overflow-wrap:anywhere; white-space:normal; }
+.config-backup .run-button { margin:0; }
+.config-storage-dialog .pc-actions > code { color:var(--muted); margin-inline-start:auto; }
+.config-storage-dialog small { color:var(--muted); font-size:12px; line-height:1.55; }
+.config-secrets { display:grid; gap:10px 14px; padding:14px; border-radius:10px; background:var(--soft);
+  grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr)); }
+.config-secrets p { grid-column:1/-1; }
+.config-secrets label { display:grid; gap:6px; min-width:0; }
+.config-secrets input { min-width:0; width:100%; }
+.config-restore .pc-actions { margin-top:8px; }
+.config-guide > summary { padding-block:14px 6px; font-weight:600; cursor:pointer; }
+.config-guide-group > summary { padding-block:8px; cursor:pointer; overflow-wrap:anywhere; }
+.config-guide-group + p { padding-block-start:6px; }
+.config-guide summary small { margin-inline-start:8px; overflow-wrap:anywhere; }
+.config-storage-dialog .pc-inline-feedback { max-height:22dvh; overflow:auto; user-select:text; }
+.config-storage-dialog footer > small { margin-inline-end:auto; }
+.restore-locations { display:grid; align-items:start; grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr)); gap:12px; margin-block:8px; }
+.restore-locations .confirm-path { margin:0; background:var(--soft); padding:8px 10px; border-radius:8px; min-width:0; }
+.restore-locations .confirm-path code { display:block; margin-top:5px; }
 .config-storage-dialog a.run-button { text-decoration: none; }
 .config-storage-dialog .pc-modal-body > h3 { margin: 16px 0 4px; }
 .config-storage-dialog .pc-modal-body > p { color: var(--muted); line-height: 1.6; margin: 4px 0; overflow-wrap:anywhere; }
@@ -1163,13 +806,13 @@ body:has(.pc-login) {
   .config-plugin-list [role=listitem] { padding: 8px; }
   .config-plugin-actions { gap: 2px 9px; }
 }
-.config-directory-list { margin-top: 8px; border-top: 1px solid var(--line); }
+.config-directory-list { padding-inline-start:14px; border-top: 1px solid var(--line); }
 .config-directory-list details { border-bottom: 1px solid var(--line); }
 .config-directory-list summary { overflow-wrap: anywhere; padding: 9px 0; cursor: pointer; }
 .config-directory-list summary code { margin-inline: 4px 12px; }
 .config-directory-list summary span, .config-directory-list dd { color: var(--muted); }
 .config-directory-list dl { margin: 0 0 10px; padding: 8px 12px; background: var(--soft); border-radius: 8px; }
-.config-directory-list dl > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 2px 12px; padding: 4px 0; overflow-wrap: anywhere; }
+.config-directory-list dl > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); overflow-wrap:anywhere; gap: 2px 12px; padding: 4px 0; overflow-wrap: anywhere; }
 .config-directory-list dd { margin: 0; }
 .pc-transfer-steps {
   color: var(--muted);
@@ -1183,133 +826,9 @@ body:has(.pc-login) {
 .pc-viewer .pc-bulk button:not(:last-child) {
   display: inline-flex;
 }
-@container (max-width: 800px) {
-  .pc-shell {
-    grid-template-columns: 175px minmax(0, 1fr);
-  }
-  .pc-content {
-    padding: 16px;
-  }
-  .pc-list .pc-card {
-    display: block;
-  }
-}
-@container (max-width: 560px) {
-  .project-center .pc-shell {
-    display: block;
-    min-height: 0;
-    overflow: auto;
-    overscroll-behavior: contain;
-    scroll-padding: 8px;
-  }
-  .pc-shell > :is(.pc-profiles, .pc-content) {
-    overflow: visible;
-    scrollbar-gutter: auto;
-  }
-  .pc-profiles {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .pc-profile {
-    display: inline-block;
-    width: auto;
-    min-width: 120px;
-    margin-right: 6px;
-    vertical-align: top;
-  }
-  .pc-profile-tools {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 12px;
-    padding-top: 12px;
-  }
-  .pc-storage {
-    margin-top: 14px;
-  }
-  .pc-metrics > button:last-child {
-    margin-left: 0;
-  }
-  .pc-environment {
-    flex-direction: column;
-  }
-}
 @media (max-width: 640px) {
-  .pc-brand p {
-    display: none;
-  }
   .pc-portal .pc-actions {
     width: 100%;
-  }
-  .pc-portal .pc-role {
-    flex-basis: 100%;
-    font-size: 11px;
-  }
-  .pc-heading {
-    gap: 13px;
-    margin-bottom: 16px;
-  }
-  .pc-brand h1 {
-    font-size: 23px;
-    margin: 0;
-  }
-  .pc-profiles {
-    padding: 12px;
-  }
-  .pc-profiles > p,
-  .pc-profiles .pc-storage,
-  .pc-profile small {
-    display: none;
-  }
-  .pc-profiles .pc-section-title {
-    margin-bottom: 6px;
-  }
-  .pc-profile {
-    min-width: 95px;
-    padding: 9px 11px;
-    font-size: 13px;
-    margin-block: 3px;
-  }
-  .pc-profile-tools {
-    gap: 8px 14px;
-    margin-top: 8px;
-    padding-top: 8px;
-  }
-  .pc-environment {
-    gap: 7px;
-    margin-bottom: 14px;
-  }
-  .pc-environment h2 {
-    font-size: 17px;
-  }
-  .pc-environment p {
-    font-size: 12px;
-  }
-  .pc-metrics {
-    padding-bottom: 14px;
-  }
-  .pc-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    padding: 10px;
-  }
-  .pc-toolbar .pc-search {
-    grid-column: 1 / -1;
-  }
-  .pc-toolbar select {
-    width: 100%;
-    font-size: 11px;
-    padding-inline: 6px;
-  }
-  .pc-toolbar .segmented-control > button {
-    flex: 1;
-  }
-  .pc-toolbar > .run-button {
-    grid-column: 1 / -1;
-  }
-  .pc-toolbar .pc-view-toggle {
-    display: none;
   }
   .pc-dialog {
     --pc-dialog-inset: 18px;
@@ -1317,7 +836,7 @@ body:has(.pc-login) {
   .pc-dialog > header {
     padding: 17px 18px 14px;
   }
-  .pc-dialog footer {
+  .pc-dialog footer:not(:where(.pc-modal-body footer)) {
     padding: 13px 18px;
   }
   .pc-dialog h2 {
@@ -1349,16 +868,10 @@ body:has(.pc-login) {
   .pc-dialog button {
     min-height: 40px;
   }
-  .pc-metrics {
-    gap: 10px 14px;
-  }
   .pc-message {
     width: max-content;
     bottom: 14px;
     font-size: 12px;
-  }
-  .pc-list .pc-card {
-    display: block;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1370,30 +883,6 @@ body:has(.pc-login) {
 }
 
 /* Compact project cards: identity, entry and actions stay close together. */
-.pc-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(255px, 100%), 1fr));
-  gap: 10px;
-  align-items: start;
-}
-.pc-card {
-  padding: 10px 12px;
-}
-.pc-card-top {
-  min-height: 18px;
-  gap: 7px;
-  font-size: 11.5px;
-}
-.pc-card-top > span:last-child {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-.pc-card-top .pc-code {
-  max-width: 100px;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: 11.5px;
-}
 .pc-card-select {
   min-width: 0;
   gap: 6px;
@@ -1403,42 +892,6 @@ body:has(.pc-login) {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100px;
-}
-.pc-card-identity {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-  min-width: 0;
-  min-height: 26px;
-}
-.pc-card .pc-card-identity h3 {
-  min-width: 0;
-  flex: 0 1 auto;
-  font-size: 14px;
-  line-height: 20px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin: 0;
-}
-.pc-card .pc-card-identity .pc-status {
-  position: static;
-  min-height: 22px;
-  flex-shrink: 0;
-  padding: 2px 7px;
-  font-size: 11px !important;
-  margin: 0 0 0 auto;
-}
-.pc-card p.pc-card-description {
-  min-width: 0;
-  max-width: 40%;
-  margin: 0;
-  font-size: 12px;
-  line-height: 17px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .pc-address {
   display: flex;
@@ -1556,85 +1009,7 @@ body:has(.pc-login) {
 }
 
 /* Base the labels and overflow menu on the toolbar's actual width, including in split views. */
-.pc-card-actions {
-  position: relative;
-  container: pc-actions / inline-size;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 8px;
-  min-width: 0;
-  --pc-action-size: 32px;
-}
-.pc-card-actions > :is(.pc-more, .resource-copy) {
-  display: flex;
-  min-width: 0;
-  flex-wrap: nowrap;
-}
-.pc-card-actions > button,
-.pc-card-actions > :is(.pc-more, .resource-copy) > button {
-  display: inline-flex;
-  flex: none;
-  justify-content: center;
-  align-items: center;
-  gap: 4px;
-  padding: 0 8px;
-  margin: 0;
-  min-width: var(--pc-action-size);
-  height: var(--pc-action-height, var(--pc-action-size));
-  min-height: var(--pc-action-height, var(--pc-action-size));
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  color: var(--text);
-  background: var(--soft);
-  font: 500 12px/1 var(--font-ui);
-  white-space: nowrap;
-}
-.pc-card-actions .pc-monitor-link { display: inline-flex; align-items: center; gap: 4px; }
-.pc-card-actions > :is(.pc-copy-address, .pc-edit, .pc-delete),
-.pc-card-actions > .pc-more > button { width: var(--pc-action-size); padding: 0; color: var(--muted); }
-.pc-card-actions > .pc-copy-address { margin-inline-start: auto; }
-.pc-card-actions > .pc-probe[data-state=online] { color: var(--success); background: var(--success-tint); border-color: color-mix(in srgb, var(--success) 38%, var(--line)); }
-.pc-card-actions > .pc-probe[data-state=error] { color: var(--error); background: var(--error-tint); border-color: color-mix(in srgb, var(--error) 38%, var(--line)); }
-.pc-card-actions > .pc-probe[data-state=pending] { opacity: 1; color: var(--accent); }
-.pc-card-actions button:not(:disabled, [data-state]):is(:hover, :focus-visible, [aria-expanded=true]) { color: var(--accent); border-color: var(--accent); background: var(--tint); }
-.pc-card-actions .pc-delete:not(:disabled):is(:hover, :focus-visible) { color: var(--error); border-color: var(--error); background: var(--error-tint); }
-.pc-card-actions .pc-more .action-popover button { display: flex; align-items: center; gap: 8px; min-height: 34px; }
-.pc-card-actions .pc-more .action-popover .pc-overflow-action { display: none; }
-.pc-card-actions .resource-copy.compact input { max-width: min(62vw, 80cqi); width: min(240px, 80cqi); }
-@container pc-actions (width < 504px) {
-  .pc-card-actions > .text-button, .pc-card-actions > .resource-copy > button {
-    padding: 0;
-    width: var(--pc-action-size);
-  }
-  .pc-monitor-link > span, .pc-card-actions .resource-copy button > span {
-    position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
-  }
-}
-@container pc-actions (width < 376px) {
-  .pc-card-actions > .pc-open, .pc-card-actions > .pc-probe { padding: 0 4px; }
-}
-@container pc-actions (width < 352px) {
-  .pc-card-actions > .pc-open, .pc-card-actions > .pc-probe { padding: 0; width: var(--pc-action-size); }
-  .pc-card-actions > :is(.pc-open, .pc-probe) span { display: none; }
-}
-@container pc-actions (width < 284px) {
-  .pc-card-actions > :is(.pc-edit, .pc-delete) { display: none; }
-  .pc-card-actions .pc-more .action-popover .pc-overflow-action { display: flex; }
-}
-@container pc-actions (width < 218px) {
-  .pc-card-actions > *, .pc-card-actions > :is(.pc-more, .resource-copy) > button { --pc-action-size: calc((100cqi - 20px) / 6); }
-}
 @media (pointer: coarse), (max-width: 640px) {
-  @container pc-actions (width < 460px) {
-    .pc-card-actions > :is(.pc-edit, .pc-delete) { display: none; }
-    .pc-card-actions .pc-more .action-popover .pc-overflow-action { display: flex; }
-    .pc-card-actions > *, .pc-card-actions > :is(.pc-more, .resource-copy) > button {
-      --pc-action-size: min(44px, (100cqi - 20px) / 6);
-      --pc-action-height: 44px;
-    }
-    .pc-card-actions .pc-more .action-popover button { min-height: 44px; }
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-display-mode=performance]) .pc-probe-result { animation: pc-probe-in 160ms ease-out; }
@@ -1642,16 +1017,11 @@ body:has(.pc-login) {
 }
 @keyframes pc-probe-in { from { opacity: 0; transform: translateY(3px); } }
 @keyframes pc-probe-spin { to { transform: rotate(360deg); } }
-.pc-list .pc-card { padding: 10px 12px; gap: 0 20px; }
-.pc-list .pc-card-identity { grid-column: 1; grid-row: 2; }
-.pc-list .pc-address { grid-column: 2; grid-row: 2; }
-.pc-list .pc-card-actions { grid-column: 2; grid-row: 3; }
 
 .pc-missing-variables { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:9px; background:var(--soft); font-size:12px; line-height:1.7; }
 .pc-missing-variables>span { flex:1; min-width:180px; }
 .pc-missing-variables strong,.pc-repair-variable { color:var(--error); }
-.project-center .pc-heading { position: relative; }
-.pc-heading .pc-probe-progress {
+.project-directory .pc-probe-progress {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
@@ -1679,13 +1049,13 @@ body:has(.pc-login) {
 .project-center .pc-probe-progress[data-state=error] { border-inline-start-color: var(--error); }
 .pc-probe-progress[data-state=online] > div > span { color: var(--success); }
 .pc-probe-progress[data-state=error] > div > span { color: var(--error); }
-
-.pc-environment { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
-.pc-environment > div:first-child { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-.pc-entry-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.pc-entry-actions button { min-height: 36px; }
-.pc-entry-actions:empty { display: none; }
 .pc-selection:not(.pc-bulk) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block: 8px; color: var(--muted); font-size: 12px; }
-.pc-content :is(.pc-toolbar, .pc-selection)[hidden], .project-center :is(.pc-toolbar, .pc-selection)[hidden] { display: none; }
 
 .config-restore-notice { display: block; overflow-wrap: anywhere; margin-block: 4px; }
+
+.pc-dialog.config-storage-dialog > header > div:first-child,
+.sharing-panel .pc-dialog > header > div:first-child {
+  display:grid; gap:4px 9px; grid-template-columns:auto minmax(0,1fr); align-items:center;
+}
+:is(.config-storage-dialog,.sharing-panel) .pc-dialog-icon { display:flex; color:var(--accent); }
+:is(.config-storage-dialog,.sharing-panel) :is(.pc-draft-state,.pc-inline-feedback) { grid-column:1/-1; }

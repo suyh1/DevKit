@@ -1,3 +1,4 @@
+import { observeServiceExit } from './jar-runtime.mjs';
 import { readFile, writeFile, mkdir, unlink, lstat } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -172,6 +173,7 @@ try {
       const child = spawn(executable, argv, { cwd, env, detached: true, windowsHide: true, shell: false, stdio: [item.logMode === 'console' ? 'pipe' : 'ignore', item.logMode !== 'silent' ? 'pipe' : 'ignore', item.logMode !== 'silent' ? 'pipe' : 'ignore', ...(job ? ['ipc'] : [])] });
       child.stdin?.on('error', () => {});
       currentDrain = new Promise(resolve => child.once('close', resolve));
+      const observation = observeServiceExit(child, job);
       let exit;
       for (const stream of [child.stdout, child.stderr].filter(Boolean)) {
         const decoder = new StringDecoder('utf8');
@@ -191,7 +193,7 @@ try {
         if (phase === 'running' && desired) void serialize(async () => { if (currentChild === child && phase === 'running' && desired) schedule(exit); });
       });
       const businessPid = await waitForLaunch(child, job);
-      currentChild = child; return { pid: child.pid, businessPid, exit: () => exit };
+      currentChild = child; return { pid: child.pid, businessPid, exit: () => exit, ...observation };
     },
   });
   const state = await manager.request('get'); await manager.request('upsert', { revision: state.revision, instance: item });

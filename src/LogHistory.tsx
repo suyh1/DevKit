@@ -36,6 +36,7 @@ export function LogHistory({ source, close }: { source: LogSource; close: () => 
     [page, result] = useState<Page>(),
     [busy, working] = useState(false),
     [message, note] = useState('');
+  const previewButton = useRef<HTMLButtonElement>(null);
   const seq = useRef(0),
     ticket = useRef(''),
     list = useRef<HTMLDivElement>(null);
@@ -61,20 +62,17 @@ export function LogHistory({ source, close }: { source: LogSource; close: () => 
     working(true);
     note('');
     try {
-      const { history } = await logsRequest<{ history: Plan | Page | { text: string } }>(
-        op === 'export' ? 'export' : 'read',
-        {
-          sources: [{ id: source.id }],
-          history: {
-            op: op === 'export' ? 'page' : op,
-            keyword,
-            from: from ? new Date(from).toISOString() : undefined,
-            to: to ? new Date(to).toISOString() : undefined,
-            ticket: ticket.current,
-            page: index,
-          },
+      const { history } = await logsRequest<{ history: Plan | Page | { text: string } }>(op === 'export' ? 'export' : 'read', {
+        sources: [{ id: source.id }],
+        history: {
+          op: op === 'export' ? 'page' : op,
+          keyword,
+          from: from ? new Date(from).toISOString() : undefined,
+          to: to ? new Date(to).toISOString() : undefined,
+          ticket: ticket.current,
+          page: index,
         },
-      );
+      });
       if (n !== seq.current) {
         if ('ticket' in history) cancel(history.ticket);
         return;
@@ -100,8 +98,12 @@ export function LogHistory({ source, close }: { source: LogSource; close: () => 
       }
     } catch (e) {
       if (n === seq.current) {
-        reset();
-        note((e as Error).message);
+        const reason = (e as Error).message;
+        if (op !== 'export' || /过期|失效|重新预览/.test(reason)) {
+          reset();
+          requestAnimationFrame(() => previewButton.current?.focus());
+        }
+        note(reason);
       }
     } finally {
       if (n === seq.current) working(false);
@@ -158,7 +160,7 @@ export function LogHistory({ source, close }: { source: LogSource; close: () => 
               }}
             />
           </label>
-          <button className="secondary-button" disabled={busy || (!keyword.trim() && !from && !to)}>
+          <button ref={previewButton} className="secondary-button" disabled={busy || (!keyword.trim() && !from && !to)}>
             预览文件
           </button>
         </form>
@@ -176,9 +178,7 @@ export function LogHistory({ source, close }: { source: LogSource; close: () => 
                     <strong>{f.name}</strong> · {bytes(f.size)}
                     {c && (
                       <div>
-                        {c.read
-                          ? '读取 ' + bytes(c.read) + '，' + display(c.from) + ' 至 ' + display(c.to)
-                          : '未读取或空文件'}
+                        {c.read ? '读取 ' + bytes(c.read) + '，' + display(c.from) + ' 至 ' + display(c.to) : '未读取或空文件'}
                         {c.offset > 0 && ' · 前 ' + bytes(c.offset) + ' 未检查'}
                       </div>
                     )}
@@ -205,11 +205,7 @@ export function LogHistory({ source, close }: { source: LogSource; close: () => 
               </strong>
               {pages > 1 && (
                 <>
-                  <button
-                    className="secondary-button"
-                    disabled={!page.page}
-                    onClick={() => void run('page', page.page - 1)}
-                  >
+                  <button className="secondary-button" disabled={!page.page} onClick={() => void run('page', page.page - 1)}>
                     上一页
                   </button>
                   <button
@@ -222,9 +218,14 @@ export function LogHistory({ source, close }: { source: LogSource; close: () => 
                 </>
               )}
               {!!page.total && canExportLogs() && (
-                <button className="secondary-button" onClick={() => void run('export', page.page)}>
-                  另存本页与上下文 TXT
-                </button>
+                <>
+                  <small>
+                    第 {page.page + 1} 页 · {page.results.length} 组 · 已脱敏
+                  </small>
+                  <button className="secondary-button" onClick={() => void run('export', page.page)}>
+                    另存本页与上下文 TXT
+                  </button>
+                </>
               )}
             </>
           ) : plan ? (

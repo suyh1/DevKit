@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { initialState, resolveProject, type Project } from '../shared/projects.mjs';
-import { filterProjects, indexProjects, probeBatches, projectDraftError, projectsPerPage } from './project-directory';
+import { profilePresentation, filterProjects, indexProjects, probeBatches, projectDraftError, projectsPerPage } from './project-directory';
 
 function sample() {
   const state = initialState();
@@ -88,4 +88,21 @@ it('cancels the correct desktop probe request without sending AbortSignal over I
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+
+describe('项目档案入口', () => {
+  it('单档直显，可容纳的 2–5 份横排，6 份起默认展开', () => {
+    expect(profilePresentation(1,false,true,'auto')).toBe('name');
+    for (const count of [2,3,4,5]) expect(profilePresentation(count,false,true,'auto')).toBe('inline');
+    for (const count of [6,30]) expect(profilePresentation(count,false,true,'auto')).toBe('sidebar');
+  });
+  it('按实测宽度、手动折叠和窄窗模式切换，允许少量档案主动展开', () => {
+    expect(profilePresentation(2,false,false,'auto')).toBe('sidebar');
+    expect(profilePresentation(3,false,true,'expand')).toBe('sidebar');
+    expect(profilePresentation(3,false,true,'collapse')).toBe('inline');
+    expect(profilePresentation(3,false,false,'collapse')).toBe('picker');
+    expect(profilePresentation(30,false,true,'collapse')).toBe('picker');
+    for (const count of [1,3,5,6,30]) expect(profilePresentation(count,true,true,'expand')).toBe('picker');
+  });
 });

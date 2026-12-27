@@ -32,7 +32,7 @@ export default function ServiceProjects({ service, close }: { service: JarInstan
       try { setState(await projectRequest<ProjectState>('get')); } catch { /* Allow reopening after reconnect. */ }
     } finally { setBusy(false); }
   }
-  return <Modal title="关联项目" description={service.name} close={close} busy={busy}>
+  return <Modal title="关联项目" closeLabel="关闭关联项目" description={service.name} close={close} busy={busy}>
     {editable && <CreateRelated from="jar" page="projects" resource={service.id} beforeOpen={() => { close(); return true; }}>新建关联项目</CreateRelated>}
     {error && <p role="alert" className="pc-error">{error}</p>}
     {!state && !error && <Skeleton kind="list" label="正在读取项目…" />}
@@ -41,7 +41,8 @@ export default function ServiceProjects({ service, close }: { service: JarInstan
       if (!projects.length) return null;
       return <section key={profile.id} className="service-projects"><h3>{profile.name}</h3><ul>{projects.map(project => {
         const linked = projectResourceIds(project.resources, 'jar').includes(service.id);
-        return <li key={project.id}><strong>{project.name}</strong>
+        return <li key={project.id}><strong>{project.name}<small>{profile.name}</small></strong>
+          {linked && <span className="success-text">已关联</span>}
           <RelatedLink page="projects" id={profile.id + ':' + project.id} onOpen={close}>查看项目</RelatedLink>
           {editable && <button className="secondary-button" disabled={busy}
             onClick={() => void associate(profile.id, project.id, !linked)}>{linked ? '解除关联' : '关联项目'}</button>}

@@ -255,7 +255,7 @@ test('Linux upgrade can reopen and stop services launched by the unlinked runtim
   }
 });
 
-test('Linux verifies a surviving business group and can force-stop it after its leader exits', { skip: process.platform !== 'linux' }, async () => {
+test('Linux verifies a surviving business group and can force-stop it after its leader exits', { skip: process.platform !== 'linux' }, async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'devkit-orphan-')));
   const dependencies = { supervised: false };
   let manager = await createJarManager(root, dependencies), group;
@@ -269,7 +269,12 @@ test('Linux verifies a surviving business group and can force-stop it after its 
     const command = command => manager.request('command', { id: item.id, command });
     const { status } = await command('start');
     group = status.businessPid;
-    const child = Number(await readFile(path.join(root, 'ready'), 'utf8'));
+    // The entry may be running while its child is still installing its TERM handler.
+    const child = await t.waitFor(async () => {
+      const value = await readFile(path.join(root, 'ready'), 'utf8');
+      assert.match(value, /^[1-9]\d*$/);
+      return Number(value);
+    }, { timeout: 5000 });
     process.kill(status.pid, 'SIGKILL');
     for (let n = 0; n < 50 && await inspectJava(status.pid); n++) await delay(20);
     const identityFile = status.identityPath, identity = JSON.parse(await readFile(identityFile));

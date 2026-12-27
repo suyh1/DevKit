@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const net = require("node:net");
-const { BrowserWindow } = require("electron");
+const { BrowserWindow, dialog } = require("electron");
 
 module.exports = async function checkProjects(window, output, staging) {
   window.webContents.setBackgroundThrottling(false);
@@ -27,6 +27,21 @@ module.exports = async function checkProjects(window, output, staging) {
     throw new Error(`Project UI condition not met: ${expression}`);
   };
   const click = async (text) => {
+    if (text === '刷新') {
+      await js('document.querySelector(".pc-refresh").click()');
+      await wait(window.webContents,'!document.querySelector(".pc-busy")');
+      return;
+    }
+    if (text === '备份与恢复') {
+      await js('document.querySelector(".pc-data > button").click()');
+      await wait(window.webContents,'!!document.querySelector(".pc-data [popover]:popover-open")');
+      await js(`[...document.querySelectorAll('.pc-data [popover] button')].find(button => button.textContent.includes('备份与恢复')).click()`);
+      await wait(window.webContents,'!!document.querySelector("dialog[open] .pc-backup-create")');
+      return;
+    }
+    if (text === '删除档案' || text === '复制档案') {
+      await js('document.querySelector(".pc-profile-tools > button").click()');
+    }
     const expression = `[...([...document.querySelectorAll('dialog:modal')].at(-1) || document).querySelectorAll('button')].find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(text)})`;
     await wait(
       window.webContents,
@@ -35,6 +50,14 @@ module.exports = async function checkProjects(window, output, staging) {
     await js(`${expression}.click()`);
     await wait(window.webContents, '!document.querySelector(".project-workspace .pc-busy")');
   };
+  async function projectAction(name, action) {
+    const card = `[...document.querySelectorAll(".pc-card")].find(el => el.querySelector("h3").textContent === ${JSON.stringify(name)})`;
+    const button = `${card}.querySelector(".pc-more [popover]:popover-open .pc-" + ${JSON.stringify(action)})`;
+    await js(card + '.querySelector(".pc-more > button").click()');
+    await wait(window.webContents, button + '?.checkVisibility()');
+    await js(button + '.click()');
+    await wait(window.webContents, '!!document.querySelector("dialog[open]")');
+  }
   const field = (label, value) =>
     js(
       `{ const input = [...document.querySelectorAll('dialog[open] label')].find(label => label.querySelector('span')?.textContent === ${JSON.stringify(label)}).querySelector('input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input',{bubbles:true})); }`,
@@ -71,12 +94,12 @@ module.exports = async function checkProjects(window, output, staging) {
   await require('./navigation-helpers.cjs')(window).openWorkspace('项目中心');
   await wait(
     window.webContents,
-    '!!document.querySelector(".project-workspace .pc-heading")',
+    '!!document.querySelector(".project-workspace .pc-directory-head")',
   );
   await click("刷新");
   await wait(
     window.webContents,
-    'document.querySelector(".project-workspace .pc-environment h2")?.textContent === "开发环境"',
+    'document.querySelector(".project-workspace .pc-current-profile strong, h2.pc-current-profile")?.textContent === "开发环境"',
   );
   const monitorFixture = await js(`(async () => {
     const state = (await window.devkitMonitor.request('get')).data;
@@ -101,14 +124,58 @@ module.exports = async function checkProjects(window, output, staging) {
   await click("＋ 添加参数");
   await aria("参数 1 名称", "lang");
   await aria("参数 1 值", "中文");
-  await js(`[...document.querySelectorAll('dialog[open] summary')].find(node => node.textContent === '关联运维资源').click()`);
+  await js(`[...document.querySelectorAll('dialog[open] summary')].find(node => node.textContent.startsWith('关联运维资源')).click()`);
   await wait(window.webContents,`!!document.querySelector('dialog[open] option[value="project-overview-fixture"]')`);
   await js(`{const select=document.querySelector('dialog[open] option[value="project-overview-fixture"]').parentElement;select.value='project-overview-fixture';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+  // Hold only the saved form's exit animation. In a fast round trip its
+  // deferred unmount previously stole focus after returning to the card.
+  await js(`(() => {
+    const form = document.querySelector('dialog[open]');
+    const animate = form.animate;
+    form.animate = function (...args) {
+      const motion = animate.apply(this, args);
+      if (this.inert) {
+        window.projectFormExit = motion;
+        motion.pause();
+      }
+      return motion;
+    };
+  })()`);
   await click("保存项目定义");
   await wait(window.webContents,'!!document.querySelector(".pc-card-actions") && !document.querySelector("dialog[open]")');
-  await click('运维总览');
-  await wait(window.webContents,'document.querySelector("dialog[open] h2")?.textContent.includes("运维总览") && !!document.querySelector("dialog[open] .devkit-bento")');
-  await wait(window.webContents,'document.querySelector("dialog[open] .devkit-bento")?.textContent.includes("入口运行状态") && document.querySelector("dialog[open] .devkit-bento")?.textContent.includes("已暂停")');
+  async function openMonitor() {
+    await js('document.querySelector(".pc-overview-trigger").click()');
+    await wait(window.webContents,'document.querySelector("dialog[open] h2")?.textContent.includes("运维总览") && !!document.querySelector("dialog[open] .devkit-bento")');
+    await wait(window.webContents,'document.querySelector("dialog[open] .devkit-bento")?.textContent.includes("入口运行状态") && document.querySelector("dialog[open] .devkit-bento")?.textContent.includes("已暂停")');
+    await click("打开监控项");
+    await wait(window.webContents, 'document.querySelector(".project-return")?.textContent.includes("管理控制台") && document.querySelector("#panel-monitor:not([hidden])") !== null');
+  }
+  await openMonitor();
+  const onOverview = 'document.activeElement === document.querySelector("#panel-projects:not([hidden]) .pc-overview-trigger")';
+  await js('document.querySelector(".project-return").click()');
+  await wait(window.webContents, onOverview);
+  await js('window.projectFormExit?.finish(); delete window.projectFormExit');
+  await js('new Promise(resolve => setTimeout(resolve, 250))');
+  await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  assert.equal(await js(onOverview), true, 'saved form cleanup moved focus away from the overview');
+  assert.equal(await js(`(() => {
+    const box = document.activeElement.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight;
+  })()`), true);
+  await openMonitor();
+  await js('document.querySelector(".project-return").click(); document.querySelector("[data-search-capsule]").focus()');
+  await wait(window.webContents, '!!document.querySelector("#panel-projects:not([hidden])")');
+  await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  assert.equal(await js('document.activeElement === document.querySelector("[data-search-capsule]")'), true, 'return stole a later focus choice');
+  await openMonitor();
+  await js('document.querySelector(".project-return").focus(); document.activeElement.click()');
+  await wait(window.webContents, onOverview);
+  await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  await wait(window.webContents, 'getComputedStyle(document.querySelector("#panel-projects .pc-card")).opacity === "1"');
+  assert.equal(await js(onOverview), true);
+  await fs.writeFile(path.join(output, 'w103-monitor-return.png'), (await window.webContents.capturePage()).toPNG());
+  await js('document.activeElement.click()');
+  await wait(window.webContents, 'document.querySelector("dialog[open] .devkit-bento")?.textContent.includes("入口运行状态")');
   await js('document.querySelector("dialog[open] button[aria-label]").click()');
   await wait(
     window.webContents,
@@ -119,9 +186,7 @@ module.exports = async function checkProjects(window, output, staging) {
     await wait(window.webContents, 'document.querySelector(".pc-profiles")?.checkVisibility()');
   }
   await openProfiles();
-  await js(
-    `document.querySelector('button[aria-label="新建配置档案"]').click()`,
-  );
+  await click('新建档案');
   await field("档案名称", "测试环境");
   await field("说明", "共享测试服务器");
   await click("＋ 添加变量");
@@ -145,24 +210,50 @@ module.exports = async function checkProjects(window, output, staging) {
   const comparisonSize = window.getSize(), comparisonMinimum = window.getMinimumSize();
   window.setMinimumSize(360, 600); window.setContentSize(390, 700);
   await wait(window.webContents, 'innerWidth <= 400');
-  await js('document.querySelector(".selected-profiles button").click()');
   assert.ok(await js(`(() => {
-    const result = document.querySelector('.pc-comparison');
-    const labels = result.querySelectorAll('tbody tr:first-child .pc-compare-profile');
-    return labels.length === 2 && [...labels].every(label => label.offsetHeight > 0) &&
-      result.scrollWidth <= result.clientWidth + 1 && result.scrollHeight <= result.clientHeight + 1;
-  })()`), 'Narrow comparison keeps both named values in the same reading column');
+    const result = document.querySelector('.pc-comparison'), scroll = result.querySelector('.pc-compare-scroll');
+    const headers = scroll.querySelectorAll('thead th');
+    const start = headers[0].getBoundingClientRect().left;
+    scroll.scrollLeft = scroll.scrollWidth;
+    return headers.length === 3 && [...headers].every(label => label.offsetHeight > 0) &&
+      scroll.scrollLeft > 0 && Math.abs(headers[0].getBoundingClientRect().left - start) < 1 &&
+      result.scrollWidth <= result.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth;
+  })()`), '对比列独立横滚，首列保持可读且外层无横滚');
   window.setSize(...comparisonSize); window.setMinimumSize(...comparisonMinimum);
+  await click('下一处差异');
+  const differenceFocused = 'document.activeElement?.matches(".pc-comparison tr[aria-current=true]")';
+  await wait(window.webContents, differenceFocused);
+  const saveComparison = 'document.querySelector(".pc-compare-dialog[open] footer .secondary-button")';
+  const picker = dialog.showSaveDialog;
+  const comparisonPath = path.join(output, 'scheme-comparison.json');
+  try {
+    for (const canceled of [true, false]) {
+      dialog.showSaveDialog = async () => ({ canceled, filePath: canceled ? undefined : comparisonPath });
+      await js(`{ const button = ${saveComparison}; button.focus(); button.click(); }`);
+      await wait(window.webContents, differenceFocused);
+      await wait(window.webContents, `document.querySelector(".pc-compare-dialog .pc-inline-feedback")?.textContent.includes(${JSON.stringify(canceled ? '已取消保存' : comparisonPath)})`);
+      if (canceled) {
+        await assert.rejects(fs.access(comparisonPath));
+        await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        await fs.writeFile(path.join(output, 'w121-comparison-return.png'), (await window.webContents.capturePage()).toPNG());
+      }
+    }
+    const report = JSON.parse(await fs.readFile(comparisonPath, 'utf8'));
+    assert.equal(report.profiles.length, 2);
+    assert.ok(report.projects.length > 0);
+  } finally {
+    dialog.showSaveDialog = picker;
+  }
   await click('关闭'); await wait(window.webContents, '!document.querySelector("dialog[open]")');
-  // Delete is directly available, with cancel and profile-local removal.
+  // Deletion stays local to the profile and can be cancelled from the card menu.
   await click('添加项目'); await field('项目名称', '待删除项目'); await field('唯一编码', 'delete-me');
   await field('HTTP(S) 地址模板', 'https://example.test/delete'); await click('保存项目定义');
   await wait(window.webContents, '!document.querySelector("dialog[open]") && document.querySelectorAll(".pc-card").length === 2');
-  await js(`document.querySelector('button[aria-label="删除 待删除项目"]').click()`);
+  await projectAction('待删除项目', 'delete');
   await wait(window.webContents, 'document.querySelector("dialog[open] h2")?.textContent.includes("删除项目")');
   await click('取消'); await wait(window.webContents, '!document.querySelector("dialog[open]")');
   assert.equal((await ipc('get')).profiles[1].projects.length, 2);
-  await js(`document.querySelector('button[aria-label="删除 待删除项目"]').click()`);
+  await projectAction('待删除项目', 'delete');
   await click('确认删除'); await wait(window.webContents, '!document.querySelector("dialog[open]") && document.querySelectorAll(".pc-card").length === 1');
   assert.equal((await ipc('get')).profiles[0].projects.length, 1);
   // Batch deletion includes filtered selections, keeps other profiles and backs up once.
@@ -197,8 +288,9 @@ module.exports = async function checkProjects(window, output, staging) {
           const cards = await require('./project-card-layout.cjs')(js);
           if (style === 'default' && mode === 'light' && width === 375) {
             await js(`document.querySelector('.pc-more > button').click()`);
-            await wait(window.webContents, `document.querySelector('.pc-more [popover]:popover-open .pc-overflow-action')?.offsetWidth > 0`);
-            assert.equal(await js(`[...document.querySelectorAll('.pc-more [popover]:popover-open button')].filter(b => b.offsetWidth).length`), 3);
+            await wait(window.webContents, `document.querySelector('.pc-more [popover]:popover-open .pc-delete')?.offsetWidth > 0`);
+            assert.ok(await js(`['.pc-copy-address','.pc-edit','.pc-delete','.resource-copy button'].every(item =>
+              document.querySelector('.pc-more [popover]:popover-open ' + item)?.checkVisibility())`));
             assert.deepEqual(await require('./project-card-layout.cjs')(js), cards);
             await js(`document.querySelector('.pc-more [popover]:popover-open').hidePopover()`);
           }
@@ -218,11 +310,12 @@ module.exports = async function checkProjects(window, output, staging) {
     await js(`document.documentElement.dataset.themeStyle = 'default'; document.documentElement.dataset.theme = 'dark'`);
     window.setContentSize(1440, 1000);
   }
+  await click('选择');
   await js(`[...document.querySelectorAll('.pc-card')].filter(card => card.textContent.includes('批量项目')).forEach(card => card.querySelector('input[type=checkbox]').click())`);
   await wait(window.webContents, 'document.querySelector(".pc-bulk").textContent.includes("已选 2 项")');
   await checkBulkAlignment('selected');
   window.setMinimumSize(...originalMinimum);
-  await js(`{ const input = document.querySelector('.pc-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '批量项目1'); input.dispatchEvent(new Event('input', { bubbles: true })); }`);
+  await js(`{ const input = document.querySelector('.pc-content input[aria-label=搜索项目]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '批量项目1'); input.dispatchEvent(new Event('input', { bubbles: true })); }`);
   await wait(window.webContents, 'document.querySelectorAll(".pc-card").length === 1');
   await click('删除所选');
   await wait(window.webContents, 'document.querySelector("dialog[open]")?.textContent.includes("包含 1 个筛选外")');
@@ -243,7 +336,7 @@ module.exports = async function checkProjects(window, output, staging) {
   assert.equal(afterBatch.profiles[0].projects.some(project => project.id === 'batch-a'), true);
   const snapshotsAfter = await ipc('snapshots');
   assert.notEqual(snapshotsAfter[0].id, snapshotsBefore[0]?.id, 'automatic backup created');
-  await js(`{ const input = document.querySelector('.pc-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); }`);
+  await js(`{ const input = document.querySelector('.pc-content input[aria-label=搜索项目]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); }`);
   await ipc('save', { data: beforeBatch, revision: afterBatch.revision });
   await click('刷新');
   const saved = await ipc("get");
@@ -251,9 +344,7 @@ module.exports = async function checkProjects(window, output, staging) {
   assert.equal(saved.profiles.length, 2);
   assert.equal(saved.profiles[0].projects[0].url, "http://{{host}}:8080/");
   assert.equal(saved.profiles[1].projects[0].url, "https://{{host}}/console");
-  await js(
-    `document.querySelector('button[aria-label="编辑 管理控制台"]').click()`,
-  );
+  await projectAction('管理控制台', 'edit');
   await field("项目名称", "管理控制台草稿");
   await ipc("save", { revision: saved.revision, data: saved });
   await click("保存项目定义");
@@ -318,10 +409,11 @@ module.exports = async function checkProjects(window, output, staging) {
   assert.equal(path.resolve(storage.directory), path.resolve(process.env.DEVKIT_DEV_ROOT, 'configs'));
   assert.equal(JSON.parse(await fs.readFile(path.join(storage.directory, 'projects', 'profile-' + Buffer.from(imported.profiles[1].id).toString('hex') + '.json'),'utf8')).projects[0].name, '团队管理台');
   await click('配置文件');
-  await wait(window.webContents, 'document.querySelector("dialog[open] .pc-path code")?.textContent.endsWith("configs")');
-  await click('知道了');
+  await wait(window.webContents, 'document.querySelector("dialog.config-storage-dialog[open] .config-section code")?.textContent.endsWith("configs")');
+  await js('document.querySelector(".config-storage-dialog[open] > header button").click()');
+  await wait(window.webContents,'!document.querySelector("dialog[open]")');
   // Closing a dirty editor must preserve the draft until explicitly discarded.
-  await js(`document.querySelector('button[aria-label="编辑 团队管理台"]').click()`);
+  await projectAction('团队管理台', 'edit');
   window.focus();
   window.webContents.focus();
   await field('项目名称','尚未保存的名称');
@@ -342,6 +434,7 @@ module.exports = async function checkProjects(window, output, staging) {
   await click('备份当前数据并导入');
   await wait(window.webContents, '!document.querySelector("dialog[open]") && document.querySelectorAll(".project-workspace .pc-card").length===2');
   assert.equal((await ipc('get')).profiles[1].projects.length,2);
+  if (!await js('!!document.querySelector(".pc-selection")')) await click('选择');
   await js(`document.querySelector('input[aria-label="选择 团队管理台"]').click()`);
   await click('停用所选');
   await wait(window.webContents, '!!document.querySelector(\'button[aria-label="启用 团队管理台（仅当前档案）"]\')');
@@ -370,12 +463,12 @@ module.exports = async function checkProjects(window, output, staging) {
   // A copied profile owns independent projects, and deleting it removes only its file.
   await openProfiles();
   await click('复制档案'); await click('保存配置档案');
-  await wait(window.webContents, '!document.querySelector("dialog[open]") && document.querySelector(".pc-environment h2")?.textContent === "测试环境 副本"');
+  await wait(window.webContents, '!document.querySelector("dialog[open]") && document.querySelector(".pc-current-profile strong, h2.pc-current-profile")?.textContent === "测试环境 副本"');
   let copyState = await ipc('get');
   const copiedId = copyState.profiles.find(item => item.name === '测试环境 副本').id;
   const copiedFile = path.join(storage.directory, 'projects', 'profile-' + Buffer.from(copiedId).toString('hex') + '.json');
   assert.equal(JSON.parse(await fs.readFile(copiedFile, 'utf8')).projects.length, 2);
-  await js(`document.querySelector('button[aria-label="编辑 团队管理台"]').click()`);
+  await projectAction('团队管理台', 'edit');
   await field('项目名称', '副本独立入口'); await click('保存项目定义');
   await wait(window.webContents, '!document.querySelector("dialog[open]") && document.querySelector(".pc-card h3")?.textContent === "副本独立入口"');
   copyState = await ipc('get');
@@ -386,8 +479,8 @@ module.exports = async function checkProjects(window, output, staging) {
   await assert.rejects(fs.access(copiedFile));
   await openProfiles();
   await js(`[...document.querySelectorAll('.pc-profile')].find(button => button.querySelector('strong')?.textContent === '测试环境').click()`);
-  await wait(window.webContents, 'document.querySelector(".pc-environment h2")?.textContent === "测试环境"');
-  await js(`document.querySelector('button[aria-label="编辑 团队管理台"]').click()`);
+  await wait(window.webContents, 'document.querySelector(".pc-current-profile strong, h2.pc-current-profile")?.textContent === "测试环境"');
+  await projectAction('团队管理台', 'edit');
   window.show();
   await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
   await js('new Promise(resolve=>setTimeout(resolve,150))');
@@ -409,7 +502,12 @@ module.exports = async function checkProjects(window, output, staging) {
   })()`), 'Keyboard focus scrolls the narrow project form above its fixed actions');
   window.setSize(...editorSize); window.setMinimumSize(...editorMinimum);
   await aria('参数 1 名称','');
-  assert.equal(await js('[...document.querySelectorAll("dialog[open] button")].find(item=>item.textContent.trim()==="保存项目定义").disabled'),true);
+  assert.ok(await js(`(() => {
+    const save = [...document.querySelectorAll("dialog[open] button")].find(item=>item.textContent.trim()==="保存项目定义");
+    return !save.disabled && document.getElementById(save.getAttribute("aria-describedby"))?.textContent.includes("参数");
+  })()`), 'Save explains why it would focus the invalid parameter');
+  await click('保存项目定义');
+  await wait(window.webContents,'document.activeElement.matches("input[name=parameter]")');
   await aria('参数 1 名称','lang');
   await js('document.querySelector("dialog[open]").dispatchEvent(new Event("cancel",{cancelable:true}))');
   await wait(window.webContents, '!document.querySelector("dialog[open]")');
@@ -464,7 +562,7 @@ module.exports = async function checkProjects(window, output, staging) {
     );
     assert.equal(
       await remote.webContents.executeJavaScript(
-        '!document.querySelector(".pc-entry-actions .run-button")',
+        '!document.querySelector(".pc-add-project, .pc-edit, .pc-delete, .pc-profile-tools")',
       ),
       true,
     );
@@ -522,25 +620,38 @@ module.exports = async function checkProjects(window, output, staging) {
       await sizePortal(width);
       const metrics = await remote.webContents.executeJavaScript('({width:innerWidth,scroll:document.documentElement.scrollWidth})');
       assert.ok(metrics.scroll <= metrics.width, `Portal overflow at ${metrics.width}`); responsive.push(metrics);
+      if (width === 375) {
+        // The first profile has one read-only entry. Its filters are intentionally absent.
+        assert.ok(await remote.webContents.executeJavaScript(
+          'document.querySelectorAll(".pc-viewer .pc-card").length === 1 && !document.querySelector(".pc-viewer .pc-directory-toolbar")',
+        ));
+        await remote.webContents.executeJavaScript('document.querySelector(".pc-profile-switch").click()');
+        await wait(remote.webContents, 'document.querySelectorAll(".pc-profile-dialog[open] .pc-profile").length === 2');
+        await remote.webContents.executeJavaScript('document.querySelectorAll(".pc-profile-dialog[open] .pc-profile")[1].click()');
+        await wait(remote.webContents, 'document.querySelectorAll(".pc-viewer .pc-card").length === 2 && document.querySelector(".pc-card h3")?.textContent === "团队管理台"');
+        await wait(remote.webContents, 'document.activeElement === document.querySelector(".pc-profile-switch[aria-expanded=false]")');
+      }
       if (width <= 390) {
-        const toggle = '[...document.querySelectorAll(".pc-viewer button")].find(b => b.textContent.includes("筛选与排序"))';
+        const toggle = 'document.querySelector(".pc-viewer .pc-refine > button")';
         await wait(remote.webContents, '!!(' + toggle + ')');
         assert.equal(await remote.webContents.executeJavaScript(toggle + '.getAttribute("aria-expanded")'), 'false');
         await remote.webContents.executeJavaScript(toggle + '.click()');
-        await wait(remote.webContents, '!!document.querySelector(\'[aria-label="项目排序"]\')');
-        await remote.webContents.executeJavaScript("document.querySelector('.pc-profile-switch[aria-expanded=false]')?.click()");
-        assert.equal(await remote.webContents.executeJavaScript('document.querySelectorAll(".pc-profiles .pc-profile").length'), 2);
+        await wait(remote.webContents, '!!document.querySelector(".pc-refine :popover-open select[aria-label=项目排序]")');
         assert.ok(await remote.webContents.executeJavaScript(`(() => {
           const sort = document.querySelector('[aria-label="项目排序"]');
-          return sort.querySelectorAll('button').length === 3 && sort.scrollWidth <= sort.clientWidth + 1;
+          return sort.options.length === 3 && sort.scrollWidth <= sort.clientWidth + 1;
         })()`), 'All project sort options fit on narrow screens');
         await remote.webContents.executeJavaScript(toggle + '.click()');
-        await wait(remote.webContents, '!document.querySelector(\'[aria-label="项目排序"]\')');
+        await wait(remote.webContents, '!document.querySelector(".pc-refine :popover-open")');
+        await remote.webContents.executeJavaScript("document.querySelector('.pc-profile-switch[aria-expanded=false]').click()");
+        await wait(remote.webContents, 'document.querySelectorAll("dialog[open] .pc-profiles .pc-profile").length===2');
         const spareHeight = await remote.webContents.executeJavaScript(`(() => {
           const profiles = document.querySelector('.pc-profiles');
           const last = profiles.querySelectorAll('.pc-profile');
           return profiles.getBoundingClientRect().bottom - last[last.length - 1].getBoundingClientRect().bottom;
         })()`);
+        await remote.webContents.executeJavaScript('document.querySelector(".pc-profile-dialog[open] header button").click()');
+        await wait(remote.webContents,'!document.querySelector("dialog[open]")');
         assert.ok(spareHeight <= 24, `Two readonly profiles fit their content at ${width}px: ${spareHeight}px trailing space`);
       }
     }
@@ -566,21 +677,27 @@ module.exports = async function checkProjects(window, output, staging) {
     await ipc('save', { revision: few.revision, data: { ...few, profiles: [...few.profiles, ...extraProfiles] } });
     const lastName = extraProfiles.at(-1).name;
     const remoteJs = code => remote.webContents.executeJavaScript(code);
-    await remoteJs('[...document.querySelectorAll(".pc-actions button")].find(b => b.textContent.trim() === "刷新").click()');
+    await remoteJs('document.querySelector(".pc-refresh").click()');
+    await wait(remote.webContents, '!document.querySelector(".pc-busy")');
+    await remoteJs('document.querySelector(".pc-profile-switch").click()');
     await wait(remote.webContents, 'document.querySelector(".pc-profiles")?.textContent.includes(' + JSON.stringify(lastName) + ')');
+    await remoteJs('document.querySelector(".pc-profile-dialog[open] header button").click()');
     for (const width of [375, 390]) {
       await sizePortal(width);
       await remoteJs("document.querySelector('.pc-profile-switch[aria-expanded=false]')?.click()");
+      await wait(remote.webContents, '!!document.querySelector("dialog[open] .pc-profiles")');
       assert.ok(await remoteJs(`(() => {
         const profiles=document.querySelector('.pc-profiles');
         const choices=profiles.querySelectorAll('.pc-profile');
         const last=choices[choices.length-1];
-        last.scrollIntoView({block:'nearest'}); last.click();
-        const shell = profiles.closest('.pc-shell');
-        return last.getBoundingClientRect().bottom <= shell.getBoundingClientRect().bottom + 1;
+        last.scrollIntoView({block:'nearest', behavior:'instant'});
+        const shell = profiles.querySelector('.pc-profile-results');
+        const visible = last.getBoundingClientRect().bottom <= shell.getBoundingClientRect().bottom + 1;
+        last.click();
+        return visible;
       })()`), '末项档案应可滚动到可视区域');
       await wait(remote.webContents, 'document.querySelector(".pc-profile-switch[aria-expanded=false]") === document.activeElement');
-      await wait(remote.webContents, 'document.querySelector(".pc-environment h2").textContent === ' + JSON.stringify(lastName));
+      await wait(remote.webContents, 'document.querySelector(".pc-current-profile strong, h2.pc-current-profile").textContent === ' + JSON.stringify(lastName));
     }
     window.show();
     await js("new Promise(resolve=>setTimeout(resolve,200))");
@@ -593,6 +710,6 @@ module.exports = async function checkProjects(window, output, staging) {
     await ipc("stop");
   }
   console.log(
-    "Project center smoke passed: real independent profile CRUD, direct deletion, scheme comparison, import preview, snapshots, conflict draft retention, browser cookie login, readonly access, toolkit resource isolation and responsive portal.",
+    "Project center smoke passed: real independent profile CRUD, card menu deletion, scheme comparison, import preview, snapshots, conflict draft retention, browser cookie login, readonly access, toolkit resource isolation and responsive portal.",
   );
 };

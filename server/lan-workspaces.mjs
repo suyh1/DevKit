@@ -430,6 +430,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
     if (host.localDevice && (web || action !== 'terminal-open')) throw new Error('请选择桌面端设备会话。');
     if (action === 'wake') return wakeHost(host);
     if (action === 'diagnose') return diagnoseHost(host, {
+      local: !web,
       profile: profiles()[host.mode],
       openSsh: options => openHost(host, options),
       openShare: () => connection(host, owner),

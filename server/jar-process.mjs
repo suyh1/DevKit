@@ -1,3 +1,4 @@
+import { observeServiceExit } from './jar-runtime.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile, readlink, realpath, stat, access } from 'node:fs/promises';
@@ -215,11 +216,12 @@ export function waitForLaunch(child, job) {
 }
 export async function launchJar(executable, args, cwd, output, env = process.env, job = false) {
   const child = spawn(executable, args, { cwd, env: job ? { ...env, ELECTRON_RUN_AS_NODE: '1' } : env, detached: true, windowsHide: true, stdio: ['ignore', output ?? 'ignore', output ?? 'ignore', ...(job ? ['ipc'] : [])], shell: false });
+  const observation = observeServiceExit(child, job);
   let exit;
   child.on('exit', (code, signal) => { exit = { code, signal }; });
   const businessPid = await waitForLaunch(child, job);
   child.unref();
-  return { pid: child.pid, businessPid, exit: () => exit };
+  return { pid: child.pid, businessPid, exit: () => exit, ...observation };
 }
 export async function signalJava(pid, force, created, job = false) {
   if (process.platform === 'win32') {

@@ -66,3 +66,13 @@ export async function probeBatches(ids: string[], signal: AbortSignal,
     }));
   }
 }
+
+/** Narrow containers always use a temporary picker. A manual fold does not
+ * hide the short list of direct choices when there is room for it. */
+export function profilePresentation(count: number, narrow: boolean, fits: boolean, preference: 'auto'|'expand'|'collapse') {
+  if (narrow) return 'picker';
+  if (preference === 'expand') return 'sidebar';
+  if (count <= 1) return 'name';
+  if (count <= 5 && fits) return 'inline';
+  return preference === 'collapse' ? 'picker' : 'sidebar';
+}

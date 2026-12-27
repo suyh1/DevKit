@@ -1,9 +1,10 @@
-import FloatingDetails from './FloatingDetails';
+import JarServiceCard from './JarServiceCard';
+import { heapLimitMB, runtimeLabels, serviceStates, serviceStats, serviceTime } from './jar-presentation';
 import { TextArea, TextInput } from './TextControl';
 import type { ServiceDraft } from './detection';
 import Skeleton from './Skeleton';
 import { useMemo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ServerCog, Plus, RefreshCw, Play, Square, Settings2, Trash2, FileCode, FileText, FolderOpen, Upload, X, Search } from 'lucide-react';
+import { ServerCog, Plus, RefreshCw, Play, Check, Settings2, Trash2, FileCode, FolderOpen, Upload, X, Search, LayoutGrid, List, ListFilter } from 'lucide-react';
 import { MotionButton } from './Motion';
 import { useBeforeUnload, useConfirmation } from './Confirmation';
 import SegmentedControl from './SegmentedControl';
@@ -26,16 +27,31 @@ import { WorkspaceShortcuts, RelatedLink, useRelatedCreation, useWorkspaceGuard 
 import { inventoryLinkStatus, missingResourceLink, openWorkspaceLink, ResourceLink, useWorkspaceResource } from './workspace-links';
 import { canWriteWorkspace, canOperateJar, canReadWorkspaceLogs, remoteAccess } from './workspace-remote';
 import type { JarInstance, JarState, JarStatus, JavaDetection, RuntimeList, ProbeLine, JarLog, JarCommand } from './jar-api';
-import PathSummary from './PathSummary';
 import './jar.css';
 import './operation-views.css';
 
 const basename = (value: string) => value.split(/[\\/]/).pop() || value;
 const bytes = (value?: number) => value === undefined ? '—' : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : `${(value / 1024 / 1024).toFixed(1)} MB`;
 const duration = (value?: number) => value === undefined ? '—' : `${Math.floor(value / 3600)}时 ${Math.floor(value % 3600 / 60)}分 ${Math.floor(value % 60)}秒`;
-const labels = { running: '运行中', stopped: '已停止', exited: '已退出', unknown: '待核实' };
 const healthLabels = { disabled: '未检测', unknown: '待检测', starting: '启动宽限中', stopped: '未运行', healthy: '健康', degraded: '检测波动', unhealthy: '不健康' };
 const supervisionLabels: Record<string, string> = { starting: '正在启动', running: '独立守护中', backoff: '等待重试', exhausted: '重试已达上限', exited: '进程已退出', blocked: '需要处理', stopping: '正在停止' };
+
+// A modal dismisses the browser's auto popover. Cancel must be able to
+// return to the live command even if the catalog has since been filtered.
+function returnToService(previous: Element | null, reopen = false) {
+  const host = previous?.closest<HTMLDetailsElement>('.jar-advanced');
+  if (!(previous instanceof HTMLElement) || !host) return;
+  requestAnimationFrame(() => {
+    if (!host.isConnected || host.closest('[hidden], [inert]') || document.querySelector('dialog[open]')) return;
+    const summary = host.querySelector('summary');
+    if (!reopen || previous.matches(':disabled')) { summary?.focus({ preventScroll: true }); return; }
+    if (host.open && previous.getClientRects().length) { previous.focus(); return; }
+    host.addEventListener('toggle', () => {
+      requestAnimationFrame(() => { if (host.open && previous.isConnected) previous.focus(); });
+    }, { once: true });
+    host.open = true;
+  });
+}
 
 function RuntimeProbe({ label, disabled, check }: { label: string; disabled: boolean; check: () => Promise<ProbeLine[]> }) {
   const [busy, setBusy] = useState(false);
@@ -54,8 +70,8 @@ function RuntimeProbe({ label, disabled, check }: { label: string; disabled: boo
   </div>;
 }
 
-function RuntimePathField({ kind, hostId, available, allowControl, value, change, browse }: {
-  kind: 'java' | 'node'; hostId: string; available: boolean; allowControl: boolean; value: string; change: (path: string) => void; browse: () => void;
+function RuntimePathField({ kind, hostId, host, available, allowControl, value, change, browse }: {
+  kind: 'java' | 'node'; hostId: string; host: string; available: boolean; allowControl: boolean; value: string; change: (path: string) => void; browse: () => void;
 }) {
   const name = kind === 'node' ? 'Node.js' : 'Java';
   const [list, setList] = useState<RuntimeList | null>(null);
@@ -74,12 +90,14 @@ function RuntimePathField({ kind, hostId, available, allowControl, value, change
       {available && <button type="button" className="secondary-button" disabled={busy || !allowControl} onClick={() => void discover()}>查找已安装版本</button>}
       <button type="button" className="file-pick-button" onClick={browse}><FolderOpen size={15} />手动选文件</button>
     </div>
+    {!value && <p className="jar-help">{kind === 'java' ? '未指定时检查 JAVA_HOME 和 PATH。' : '未指定时使用服务环境的 PATH。'}</p>}
     {busy && <Skeleton kind="list" label={'正在目标主机查找 ' + name + ' 版本'} />}
     {error && <p role="alert" className="jar-error">{error}</p>}
     {list && <>
+      <p className="jar-help">{host} · {name} 版本</p>
       {list.installations.length > 0 ? <ul aria-label={'目标主机上的 ' + name + ' 版本'}>{list.installations.map(item =>
         <li key={item.executable}><button type="button" aria-pressed={value === item.executable} onClick={() => { change(item.executable); setList(null); input.current?.focus(); }}>
-          <strong>{name} {item.version}</strong><span>{item.executable}</span>
+          <strong>{value === item.executable && <Check size={14}/>} {name} {item.version}</strong><span>{item.executable}</span>
         </button></li>)}</ul> : <p role="status" className="jar-help">常用安装目录中未找到可用的 {name}，可手动选择程序文件。</p>}
       {list.truncated && <p className="jar-help">已达到本次查找上限，其他安装可手动选择。</p>}
     </>}
@@ -93,13 +111,16 @@ function JavaProbe({ hostId, executable, disabled }: { hostId: string; executabl
   }} />;
 }
 
-function JarForm({ active, instance, seed, state, close, saved }: { seed?: ServiceDraft; active: boolean; instance?: JarInstance; state: JarState; close: () => void; saved: () => void }) {
+function JarForm({ active, instance, seed, state, close, saved, initialHost }: {
+  seed?: ServiceDraft; active: boolean; instance?: JarInstance; state: JarState;
+  close: () => void; saved: (id?: string) => void; initialHost: string;
+}) {
   const initial = { kind: instance?.kind || 'jar' as BackendKind, workDir: instance?.workDir || '', program: instance?.program || '', script: instance?.script || '', nodePath: instance?.nodePath || '', name: instance?.name || '', jar: instance?.jar || '', executable: instance?.executable || '', jvm: instance?.jvmArgs.join('\n') || '', args: instance?.appArgs.join('\n') || '', pidName: instance?.pidName || '', logName: instance?.logName || '', logMode: instance?.logMode || 'file', stopTimeout: instance?.stopTimeout || 15, ...seed };
   const [scripts, setScripts] = useState<string[]>(initial.kind === 'npm' && initial.script ? [initial.script] : []);
   const initialRuntime = useRef(runtimeDraft(instance));
   const [runtime, setRuntime] = useState(initialRuntime.current);
   const [draft, setDraft] = useState(initial), baseline = useRef(JSON.stringify([initial, initialRuntime.current]));
-  const [hostId, setHostId] = useState(instance?.hostId || ''), [picker, setPicker] = useState<'jar' | 'executable' | 'directory' | 'program' | 'script' | null>(null);
+  const [hostId, setHostId] = useState(instance ? instance.hostId || '' : targetGroup(state.groups, initialHost)?.edit ? initialHost : ''), [picker, setPicker] = useState<'jar' | 'executable' | 'directory' | 'program' | 'script' | null>(null);
   const group = targetGroup(state.groups, hostId), allowControl = group?.control ?? canOperateJar();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const searchPath = draft.kind === 'npm' ? npmSearchPath(runtime, group?.platform || state.platform) : undefined;
@@ -107,12 +128,39 @@ function JarForm({ active, instance, seed, state, close, saved }: { seed?: Servi
   const discoveryAvailable = !!(hostId ? group?.runtimeDiscovery : state.runtimeDiscovery);
   const checksAvailable = hostId ? group?.backendChecks : state.backendChecks;
   const dialog = useRef<HTMLDialogElement>(null), heading = useId(), confirm = useConfirmation();
-  const dirty = JSON.stringify([draft, runtime]) !== baseline.current;
+  const host = group?.name || (remoteAccess() ? '共享主机' : '本机');
+  const firstHost = useRef(hostId);
+  const dirty = hostId !== firstHost.current || JSON.stringify([draft, runtime]) !== baseline.current;
+  const pickerInput = useRef<HTMLInputElement | null>(null);
+  const lastField = useRef<HTMLElement | null>(null);
+  const editTrigger = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!picker && !busy && pickerInput.current) {
+      const input = pickerInput.current;
+      pickerInput.current = null;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.scrollLeft = input.scrollWidth;
+    }
+  }, [picker, busy]);
+  const pathPurpose = picker === 'directory' ? draft.kind === 'npm' ? 'npm 项目目录' : '工作目录'
+    : picker === 'program' ? draft.kind === 'script' ? '解释器' : '可执行程序'
+    : picker === 'script' ? '入口脚本' : picker === 'jar' ? 'JAR 文件'
+    : draft.kind === 'npm' ? 'Node.js 程序' : 'Java 程序';
+  const parameters = [draft.kind === 'jar' ? draft.jvm : '', draft.args].join('\n').split(/\r?\n/).filter(Boolean).length;
+  const changed = [
+    (hostId !== firstHost.current || initial.kind !== draft.kind || initial.name !== draft.name) && '主机与服务信息',
+    (['jar', 'script', 'program', 'workDir', 'executable', 'nodePath'] as const).some(key => initial[key] !== draft[key]) && '入口与路径',
+    (initial.jvm !== draft.jvm || initial.args !== draft.args) && '启动参数',
+    (['pidName', 'logName', 'logMode', 'stopTimeout'] as const).some(key => initial[key] !== draft[key]) && '模式与日志',
+    JSON.stringify(initialRuntime.current) !== JSON.stringify(runtime) && '环境或运行策略',
+  ].filter(Boolean);
   useBeforeUnload(dirty);
   useEffect(() => {
     const surface = dialog.current;
     if (!active || !surface) return;
     const previous = document.activeElement;
+    if (previous?.closest(".jar-advanced")) editTrigger.current = previous;
     surface.showModal();
     surface.querySelector('input')?.focus();
     return () => { surface.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
@@ -121,12 +169,18 @@ function JarForm({ active, instance, seed, state, close, saved }: { seed?: Servi
   async function task(action: () => Promise<void>) { if (busy) return; setBusy(true); setError(''); try { await action(); } catch (failure) { setError((failure as Error).message); } finally { setBusy(false); } }
   async function cancel() {
     if (busy) return;
-    if (!dirty || await confirm({ title: '放弃服务设置修改？', detail: '尚未保存的显示名称、路径和启动参数将被放弃。', confirm: '放弃修改' })) close();
+    if (!dirty || await confirm({ title: '放弃服务设置修改？', cancel: '继续编辑',
+      detail: <><strong>{host} · {draft.name || '新服务'}</strong><p>将放弃未保存的{changed.join('、')}。</p></>,
+      confirm: '放弃修改' })) {
+      close();
+      returnToService(editTrigger.current, true);
+    }
+    else lastField.current?.focus();
   }
-  async function readScripts(directory: string) {
+  async function readScripts(directory: string, current = draft.script) {
     const names = await jarRequest<string[]>('npm-scripts', { hostId, directory });
     setScripts(names);
-    patch({ script: names.includes(draft.script) ? draft.script : names.includes('start') ? 'start' : names.length === 1 ? names[0] : '' });
+    patch({ script: current && names.includes(current) ? current : names.includes('start') ? 'start' : names.length === 1 ? names[0] : '' });
     if (!names.length) throw new Error('package.json 中没有可选的启动脚本。');
   }
   async function pickFile(kind: 'jar' | 'executable' | 'directory' | 'program' | 'script', filename: string) {
@@ -135,7 +189,7 @@ function JarForm({ active, instance, seed, state, close, saved }: { seed?: Servi
       patch({ jar: filename, ...(!draft.name ? { name: stem } : {}) });
     } else if (kind === 'directory') {
       patch({ workDir: filename, ...(draft.kind === 'npm' && !draft.name ? { name: basename(filename) } : {}) });
-      if (draft.kind === 'npm') { setScripts([]); patch({ script: '' }); await readScripts(filename); }
+      if (draft.kind === 'npm') { setScripts([]); patch({ script: '' }); await readScripts(filename, ''); }
     } else if (kind === 'script') {
       patch({ script: filename, ...(!draft.name ? { name: basename(filename) } : {}) });
     } else if (kind === 'program') {
@@ -145,17 +199,37 @@ function JarForm({ active, instance, seed, state, close, saved }: { seed?: Servi
   }
   function pickSystem(kind: 'jar' | 'executable' | 'directory' | 'program' | 'script') {
     setPicker(null);
-    void task(async () => { const files = await jarRequest<string[]>('pick', { kind: kind === 'program' ? 'executable' : kind }); if (files[0]) await pickFile(kind, files[0]); });
+    void task(async () => {
+      const files = await jarRequest<string[]>('pick', {
+        kind: kind === 'program' ? 'executable' : kind,
+        serviceKind: draft.kind,
+      });
+      if (files[0]) await pickFile(kind, files[0]);
+    });
   }
   return <dialog ref={dialog} className="jar-dialog jar-instance-editor" aria-labelledby={heading} onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); void cancel(); }} onKeyDown={event => { if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('dialog') === event.currentTarget && !(event.target instanceof HTMLOptionElement)) { event.preventDefault(); event.stopPropagation(); void cancel(); } }}>
-    <header><h2 id={heading}>{instance ? '编辑服务' : '添加服务'}</h2><button className="icon-button" aria-label="关闭服务设置" disabled={busy} onClick={() => void cancel()}><X size={18} /></button></header>
-    <form onSubmit={event => { event.preventDefault(); void task(async () => {
+    <header><div><h2 id={heading}>{instance ? '编辑服务' : '添加服务'}</h2>
+      {instance && <small>{host} · {instance.name}</small>}</div><button className="icon-button" aria-label="关闭服务设置" disabled={busy} onClick={() => void cancel()}><X size={18} /></button></header>
+    <form onFocusCapture={event => {
+      if (event.target.matches('input, textarea, select') && event.target.closest('dialog') === dialog.current) lastField.current = event.target;
+    }} onClickCapture={event => {
+      if (event.target instanceof Element && event.target.closest('.jar-path-input .file-pick-button'))
+        pickerInput.current = event.target.closest('.jar-path-input')?.querySelector<HTMLInputElement>('input') || null;
+    }} onInvalidCapture={event => {
+      let parent = (event.target as HTMLElement).closest('details');
+      while (parent) {
+        parent.open = true;
+        parent = parent.parentElement?.closest('details') ?? null;
+      }
+    }} onSubmit={event => { event.preventDefault(); void task(async () => {
       if (draft.kind === 'npm' && draft.nodePath && !supportsNodePath) throw new Error('请刷新主机信息，确认目标主机支持指定 Node.js 路径后再保存。');
-      await jarRequest<JarState>('upsert', { hostId, revision: group?.revision ?? state.revision, instance: { ...instance, ...runtimePayload(runtime), kind: draft.kind, workDir: draft.workDir, program: draft.program, script: draft.script, nodePath: draft.kind === 'npm' && supportsNodePath ? draft.nodePath : undefined, name: draft.name, jar: draft.jar, executable: draft.executable, jvmArgs: draft.jvm.split(/\r?\n/).filter(Boolean), appArgs: draft.args.split(/\r?\n/).filter(Boolean), pidName: draft.pidName, logName: draft.logName, logMode: draft.logMode, stopTimeout: Number(draft.stopTimeout) } });
-      baseline.current = JSON.stringify([draft, runtime]); saved();
+      const next = await jarRequest<JarState>('upsert', { hostId, revision: group?.revision ?? state.revision, instance: { ...instance, ...runtimePayload(runtime), kind: draft.kind, workDir: draft.workDir, program: draft.program, script: draft.script, nodePath: draft.kind === 'npm' && supportsNodePath ? draft.nodePath : undefined, name: draft.name, jar: draft.jar, executable: draft.executable, jvmArgs: draft.jvm.split(/\r?\n/).filter(Boolean), appArgs: draft.args.split(/\r?\n/).filter(Boolean), pidName: draft.pidName, logName: draft.logName, logMode: draft.logMode, stopTimeout: Number(draft.stopTimeout) } });
+      baseline.current = JSON.stringify([draft, runtime]);
+      returnToService(editTrigger.current);
+      saved(instance ? undefined : next.instances.find(item => !state.instances.some(old => old.id === item.id))?.id);
     }); }}>
       <div className="jar-form-body"><fieldset disabled={busy}>
-        <HostSelect module="jar" groups={state.groups} id={hostId} locked={!!instance} change={id => { setHostId(id); setScripts([]); patch({ kind: 'jar', jar: '', executable: '', nodePath: '', workDir: '', program: '', script: '' }); }} />
+        <div className="jar-host-choice"><HostSelect module="jar" groups={state.groups} id={hostId} locked={!!instance} change={id => { setHostId(id); setScripts([]); patch({ kind: 'jar', jar: '', executable: '', nodePath: '', workDir: '', program: '', script: '' }); }} /></div>
         <div className="choice-field"><span>启动方式</span><SegmentedControl label="启动方式" value={draft.kind} disabled={!!instance} options={[
           { value: 'jar', label: 'Java JAR' },
           { value: 'npm', label: 'npm 项目', disabled: !(hostId ? group?.backendTypes : state.backendTypes) },
@@ -164,31 +238,38 @@ function JarForm({ active, instance, seed, state, close, saved }: { seed?: Servi
         ]} onChange={kind => { patch({ kind, workDir: '', program: '', script: '' }); setScripts([]); setError(''); }} /></div>
         <label>显示名称<TextInput required maxLength={120} value={draft.name} onChange={event => patch({ name: event.target.value })} placeholder="例如：订单服务 · 测试环境" /></label>
         {draft.kind === 'jar' && <><label>JAR 文件绝对路径<span className="jar-path-input"><TextInput required value={draft.jar} onChange={event => patch({ jar: event.target.value })} onBlur={() => { if (!draft.name && draft.jar) patch({ name: basename(draft.jar).replace(/\.jar$/i, '') }); }} placeholder={hostId || !window.devkitJar ? '填写目标主机上的绝对路径' : '选择已有 .jar 文件'} /><button className="file-pick-button" type="button" onClick={() => setPicker('jar')}><FolderOpen size={15} />选择文件</button></span></label>
-        <p className="jar-help">自动获取目录和文件名；工作目录、日志与 PID 都在 JAR 同级。每个文件仅登记一次。</p>
-        <RuntimePathField key={hostId} kind="java" hostId={hostId} available={discoveryAvailable} allowControl={allowControl} value={draft.executable} change={executable => patch({ executable })} browse={() => setPicker('executable')} />
+        <p className="jar-help">{draft.jar ? <strong>{basename(draft.jar)} · </strong> : null}工作目录、日志与 PID 均在 JAR 同级。每个文件仅登记一次。</p>
+        <RuntimePathField key={hostId} kind="java" hostId={hostId} host={host} available={discoveryAvailable} allowControl={allowControl} value={draft.executable} change={executable => patch({ executable })} browse={() => setPicker('executable')} />
         <JavaProbe key={JSON.stringify([hostId, draft.executable])} hostId={hostId} executable={draft.executable} disabled={!allowControl} />
         </>}
         {draft.kind === 'script' && <label>入口脚本<span className="jar-path-input"><TextInput required value={draft.script} placeholder="例如 /srv/web/server.py" onChange={e => patch({ script: e.target.value })} /><button type="button" className="file-pick-button" onClick={() => setPicker('script')}><FolderOpen size={15} />选择脚本</button></span></label>}
         {(draft.kind === 'program' || draft.kind === 'script') && <label>{draft.kind === 'script' ? '解释器路径（如 Python 或 Node.js）' : '可执行程序绝对路径'}<span className="jar-path-input"><TextInput required value={draft.program} onChange={e => patch({ program: e.target.value })} /><button type="button" className="file-pick-button" onClick={() => setPicker('program')}><FolderOpen size={15} />选择程序</button></span></label>}
         {(draft.kind === 'program' || draft.kind === 'script') && checksAvailable && <RuntimeProbe key={JSON.stringify([hostId, draft.program])} label="检查可执行文件" disabled={!draft.program.trim()} check={() => jarRequest<ProbeLine[]>('check-program', { hostId, program: draft.program })} />}
         {draft.kind !== 'jar' && <label>{draft.kind === 'npm' ? '项目目录' : draft.kind === 'script' ? '工作目录（默认脚本所在目录）' : '工作目录（默认程序所在目录）'}<span className="jar-path-input"><TextInput required={draft.kind === 'npm'} value={draft.workDir} onChange={e => { patch({ workDir: e.target.value, ...(draft.kind === 'npm' && { script: '' }) }); setScripts([]); }} /><button type="button" className="file-pick-button" onClick={() => setPicker('directory')}><FolderOpen size={15} />选择目录</button></span></label>}
-        {draft.kind === 'npm' && supportsNodePath && <RuntimePathField key={hostId} kind="node" hostId={hostId} available={discoveryAvailable} allowControl={allowControl} value={draft.nodePath} change={nodePath => patch({ nodePath })} browse={() => setPicker('executable')} />}
+        {draft.kind === 'npm' && supportsNodePath && <RuntimePathField key={hostId} kind="node" hostId={hostId} host={host} available={discoveryAvailable} allowControl={allowControl} value={draft.nodePath} change={nodePath => patch({ nodePath })} browse={() => setPicker('executable')} />}
         {draft.kind === 'npm' && checksAvailable && !supportsNodePath && <p className="jar-help">此主机按 PATH 选择 Node.js，升级目标主机的 DevKit 后可指定路径。</p>}
         {draft.kind === 'npm' && checksAvailable && <RuntimeProbe key={JSON.stringify([hostId, searchPath, draft.nodePath])} label="检测 Node.js 和 npm" disabled={!allowControl} check={() => jarRequest<ProbeLine[]>('detect-npm', { hostId, searchPath, nodePath: supportsNodePath ? draft.nodePath : undefined })} />}
         {draft.kind !== 'jar' && !checksAvailable && <p className="jar-help">升级目标主机的 DevKit 后即可在此表单检测。</p>}
         {draft.kind === 'npm' && <label>npm 启动脚本<span className="jar-path-input"><select required value={draft.script} onChange={e => patch({ script: e.target.value })}><option value="">选择脚本</option>{scripts.map(name => <option key={name}>{name}</option>)}</select><button type="button" className="secondary-button" disabled={!draft.workDir} onClick={() => void task(() => readScripts(draft.workDir))}>读取脚本</button></span></label>}
         {draft.kind === 'npm' && draft.script && <p className="jar-help">启动命令 <code>{draft.script === 'start' ? 'npm start' : 'npm run ' + draft.script}</code></p>}
+        <details className="jar-setting-section jar-parameters">
+          <summary>启动参数<small>{parameters ? parameters + ' 项' : '未设置'}</small></summary>
         <div className="jar-form-grid">{draft.kind === 'jar' && <label>JVM 参数（每行一个）<TextArea rows={4} value={draft.jvm} onChange={event => patch({ jvm: event.target.value })} placeholder={'-Xms256m\n-Xmx1024m\n-Dfile.encoding=UTF-8'} /></label>}<label>应用参数（每行一个）<TextArea rows={4} value={draft.args} onChange={event => patch({ args: event.target.value })} placeholder={draft.kind === 'jar' ? '--spring.profiles.active=test\n--server.port=8080' : '--port=8080'} /></label></div>
         <p className="jar-help">每行作为一个原样参数，含空格无需额外引号。</p>
+        </details>
+        <details className="jar-setting-section jar-log-settings">
+          <summary>启动模式与日志文件<small>{({ file: '文件日志', silent: '静默', console: '控制台' })[draft.logMode]} · 等待 {draft.stopTimeout} 秒</small></summary>
         <div className="jar-form-grid"><label>启动模式<select value={draft.logMode} onChange={event => patch({ logMode: event.target.value as JarInstance['logMode'] })}><option value="file">file · 文件日志（追加，保留历史）</option><option value="console">console · 工具内交互控制台</option><option value="silent">silent · 静默（丢弃标准输出与错误）</option></select></label><label>停止等待（秒）<input type="number" min={1} max={120} required value={draft.stopTimeout} onChange={event => patch({ stopTimeout: Number(event.target.value) })} /></label><label>PID 文件名（可选）<TextInput value={draft.pidName} onChange={event => patch({ pidName: event.target.value })} placeholder="默认：自动生成.pid" /></label><label>日志文件名（可选）<TextInput value={draft.logName} onChange={event => patch({ logName: event.target.value })} placeholder="默认：自动生成.log" /></label></div>
         <p className="jar-help">console 的标准输出仅在工具内显示，支持行输入；关闭视图不会停止应用。共享网页中的全部路径均指向主机，不是当前电脑。</p>
         <p className="jar-help">可填 app.pid / app.log 延续脚本文件名。旧脚本启动的进程请先由原脚本停止，再通过工具启动。</p>
+        </details>
         <JarRuntimeSettings value={runtime} onChange={setRuntime} />
       </fieldset></div>
       {error && <p className="jar-error" role="alert">{error}</p>}
       <footer><button className="text-button" type="button" disabled={busy} onClick={() => void cancel()}>取消</button><MotionButton busy={busy} className="run-button" disabled={busy} type="submit">保存服务</MotionButton></footer>
     </form>
-    {picker && <HostPathPicker name={group?.name || (remoteAccess() ? '共享主机' : '本机')} systemPicker={!hostId && window.devkitJar ? () => pickSystem(picker) : undefined} kind={picker === 'directory' ? 'directory' : picker === 'jar' ? 'jar' : 'file'} request={directory => jarRequest<RemoteDirectory>('browse', { hostId, directory, kind: picker === 'directory' ? 'directory' : picker === 'jar' ? 'jar' : 'file' })} close={() => setPicker(null)} select={filename => { setPicker(null); void task(() => pickFile(picker, filename)); }} />}
+    {picker && <HostPathPicker name={host} purpose={pathPurpose}
+      hint={picker === 'directory' && draft.kind === 'npm' ? '选择后将刷新此项目的启动脚本。' : undefined} systemPicker={!hostId && window.devkitJar ? () => pickSystem(picker) : undefined} kind={picker === 'directory' ? 'directory' : picker === 'jar' ? 'jar' : 'file'} request={directory => jarRequest<RemoteDirectory>('browse', { hostId, directory, kind: picker === 'directory' ? 'directory' : picker === 'jar' ? 'jar' : 'file' })} close={() => setPicker(null)} select={filename => { setPicker(null); void task(() => pickFile(picker, filename)); }} />}
   </dialog>;
 }
 
@@ -199,10 +280,15 @@ function JarFileLog({ service, active, auto, interval }: { service: JarInstance;
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const output = useRef<HTMLPreElement>(null);
-  const followEnd = useRef(true);
+  const [paused, setPaused] = useState<JarLog | null>(null);
+  const displayed = paused || log;
+  const resume = () => {
+    setPaused(null);
+    if (output.current) output.current.scrollTop = output.current.scrollHeight;
+  };
   useLayoutEffect(() => {
-    if (output.current && followEnd.current) output.current.scrollTop = output.current.scrollHeight;
-  }, [log]);
+    if (output.current && !paused) output.current.scrollTop = output.current.scrollHeight;
+  }, [log, paused]);
   useEffect(() => {
     if (!active) return;
     let disposed = false, reading = false;
@@ -220,18 +306,18 @@ function JarFileLog({ service, active, auto, interval }: { service: JarInstance;
     return () => { disposed = true; clearInterval(timer); };
   }, [service.id, active, auto, interval, refresh]);
   return <section className="jar-log">
-    <div className="jar-log-tools"><small>{service.logMode === 'silent' ? '静默模式，查看已有日志文件。' : `最近 128 KB · ${auto ? '每 ' + interval + ' 秒刷新' : '手动刷新'}`}{log?.truncated && ' · 前部已截断'}</small>
-      <div className="jar-actions"><button type="button" className="text-button" onClick={() => {
-        followEnd.current = true;
-        if (output.current) output.current.scrollTop = output.current.scrollHeight;
-      }}>回到底部</button><button type="button" className="text-button" onClick={() => setRefresh(value => value + 1)}><RefreshCw size={14} />刷新日志</button></div>
+    <div className="jar-log-tools"><small>{service.logMode === 'silent' ? '静默模式，查看已有日志文件。' : `最近 128 KB · ${auto ? '每 ' + interval + ' 秒刷新' : '手动刷新'}`}{displayed?.truncated && ' · 前部已截断'}</small>
+      <div className="jar-actions">
+        {paused && <span className="jar-paused" role="status">{log?.text !== paused.text ? '有新记录' : '已暂停跟随'}</span>}
+        <button type="button" className="text-button" onClick={resume}>回到底部</button><button type="button" className="text-button" onClick={() => setRefresh(value => value + 1)}><RefreshCw size={14} />刷新日志</button></div>
     </div>
-    {log?.path && <p className="jar-help">{log.path}</p>}
+    {displayed?.path && <code className="jar-help">{displayed.path}</code>}
     {error && <p className="jar-error" role="alert">{error}</p>}
     <pre ref={output} tabIndex={0} data-modal-focus aria-label="服务日志内容" onScroll={event => {
       const el = event.currentTarget;
-      followEnd.current = el.scrollHeight - el.clientHeight - el.scrollTop < 3;
-    }}>{log ? log.text || '暂无日志。' : error ? '' : '正在读取日志…'}</pre>
+      if (el.scrollHeight - el.clientHeight - el.scrollTop < 3) setPaused(null);
+      else if (!paused) setPaused(log);
+    }}>{displayed ? displayed.text || '暂无日志。' : error ? '' : '正在读取日志…'}</pre>
   </section>;
 }
 
@@ -244,7 +330,10 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [query, setQuery] = useState('');
   const [listHost, setListHost] = useState<string | null>(null);
   const [monitorError, setMonitorError] = useState('');
-  const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 920px)').matches);
+  const [view, setView] = useState<'grid' | 'list'>('grid');
+  const [kind, setKind] = useState('all');
+  const [created, setCreated] = useState('');
+  const directory = useRef<HTMLDivElement>(null);
   const workspace = useRef<HTMLElement>(null);
   const [projectService, setProjectService] = useState<JarInstance | null>(null);
   const [configService, setConfigService] = useState<JarInstance | null>(null);
@@ -254,7 +343,6 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
   const viewerTrigger = useRef<HTMLButtonElement | null>(null);
   const [auto, setAuto] = useState(true);
   const [requestedPage, setPage] = useState(0);
-  const summary = useRef<HTMLDivElement>(null);
   const polling = useRef(false), operating = useRef(false), confirm = useConfirmation();
   const operationVersion = useRef(0);
   const desktop = !!window.devkitJar, available = desktop || !!remoteAccess(), write = canWriteWorkspace('jar'), control = canOperateJar();
@@ -270,23 +358,14 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
   }, [active, seed, state, form, write, consumeSeed]);
   function closeForm() { setForm(null); setFormSeed(undefined); finishCreation(); }
   const readLogs = canReadWorkspaceLogs('jar');
-  useEffect(() => {
-    if (!workspace.current) return;
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
-      if (width > 0) setNarrow(width < 850);
-    });
-    observer.observe(workspace.current);
-    return () => observer.disconnect();
-  }, []);
   const resource = useWorkspaceResource('jar');
   const hostLink = resource?.startsWith('host:') ? resource.slice(5) : undefined;
   const linked = hostLink ? undefined : resource;
-  useEffect(() => { if (active && hostLink) { setListHost(hostLink); setQuery(''); setPage(0); } }, [active, hostLink]);
+  useEffect(() => { if (active && hostLink) { setListHost(hostLink); setKind("all"); setQuery(''); setPage(0); } }, [active, hostLink]);
   const linkStatus = linked && state ? inventoryLinkStatus(linked, state.instances, state.groups) : undefined;
-  const linkedRow = useRef<HTMLTableRowElement>(null);
+  const linkedRow = useRef<HTMLElement>(null);
   const hosts = useHostInventory('jar', jarRequest, state, setState, setStatuses, active, hostLink || (linked?.includes(':') ? linked.split(':')[0] : listHost));
-  async function refresh() { await hosts.inventory(); await hosts.poll(); }
+  async function refresh() { await hosts.inventory(); await hosts.poll(); setMonitorError(''); }
   const supported = (item: JarInstance) => !item.kind || item.kind === 'jar' || (item.hostId ? targetGroup(state?.groups, item.hostId)?.backendTypes : state?.backendTypes);
   const canEdit = (item: JarInstance) => supported(item) === true && write && (targetGroup(state?.groups, item.hostId)?.edit ?? true);
   const canControl = (item: JarInstance) => supported(item) === true && control && (targetGroup(state?.groups, item.hostId)?.control ?? true);
@@ -294,7 +373,14 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
     if (operating.current) return; operating.current = true; operationVersion.current++; setBusy(true); setError(''); setNotice('');
     try { await action(); } catch (failure) { setError((failure as Error).message); } finally { operating.current = false; setBusy(false); }
   }
-  useEffect(() => { if (active && available) void task(refresh); }, [active, available]);
+  // Defer startup until the active surface has committed. A transient mount must not
+  // consume the operation slot while its inventory generation is being discarded.
+  useEffect(() => {
+    if (!active || !available) return;
+    let disposed = false;
+    queueMicrotask(() => { if (!disposed) void task(refresh); });
+    return () => { disposed = true; };
+  }, [active, available]);
   useEffect(() => {
     if (!active || !auto || !available) return;
     let disposed = false;
@@ -309,8 +395,46 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
     const timer = setInterval(() => void poll(), statusSeconds * 1000);
     return () => { disposed = true; clearInterval(timer); };
   }, [active, auto, available, statusSeconds]);
+  async function confirmService(options: Parameters<typeof confirm>[0]) {
+    const trigger = document.activeElement;
+    const accepted = await confirm(options);
+    returnToService(trigger, !accepted);
+    return accepted;
+  }
+  const serviceTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (startup || projectService || configService || replacement || !serviceTrigger.current) return;
+    const target = serviceTrigger.current;
+    serviceTrigger.current = null;
+    requestAnimationFrame(() => {
+      if (!active || document.querySelector('dialog[open]') || !target.isConnected || target.closest('[hidden],[inert]')) return;
+      target.focus({ preventScroll: true });
+    });
+  }, [startup, projectService, configService, replacement, active]);
+  function fromService(action: () => void) {
+    const previous = document.activeElement;
+    serviceTrigger.current = previous?.closest('.jar-advanced')?.querySelector('summary') || null;
+    serviceTrigger.current?.focus({ preventScroll: true });
+    action();
+  }
   async function command(item: JarInstance, command: JarCommand) {
-    if (command !== 'start' && !await confirm({ title: `${command === 'restart' ? '重启' : command === 'force-stop' ? '强制终止' : '停止'} ${item.name}？`, slide: command === 'force-stop', detail: command === 'force-stop' ? `目标主机 ${targetGroup(state?.groups, item.hostId)?.name || (remoteAccess() ? '共享主机' : '本机')}。将强制结束进程，未完成的请求或数据可能无法保存。` : (targetGroup(state?.groups, item.hostId)?.platform ?? state?.platform) === 'win32' ? 'Windows 将终止服务进程，可能中断进行中的请求。重启会在确认进程退出后启动。' : `先发送 TERM，最多等待 ${item.stopTimeout} 秒。超时保留进程，之后可单独强制终止。`, confirm: command === 'restart' ? '重启服务' : command === 'force-stop' ? '强制终止' : '停止服务' })) return;
+    const group = targetGroup(state?.groups, item.hostId);
+    const host = group?.name || (remoteAccess() ? '共享主机' : '本机');
+    const windows = (group?.platform ?? state?.platform) === 'win32';
+    const restart = command === 'restart', force = command === 'force-stop';
+    const label = restart ? '重启服务' : force ? '强制终止' : '停止服务';
+    if (command !== 'start' && !await confirmService({
+      title: label + '？', slide: force, confirm: label,
+      detail: <>
+        <strong>{host} · {item.name}</strong>
+        {force ? <p>将强制结束进程，未完成的请求或数据可能无法保存。</p> : <>
+          <p>{restart && '1. '}{windows ? 'Windows 将终止服务进程。' : `发送 TERM，最多等待 ${item.stopTimeout} 秒。`}</p>
+          {!windows && <p>超时将保留进程，之后可单独强制终止。</p>}
+          {restart && <p>2. 确认进程退出后重新启动。</p>}
+          <p>进行中的请求可能中断。</p>
+        </>}
+      </>,
+    })) return;
     await task(async () => {
       try {
         const result = await jarRequest<{ output: string; status: JarStatus }>('command', { id: item.id, command });
@@ -328,15 +452,19 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
   const statusById = useMemo(() => new Map(statuses.map(status => [status.id, status])), [statuses]);
   const hostOptions = state?.groups || [];
   const selectedListHost = listHost === hostLink || hostOptions.some(group => group.id === listHost) ? listHost : null;
-  const catalog = useMemo(() => state?.instances.map(item => ({
-    item, text: [item.name, serviceLocation(item), targetGroup(state.groups, item.hostId)?.name].join(' ').toLowerCase(),
-  })) ?? [], [state?.instances, state?.groups]);
-  const filtered = useMemo(() => {
-    const term = query.toLowerCase();
-    return catalog.filter(({ item, text }) => (selectedListHost === null || (item.hostId || '') === selectedListHost)
-      && (stateFilter === 'all' || stateFilter === (statusById.get(item.id)?.state ?? 'unknown'))
-      && text.includes(term)).map(entry => entry.item);
-  }, [catalog, query, selectedListHost, stateFilter, statusById]);
+  const candidates = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return state?.instances.filter(item =>
+      (selectedListHost === null || (item.hostId || '') === selectedListHost)
+      && (kind === 'all' || (item.kind || 'jar') === kind)
+      && (!term || [item.name, serviceLocation(item), item.script, item.program, targetGroup(state.groups, item.hostId)?.name]
+        .join(' ').toLowerCase().includes(term))) || [];
+  }, [state, query, selectedListHost, kind]);
+  const { counts, last } = serviceStats(candidates, statusById);
+  const filtered = stateFilter === 'all' ? candidates : candidates.filter(item =>
+    (statusById.get(item.id)?.state ?? 'unknown') === stateFilter);
+  const hasServices = !!state?.instances.length;
+  const multihost = hostOptions.length > 1;
   const grouped = groupInstances(filtered, state?.groups).flatMap(group => group.items);
   const pages = Math.max(1, Math.ceil(grouped.length / servicesPerPage));
   const page = Math.min(requestedPage, pages - 1);
@@ -348,8 +476,8 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
     if (linkStatus !== 'found' || !state || handledLink.current === linked) return;
     const index = groupInstances(state.instances, state.groups).flatMap(group => group.items).findIndex(item => item.id === linked);
     const targetPage = Math.floor(index / servicesPerPage);
-    if (query || stateFilter!=='all' || folded.size || listHost !== null || page !== targetPage) {
-      setQuery(''); setListHost(null); setPage(targetPage);
+    if (query || kind !== 'all' || stateFilter!=='all' || folded.size || listHost !== null || page !== targetPage) {
+      setQuery(''); setKind('all'); setListHost(null); setPage(targetPage);
       filterByState('all'); foldHosts(new Set());
       return;
     }
@@ -358,7 +486,39 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
       target.scrollIntoView({ block: 'center', inline: 'nearest' });
       handledLink.current = linked;
     }
-  }, [active, linked, linkStatus, state, query, listHost, page, stateFilter, folded]);
+  }, [active, linked, linkStatus, state, query, listHost, page, stateFilter, folded, kind]);
+  useLayoutEffect(() => {
+    if (directory.current) directory.current.scrollTop = 0;
+  }, [query, kind, listHost, page, stateFilter]);
+  useLayoutEffect(() => {
+    if (!created || !state || !active || busy) return;
+    const index = grouped.findIndex(item => item.id === created);
+    if (index < 0) {
+      if (state.groups?.every(group => !group.phase || ['failed','ready'].includes(group.phase))) setCreated('');
+      return;
+    }
+    const dest = Math.floor(index / servicesPerPage);
+    if (dest !== page) { setPage(dest); return; }
+    const row = directory.current?.querySelector<HTMLElement>(`[data-service-id="${CSS.escape(created)}"]`);
+    if (row) {
+      row.scrollIntoView({ block: 'nearest' });
+      row.focus({ preventScroll: true });
+      setCreated('');
+    }
+  }, [created, state, active, busy, page, grouped]);
+  function saved(id?: string) {
+    closeForm();
+    if (id) {
+      setCreated(id);
+      setQuery('');
+      filterByState('all');
+      setKind('all');
+      foldHosts(new Set());
+      if (selectedListHost !== null) setListHost(id.includes(':') ? id.split(':')[0] : '');
+    }
+    void task(refresh);
+  }
+
   function openViewer(id: string) {
     viewerTrigger.current = workspace.current?.querySelector<HTMLButtonElement>(`[data-service-output="${CSS.escape(id)}"]`) ?? null;
     setViewerId(id);
@@ -370,81 +530,159 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
       (target?.isConnected ? target : workspace.current?.querySelector<HTMLInputElement>('.jar-search input'))?.focus({ preventScroll: true });
     });
   }
-  return <section ref={workspace} className={`jar-center${narrow ? ' jar-compact' : ''}`}>
-    <header className="jar-heading workspace-banner">
-      <div><h1>服务管理</h1></div>
-      <button className="run-button" disabled={busy || !state || !write} onClick={() => setForm('new')}><Plus size={15} />添加服务</button>
-    </header>
+  return <section ref={workspace} className="jar-center">
+    <div className="jar-filters">
+      <header className="jar-heading">
+        <h1 className="sr-only">服务管理</h1>
+        <label className="jar-host-filter">
+          <span className="sr-only">实例主机</span>
+          <select value={selectedListHost ?? 'all'} onChange={event => {
+            setListHost(event.target.value === 'all' ? null : event.target.value);
+            setPage(0);
+            foldHosts(new Set());
+          }}>
+            {(multihost || selectedListHost === null) && <option value="all">{multihost ? '全部主机' : hostOptions[0]?.name || '本机'}</option>}
+            {hostOptions.filter(() => multihost || selectedListHost !== null).map(host =>
+              <option key={host.id} value={host.id}>{host.name}</option>)}
+          </select>
+        </label>
+        {hasServices && <SegmentedControl className="jar-state-filter" label="按运行状态筛选"
+          value={stateFilter} options={Object.entries({ all: '全部', ...serviceStates })
+            .filter(([key]) => ['all', 'running', 'stopped', stateFilter].includes(key) || counts[key as keyof typeof counts] > 0)
+            .map(([value, name]) => ({ value, label: name + ' ' + counts[value as keyof typeof counts] }))}
+          onChange={next => { filterByState(next); setPage(0); }}/>}
+        <button className="run-button" disabled={busy || !state || !write}
+          onClick={() => setForm('new')}><Plus size={15}/>添加服务</button>
+      </header>
+      <div className="jar-toolbar">
+        {hasServices && <>
+          <label className="jar-search"><Search size={16}/>
+            <TextInput embedded aria-label="搜索服务" placeholder="搜索服务名或命令" value={query}
+              onChange={event => { setQuery(event.target.value); setPage(0); }}/>
+          </label>
+          <label className="jar-host-filter jar-kind-filter">
+            <ListFilter size={15} aria-hidden/>
+            <select aria-label="按启动方式筛选" value={kind} onChange={event => { setKind(event.target.value); setPage(0); }}>
+              <option value="all">筛选</option>
+              {Object.entries(runtimeLabels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+        </>}
+        <div className="jar-actions">
+          {hasServices && <>
+            <label className="jar-auto" title={`每 ${statusSeconds} 秒更新运行状态`}>
+              <input role="switch" className="liquid-toggle" type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)}/>
+              自动刷新
+            </label>
+            <span className="jar-summary">
+              <span className="sr-only">{auto ? `状态每 ${statusSeconds} 秒刷新` : '自动刷新已关闭'}</span>
+              <time dateTime={last || undefined}>{last ? serviceTime(last) + ' 更新' : '暂无读数'}</time>
+            </span>
+          </>}
+          <MotionButton busy={busy} title="刷新" className="icon-button" disabled={busy || !available} onClick={() => void task(refresh)}>
+            <RefreshCw size={16}/><span className={hasServices ? 'sr-only' : undefined}>刷新</span>
+          </MotionButton>
+          {hasServices && <SegmentedControl label="服务布局" className="jar-layout-choice" value={view} onChange={setView}
+            options={[{ value: 'grid', label: '网格', content: <><LayoutGrid size={15}/><span>网格</span></> },
+              { value: 'list', label: '列表', content: <><List size={16}/><span>列表</span></> }]}/>}
+        </div>
+      </div>
+    </div>
     {!available && <p className="jar-warning">请在桌面端或已授权的共享网页使用服务管理。</p>}
-    <div className="jar-toolbar">{hostOptions.length > 1 && <label className="jar-host-filter">实例主机<select value={selectedListHost ?? "all"} onChange={event => { setListHost(event.target.value === "all" ? null : event.target.value); setPage(0); }}>
-      <option value="all">全部主机</option>{hostOptions.map(host => <option key={host.id} value={host.id}>{hostRole(host)}</option>)}
-    </select></label>}
-    <label className="jar-host-filter">运行状态<select value={stateFilter} onChange={event=>{filterByState(event.target.value);setPage(0)}}>
-      <option value="all">全部状态</option>
-      {Object.entries(labels).map(([key,name])=><option key={key} value={key}>{name}</option>)}
-    </select></label>
-    <label className="jar-search"><Search size={16} /><TextInput embedded aria-label="搜索服务" placeholder="搜索名称或路径" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label><div className="jar-actions"><label className="jar-auto"><input role="switch" className="liquid-toggle" type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} />自动刷新</label><MotionButton busy={busy} className="text-button" disabled={busy || !available} onClick={() => void task(refresh)}><RefreshCw size={15} />刷新</MotionButton></div></div>
     {error && <p className="jar-error" role="alert">{error}</p>}{notice && <p className="jar-notice" role="status">{notice}</p>}
     {monitorError && <p className="jar-warning" role="alert">状态刷新失败，以下显示上次结果：{monitorError}</p>}
-    <HostProgress groups={state?.groups} retry={id => void hosts.retry(id)} />
+    <HostProgress label="服务管理" groups={state?.groups} retry={id => void hosts.retry(id)} />
     {hostLink && state && !hostOptions.some(host => host.id === hostLink) && <p className="pc-notice" role="status">{missingResourceLink('主机')}</p>}
     {linkStatus === 'missing' && <p className="pc-notice" role="status">{missingResourceLink('应用服务')}</p>}
     {linkStatus === 'failed' && <p className="pc-notice" role="status">无法读取链接中的应用服务，请重试连接目标主机。</p>}
     {desktop && state && <LegacySshImport module="jar" groups={state.groups} disabled={busy} refresh={() => void task(refresh)} />}
-    <div className="jar-summary" ref={summary}><strong>{state?.instances.length || 0}</strong> 个应用<span>运行中 {statuses.filter(item => item.state === 'running').length}</span><span>已退出 {statuses.filter(item => item.state === 'exited').length}</span><small>{auto ? `状态每 ${statusSeconds} 秒刷新` : '自动刷新已关闭'} · CPU 为采样间隔占用，可超过 100%</small></div>
     {!state && available && !error && <Skeleton kind="list" label="正在读取服务列表…" />}
-    {state && !state.instances.length && <div className="jar-empty"><ServerCog size={35} /><h2>{write ? '添加第一个应用服务' : '暂无已共享的应用服务'}</h2>{write && <><p>选择主机和启动方式，登记服务后即可查看状态。</p><button className="secondary-button" onClick={() => setForm('new')}><Plus size={15} />登记服务</button></>}</div>}
-    {!!state?.instances.length && !filtered.length && <p className="jar-help">没有匹配的服务。</p>}
-    <ResultPager label="服务列表分页" page={page} pages={pages} onPage={next => {
-      setPage(next);
-      summary.current?.scrollIntoView({ block: 'nearest' });
-    }} />
-    {!!filtered.length && <div className="jar-table-scroll"><table className="jar-table" aria-label="应用服务"><thead><tr><th>应用 / 文件</th><th>健康与运行</th><th>运行时间 / PID</th><th>内存 / CPU</th><th>操作</th></tr></thead>{pageGroups.filter(group => group.items.length).map(group => <tbody key={group.id}><tr className="jar-host-group"><th colSpan={5} scope="rowgroup">
-      <button className="text-button jar-group-toggle" aria-expanded={!folded.has(group.id)}
-        aria-label={(folded.has(group.id)?'展开 ':'收起 ')+hostRole(group)}
-        onClick={()=>foldHosts(before=>{const next=new Set(before);if(!next.delete(group.id))next.add(group.id);return next})}>
-        {folded.has(group.id)?'展开':'收起'}本页 {group.items.length} 项
-      </button>
-      {group.id ? <RelatedLink page="lan-hosts" id={group.id}>{hostRole(group)}</RelatedLink> : hostRole(group)}<small> · {hostAccessLabel(group)}</small></th></tr>{!folded.has(group.id) && group.items.map(item => {
+    {state && !hasServices && <div className="jar-empty"><ServerCog size={32} />
+      <h2>{write ? '添加第一个应用服务' : '暂无已共享的应用服务'}</h2>
+      {write && <p>选择主机和启动方式，登记服务后即可查看状态。</p>}
+    </div>}
+    {hasServices && !filtered.length && <div className="jar-empty" role="status">
+      <p>没有匹配的服务。</p>
+      <button className="text-button" onClick={() => {
+        setQuery(''); setKind('all'); filterByState('all'); setListHost(null); setPage(0);
+      }}>清除筛选</button>
+    </div>}
+    {!!filtered.length && <div className="jar-directory" ref={directory} data-view={view} aria-label="应用服务" role="region">
+      {pageGroups.filter(group => group.items.length).map(group => <section key={group.id}
+        className="jar-service-group" aria-label={group.name}>
+        {multihost && <div className="jar-host-group">
+          <button className="text-button jar-group-toggle" aria-expanded={!folded.has(group.id)}
+            aria-label={(folded.has(group.id)?'展开 ':'收起 ')+hostRole(group)}
+            onClick={()=>foldHosts(before=>{const next=new Set(before);if(!next.delete(group.id))next.add(group.id);return next})}>
+            {folded.has(group.id)?'展开':'收起'}本页 {group.items.length} 项
+          </button>
+          {group.id ? <RelatedLink page="lan-hosts" id={group.id}>{hostRole(group)}</RelatedLink> : hostRole(group)}
+          <small>{hostAccessLabel(group)}</small>
+        </div>}
+        {!folded.has(group.id) && <div className="jar-services">{group.items.map(item => {
       const write = canEdit(item), control = canControl(item);
       const status = statusById.get(item.id), running = status?.state === 'running', stopped = status && ['stopped', 'exited'].includes(status.state), supervised = status?.supervision?.active;
+      const heap = write ? heapLimitMB(item) : undefined;
       const hostName = targetGroup(state?.groups, item.hostId)?.name || (remoteAccess() ? '共享主机' : '本机');
+      const canStop = !busy && control && !!(running || supervised || status?.canStopGroup);
       const extraActions = <>
-          {(!remoteAccess() || remoteAccess()?.services?.projects.enabled) && <button className="text-button" onClick={() => setProjectService(item)}>关联项目</button>}
+          {(!remoteAccess() || remoteAccess()?.services?.projects.enabled) && <button className="text-button" onClick={() => fromService(() => setProjectService(item))}>关联项目</button>}
           <RelatedLink page="monitor" id={`source:jar:${item.id}`}>关联监控</RelatedLink>
           <button className="text-button" disabled={busy || !control || (!running && !supervised)} onClick={() => void command(item, 'restart')}><RefreshCw size={14} />重启</button>
           <button className="text-button" disabled={busy || !write} onClick={() => setForm(item)}><Settings2 size={14} />设置</button>
-          <button className="text-button" disabled={busy} onClick={() => setStartup(item)}><Play size={14} />系统自启</button>
-          <button className="text-button jar-danger" disabled={busy || !write || !stopped || supervised} onClick={() => void (async () => { if (await confirm({ title: `移除 ${item.name}？`, detail: `目标主机 ${hostName}。只移除列表记录，保留服务文件、日志与运行文件。移除前需关闭系统自启。`, confirm: '移除记录' })) await task(async () => { await jarRequest<JarState>('remove', { id: item.id, revision: targetGroup(state?.groups, item.hostId)?.revision ?? state?.revision }); if (viewerId === item.id) setViewerId(''); await refresh(); }); })()}><Trash2 size={14} />移除</button>
+          <button className="text-button" disabled={busy} onClick={() => fromService(() => setStartup(item))}><Play size={14} />系统自启</button>
+          <button className="text-button jar-danger" disabled={busy || !write || !stopped || supervised} onClick={() => void (async () => { if (await confirmService({ title: `移除 ${item.name}？`, detail: <><strong>{hostName} · {item.name}</strong><p>只移除列表记录，服务文件、日志与运行文件均会保留。</p><p>移除前需关闭系统自启。</p></>, confirm: '移除记录' })) await task(async () => { await jarRequest<JarState>('remove', { id: item.id, revision: targetGroup(state?.groups, item.hostId)?.revision ?? state?.revision }); if (viewerId === item.id) setViewerId(''); await refresh(); }); })()}><Trash2 size={14} />移除</button>
       </>;
-      return <tr key={item.id} ref={linked === item.id ? linkedRow : undefined} data-linked={linked === item.id || undefined} className="jar-instance">
-        <td><div className="jar-instance-title"><strong>{item.name}</strong><span className={`jar-status ${status?.state || ''}`}>{status ? labels[status.state] : '待检测'}</span></div><small className="jar-target">目标主机 {hostName}</small><span title={serviceLocation(item)}>{item.kind === 'npm' ? 'npm · ' + item.script : item.kind === 'script' ? '解释器脚本' : item.kind === 'program' ? '可执行程序' : 'Java JAR'} · {basename(serviceLocation(item))}</span><PathSummary path={serviceLocation(item)} label="完整路径" /><small>{bytes(status?.size)} · {item.logMode === 'file' ? '文件日志' : item.logMode === 'console' ? '控制台模式' : '静默模式'}{status?.fileMissing ? ' · 服务入口缺失' : ''}</small><small>环境：{item.profiles.find(profile => profile.id === item.profile)?.name || '公共变量'}</small></td>
-        <td>
+      return <JarServiceCard key={item.id} linked={linked === item.id} cardRef={linked === item.id ? linkedRow : undefined}
+        item={item} status={status} active={!busy} host={hostName}
+        canStop={canStop} canStart={!busy && control && !!stopped && !status?.fileMissing}
+        command={action => void command(item, action)} output={readLogs ? () => openViewer(item.id) : undefined}>
+        <div className="jar-details">
+          <strong className="jar-target">目标主机 {hostName} · {hostAccessLabel(group)}</strong>
+          <dl className="jar-runtime-values">
+            <div><dt>运行时间</dt><dd>{duration(status?.uptime)}</dd></div>
+            <div><dt>常驻内存</dt><dd>{bytes(running ? status.memory : undefined)}</dd></div>
+            <div><dt>PID</dt><dd>{status?.pid ?? '—'}</dd></div>
+            <div><dt>CPU</dt><dd>{status?.cpu === undefined ? '—' : `${status.cpu.toFixed(1)}%`}</dd></div>
+            {running && <>
+              <div><dt>控制组共享硬上限</dt><dd>{status.cgroupMemoryLimit === null ? '未设置' : status.cgroupMemoryLimit == null ? '未知' : bytes(status.cgroupMemoryLimit)}</dd></div>
+              <div><dt>主机物理内存</dt><dd>{bytes(status.physicalMemory)}</dd></div>
+            </>}
+            {heap != null && <div><dt>JVM 堆上限配置</dt><dd>{bytes(heap * 1024 ** 2)}</dd></div>}
+          </dl>
+          <strong>{item.kind === 'npm' ? 'npm · ' + item.script : item.kind === 'script' ? '解释器脚本' : item.kind === 'program' ? '可执行程序' : 'Java JAR'} · {basename(serviceLocation(item))}</strong>
+          <code>{serviceLocation(item)}</code>
+          <span>{bytes(status?.size)} · {item.logMode === 'file' ? '文件日志' : item.logMode === 'console' ? '控制台模式' : '静默模式'}{status?.fileMissing ? ' · 服务入口缺失' : ''}</span>
+          <span>环境 · {item.profiles.find(profile => profile.id === item.profile)?.name || '公共变量'}</span>
           {status?.health && <small className={`jar-health ${status.health.state}`} title={status.health.detail}>业务：{healthLabels[status.health.state]}{status.health.latency !== undefined ? ` · ${status.health.latency} ms` : ''}</small>}
           {supervised && <small>{supervisionLabels[status.supervision!.state] || status.supervision!.state} · 重试 {status.supervision!.attempts}/{item.restart.maxRetries}</small>}
           {status?.supervision?.nextRetryAt && <small>下次：{new Date(status.supervision.nextRetryAt).toLocaleTimeString()}</small>}
           {status?.supervision?.logError && <p className="jar-error">日志写入失败：{status.supervision.logError}</p>}
           <small className="jar-status-detail">{status?.detail}</small><small>{status ? `检测于 ${new Date(status.checkedAt).toLocaleTimeString()}` : ''}</small>
-        </td>
-        <td><span>{duration(status?.uptime)}</span><small>{running ? `PID ${status.pid}` : '—'}</small></td>
-        <td><span>{bytes(status?.memory)}</span><small>CPU {status?.cpu === undefined ? '—' : `${status.cpu.toFixed(1)}%`}</small></td>
-        <td><div className="jar-row-actions">
-          <button className={stopped && control ? "text-button jar-primary" : "text-button"} disabled={busy || !control || !stopped || status.fileMissing} onClick={() => void command(item, 'start')}><Play size={14} />启动</button>
-          <button className={running && control ? "text-button jar-primary" : "text-button"} disabled={busy || !control || (!running && !supervised && !status?.canStopGroup)} onClick={() => void command(item, 'stop')}><Square size={14} />停止</button>
-          {item.kind !== 'npm' && (item.hostId ? group.fileReplacement : state?.fileReplacement) && <button className="text-button" disabled={busy || !write || !control} onClick={() => setReplacement(item)}><Upload size={14} />替换服务文件</button>}
-          {write && <button className="text-button" disabled={busy} data-service-config={item.id} aria-haspopup="dialog" onClick={() => setConfigService(item)}><FileCode size={14} />配置文件</button>}
-          {readLogs && <button className="text-button" disabled={busy} data-service-output={item.id} aria-haspopup="dialog" onClick={() => openViewer(item.id)}><FileText size={14} />{item.logMode === 'console' ? '控制台' : '日志'}</button>}
-          {item.logMode !== 'silent' && <button className="text-button" onClick={() => guard('logs', 'jar') && openWorkspaceLink('logs', `instance:${item.id}`)}>日志中心</button>}
-        </div><FloatingDetails className="jar-advanced"><summary>更多操作与运行详情</summary>{narrow && <><p>运行 {duration(status?.uptime)} · PID {status?.pid ?? '—'} · 内存 {bytes(status?.memory)} · CPU {status?.cpu === undefined ? '—' : `${status.cpu.toFixed(1)}%`}</p></>}<div className="jar-row-actions">{extraActions}</div><p>启动程序：{item.kind === 'npm' ? (item.nodePath ? 'npm · ' + item.nodePath : 'npm · 按 PATH 选择 Node.js') : item.program || status?.executable || item.executable || '自动检测'}</p>{item.kind && status?.businessPid && <p>入口进程 PID：{status.businessPid} · 资源统计取自此进程</p>}<p>PID 文件：{status?.pidPath}</p><p>日志：{status?.logPath}</p><p>健康：{status?.health?.detail || '未配置'}{status?.health?.checkedAt ? ` · ${new Date(status.health.checkedAt).toLocaleTimeString()}` : ''}</p>
+          <div className="jar-row-actions">
+            {item.kind !== 'npm' && (item.hostId ? group.fileReplacement : state?.fileReplacement) &&
+              <button className="text-button" disabled={busy || !write || !control} onClick={() => fromService(() => setReplacement(item))}><Upload size={14}/>替换服务文件</button>}
+            {write && <button className="text-button" disabled={busy} data-service-config={item.id} aria-haspopup="dialog"
+              onClick={() => fromService(() => setConfigService(item))}><FileCode size={14}/>配置文件</button>}
+            {item.logMode !== 'silent' && <button className="text-button" onClick={() => guard('logs', 'jar') && openWorkspaceLink('logs', `instance:${item.id}`)}>日志中心</button>}
+            {extraActions}
+          </div>
+          <p>启动程序：{item.kind === 'npm' ? (item.nodePath ? 'npm · ' + item.nodePath : 'npm · 按 PATH 选择 Node.js') : item.program || status?.executable || item.executable || '自动检测'}</p>{item.kind && status?.businessPid && <p>入口进程 PID：{status.businessPid} · 资源统计取自此进程</p>}<p>PID 文件：{status?.pidPath}</p><p>日志：{status?.logPath}</p><p>健康：{status?.health?.detail || '未配置'}{status?.health?.checkedAt ? ` · ${new Date(status.health.checkedAt).toLocaleTimeString()}` : ''}</p>
           {!write && control && (!item.kind || item.kind === 'jar') && <JavaProbe key={item.executable} hostId={item.hostId || ''} executable={item.executable} disabled={busy} />}
           {status?.supervision?.lastError && <p className="jar-error">{status.supervision.lastError}</p>}
           <button className="text-button" disabled={busy || !control || !running || item.health.type === 'none'} onClick={() => void task(async () => { await jarRequest('health-check', { id: item.id }); await refresh(); })}>立即检查健康</button>
-          <button className="text-button jar-danger" disabled={busy || !control || (!running && !supervised && !status?.canStopGroup)} onClick={() => void command(item, 'force-stop')}>强制终止</button>
           <WorkspaceShortcuts from="jar" resource={item.id} />
           <ResourceLink page="jar" id={item.id} />
-        </FloatingDetails></td>
-      </tr>;
-    })}</tbody>)}</table></div>}
+          <div className="jar-force">
+            <button className="text-button jar-danger" disabled={!canStop} onClick={() => void command(item, 'force-stop')}>强制终止</button>
+          </div>
+        </div>
+      </JarServiceCard>;
+    })}</div>}</section>)}</div>}
+    {pages > 1 && <footer className="jar-pager">
+      <span>第 {page * servicesPerPage + 1}–{Math.min((page + 1) * servicesPerPage, grouped.length)} 项，共 {grouped.length} 项</span>
+      <ResultPager label="服务列表分页" jumpLabel="跳转到服务页" page={page} pages={pages} onPage={setPage}/>
+    </footer>}
     {readLogs && viewer && <Modal key={viewer.id} active={active} wide className="jar-output-dialog"
       title={viewer.name + (viewer.logMode === 'console' ? ' · 控制台' : ' · 日志')}
       description={targetGroup(state?.groups, viewer.hostId)?.name || (remoteAccess() ? '共享主机' : '本机')}
@@ -454,8 +692,8 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
         <JarConsole id={viewer.id} name={viewer.name} control={canControl(viewer)} active={active} stop={() => void command(viewer, 'stop')} />
       </> : <JarFileLog service={viewer} active={active} auto={auto} interval={logSeconds} />}
     </Modal>}
-    <p className="jar-help jar-footer">路径、进程和文件均属于各应用登记的主机。关闭控制台或网页后，服务会继续运行。只读访客无法查看环境变量值和启动参数。</p>
-    {form && state && <JarForm active={active} seed={formSeed} instance={form === 'new' ? undefined : form} state={state} close={closeForm} saved={() => { closeForm(); void task(refresh); }} />}
+
+    {form && state && <JarForm active={active} seed={formSeed} instance={form === 'new' ? undefined : form} state={state} close={closeForm} saved={saved} initialHost={selectedListHost || ''} />}
     {projectService && <ServiceProjects service={projectService} close={() => setProjectService(null)} />}
     {configService && canEdit(configService) && <ConfigFilesDialog item={{ ...configService, path: serviceLocation(configService) }} editable close={() => setConfigService(null)} />}
     {replacement && <JarReplaceDialog item={replacement} canRestore={!!(replacement.hostId ? targetGroup(state?.groups, replacement.hostId)?.backupRestore : state?.backupRestore)} host={targetGroup(state?.groups, replacement.hostId)?.name || (remoteAccess() ? '共享主机' : '本机')} close={() => { setReplacement(null); void task(refresh); }} />}

@@ -1,47 +1,54 @@
 import FloatingDetails from './FloatingDetails';
-import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import type { NginxReloadState } from './nginx-api';
+import type { NginxApply, NginxReloadState } from './nginx-api';
 
-export function NginxControlDock({ active, children, scrollRoot }: {
-  active: boolean; scrollRoot?: HTMLElement | null; children: (stuck: boolean) => ReactNode;
-}) {
-  const anchor = useRef<HTMLDivElement>(null), dock = useRef<HTMLDivElement>(null);
-  const [stuck, setStuck] = useState(false);
-  useEffect(() => {
-    const root = scrollRoot || anchor.current?.closest<HTMLElement>('.nginx-workspace');
-    if (!root || !anchor.current || !active) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      setStuck(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0));
-    }, { root, threshold: [0, 1] });
-    observer.observe(anchor.current);
-    return () => observer.disconnect();
-  }, [active, scrollRoot]);
-  useEffect(() => {
-    const root = scrollRoot || dock.current?.closest<HTMLElement>('.nginx-workspace'), panel = dock.current;
-    if (!root || !panel || !active) return;
-    const resize = new ResizeObserver(() => {
-      const height = Math.ceil(panel.getBoundingClientRect().height);
-      root.style.setProperty('--ng-scrollport-height', `${root.clientHeight}px`);
-      root.style.setProperty('--ng-dock-height', `${height + 12}px`);
-      if (panel.dataset.stuck === 'false') root.style.setProperty('--ng-expanded-height', `${height}px`);
-    });
-    resize.observe(root);
-    resize.observe(panel);
-    return () => {
-      resize.disconnect();
-      root.style.removeProperty('--ng-scrollport-height');
-      root.style.removeProperty('--ng-dock-height');
-      root.style.removeProperty('--ng-expanded-height');
-    };
-  }, [active, scrollRoot]);
-  return <>
-    <div className="ng-dock-anchor" ref={anchor} aria-hidden="true" />
-    <div ref={dock} className="ng-control-dock" role="region" aria-label="Nginx 实例操作" data-stuck={stuck}>{children(stuck)}</div>
-  </>;
+export type NginxOutput = { ok: boolean; conclusion?: string; command: string; output: string; reloadState?: NginxReloadState };
+
+export function NginxCommandOutput({ output }: { output: NginxOutput }) {
+  const conclusion =
+    output.conclusion ||
+    (output.reloadState === 'unconfirmed'
+      ? '已发送重载信号 · 生效待确认'
+      : !output.ok
+        ? '命令未完成'
+        : output.command === '检查草稿'
+          ? '草稿检查通过 · 未应用'
+          : output.command === '重载实例'
+            ? '已核对重载结果'
+            : output.command === '恢复磁盘文件'
+              ? '磁盘已恢复 · 进程待核对'
+              : '命令执行成功');
+  return (
+    <FloatingDetails className={`ng-output ${output.ok ? 'success' : 'failure'}`} panelTitle="查看执行详情">
+      <summary>
+        {conclusion}
+        <small>查看执行详情</small>
+      </summary>
+      <div className="ng-output-body">
+        <strong>{conclusion}</strong>
+        <code>{output.command}</code>
+        <pre>{output.output || '无输出'}</pre>
+      </div>
+    </FloatingDetails>
+  );
 }
 
-export type NginxOutput = { ok: boolean; command: string; output: string; reloadState?: NginxReloadState };
-export function NginxCommandOutput({ output }: { output: NginxOutput }) {
-  return <FloatingDetails className={`ng-output ${output.ok ? 'success' : 'failure'}`}><summary>{output.reloadState === 'unconfirmed' ? '已发送重载信号 · 生效待确认' : output.ok ? '命令执行成功' : '命令未完成'}<small>查看执行详情</small></summary><div className="ng-output-body"><code>{output.command}</code><pre>{output.output || '无输出'}</pre></div></FloatingDetails>;
+export function NginxEffects({ items, restore }: { items: NginxApply['affected']; restore?: boolean }) {
+  return (
+    <div className="ng-effects">
+      {[true, false].map((running) => {
+        const group = items.filter((item) => (item.state === 'running') === running);
+        if (!group.length) return null;
+        return (
+          <section key={String(running)}>
+            <strong>{running ? '发送重载信号' : restore ? '已停止' : '仅更新文件'}</strong>
+            {group.map((item) => (
+              <div key={item.id}>
+                {item.name} · {running ? (item.pid ? `PID ${item.pid} · ` : '') + '检查配置并重载' : '保持停止'}
+              </div>
+            ))}
+          </section>
+        );
+      })}
+    </div>
+  );
 }

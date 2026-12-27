@@ -18,10 +18,12 @@ export async function stageNginxDraft(instance, changes, directory, readDocument
     characters += content.length;
     if (characters > 10_000_000) throw new Error('草稿及引用文件超过 10 MB。');
     const target = path.join(directory, `config-${files.size}.conf`);
-    const entry = { filename: target, source: original };
+    const entry = { filename: target, source: original, lineShifts: [] };
     files.set(key, entry);
     let staged = content;
-    const includes = flattenNginx(parseNginx(content)).filter(node => node.name === 'include');
+    let includes;
+    try { includes = flattenNginx(parseNginx(content)).filter(node => node.name === 'include'); }
+    catch (error) { throw new Error(`${original.path} ${error.message}`, { cause: error }); }
     for (const node of includes.sort((a, b) => b.start - a.start)) {
       const value = node.values[0];
       if (node.values.length !== 1 || !value || value.includes('$')) throw new Error(`无法安全展开 include：${resolved} 第 ${node.line} 行`);
@@ -36,11 +38,35 @@ export async function stageNginxDraft(instance, changes, directory, readDocument
       } else matches.push(pattern);
       const directives = [];
       for (const match of matches) directives.push(`include ${quote((await stage(match, [...stack, key])).filename)};`);
-      staged = staged.slice(0, node.start) + directives.join('\n') + staged.slice(node.end);
+      const inserted = directives.join('\n');
+      const before = content.slice(node.start, node.end).split('\n').length;
+      const after = inserted.split('\n').length;
+      if (before !== after) entry.lineShifts.push({ start: node.line, before, after });
+      staged = staged.slice(0, node.start) + inserted + staged.slice(node.end);
     }
     await writeFile(target, staged, { flag: 'wx', mode: 0o600 });
     return entry;
   }
   const main = (await stage(instance.main, [])).filename;
-  return { main, sources: [...files.values()].map(item => item.source) };
+  // The temporary names and line numbers in nginx -t output cannot be
+  // followed in the editor. Undo include expansions in reverse edit order.
+  function diagnostic(output) {
+    for (const { filename, source, lineShifts } of files.values()) {
+      for (const name of new Set([filename, filename.replaceAll('\\', '/')])) {
+        if (!output.includes(name)) continue;
+        const pattern = new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ':(\\d+)', 'g');
+        output = output.replace(pattern, (_, value) => {
+          let line = Number(value);
+          for (let index = lineShifts.length - 1; index >= 0; index--) {
+            const { start, before, after } = lineShifts[index];
+            if (line >= start + after) line += before - after;
+            else if (line >= start) line = start;
+          }
+          return `${source.path}:${line}`;
+        });
+      }
+    }
+    return output;
+  }
+  return { main, sources: [...files.values()].map(item => item.source), diagnostic };
 }

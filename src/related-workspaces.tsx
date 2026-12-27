@@ -1,7 +1,7 @@
 import {useOfficialPlugins} from './official-plugins';
 import { useActiveCatalog } from './active-catalog';
 import { builtInWorkspaces } from '../shared/workspace-plugins.mjs';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { workspaceModules } from './catalog';
@@ -52,9 +52,30 @@ type ProjectVisit = ProjectOrigin & { destination: string };
 
 export function ProjectReturn({ page }: { page: string }) {
   const [visit, setVisit] = useState<ProjectVisit | null>(null);
+  const returning = useRef<(ProjectVisit & { previousFocus: Element | null }) | null>(null);
+  // A frame after changing the hash can still belong to the service page.
+  // Wait for the project pane to lose hidden/inert before reopening its dialog.
+  useLayoutEffect(() => {
+    const pending = returning.current;
+    returning.current = null;
+    const anchor = pending?.opener;
+    if (!anchor?.isConnected || page !== 'projects' || location.hash !== workspaceHash('projects')) return;
+    // The user can move to a global control before the hash change commits.
+    if (document.activeElement !== document.body && document.activeElement !== pending?.previousFocus) return;
+    if (anchor.closest('[hidden], [inert]') || document.querySelector('dialog[open]')) return;
+    anchor.focus({ preventScroll: true });
+    anchor.scrollIntoView({ block: 'nearest' });
+    pending?.restore?.();
+  }, [page]);
   useEffect(() => {
-    const remember = (event: Event) => setVisit((event as CustomEvent<ProjectVisit>).detail);
-    const follow = () => setVisit(current => current?.destination === location.hash ? current : null);
+    const remember = (event: Event) => {
+      returning.current = null;
+      setVisit((event as CustomEvent<ProjectVisit>).detail);
+    };
+    const follow = () => {
+      if (location.hash !== workspaceHash('projects')) returning.current = null;
+      setVisit(current => current?.destination === location.hash ? current : null);
+    };
     window.addEventListener('devkit-project-visit', remember);
     window.addEventListener('hashchange', follow);
     return () => { window.removeEventListener('devkit-project-visit', remember); window.removeEventListener('hashchange', follow); };
@@ -62,12 +83,8 @@ export function ProjectReturn({ page }: { page: string }) {
   if (!visit || visit.destination !== location.hash || parseWorkspaceLink(visit.destination)?.page !== page) return null;
   return <button className="project-return" title={visit.name} onClick={() => {
     const anchor = visit.opener?.isConnected ? visit.opener : null;
+    returning.current = anchor ? { ...visit, previousFocus: document.activeElement } : null;
     openWorkspaceLink('projects', anchor ? undefined : visit.id);
-    if (anchor) requestAnimationFrame(() => {
-      anchor.focus({ preventScroll: true });
-      anchor.scrollIntoView({ block: 'nearest' });
-      visit.restore?.();
-    });
     setVisit(null);
   }}>返回项目 · {visit.name}</button>;
 }

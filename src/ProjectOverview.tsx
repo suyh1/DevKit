@@ -59,7 +59,8 @@ export function ResourceFields({
   }, [open, revision, access]);
   return (
     <FloatingDetails className="devkit-panel" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>关联运维资源</summary>
+      <summary>关联运维资源 · 已选 {modules.filter(allowed).reduce((count,module) =>
+        count + projectResourceIds(project.resources,module).length,0)}</summary>
       {loading && <small>正在读取可用资源…</small>}
       {partial && <p role="status">部分资源读取失败，已有选择将保留。
         <button type="button" className="text-button" onClick={() => retry(x => x + 1)}>重试</button></p>}
@@ -113,7 +114,7 @@ export function ResourceFields({
   );
 }
 
-type Card = { module: Module; id: string; name: string; detail: string; fault?: string; host?: string; hostId?: string; unavailable?: boolean; abnormal?: boolean };
+type Card = { module: Module; failed?: boolean; staleAt?: string; id: string; name: string; detail: string; fault?: string; host?: string; hostId?: string; unavailable?: boolean; abnormal?: boolean };
 const states: Record<string, string> = {
   running: '运行中',
   stopped: '已停止',
@@ -129,11 +130,15 @@ const states: Record<string, string> = {
 export function ProjectOverview({
   project,
   profileId,
+  profileName,
   url,
+  children,
 }: {
   project: Project;
   profileId: string;
+  profileName: string;
   url: string;
+  children: (show: (trigger: HTMLButtonElement) => void) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(false),
     [revision, setRevision] = useState(0),
@@ -235,10 +240,10 @@ export function ProjectOverview({
               const instance=inventory.instances.find(item=>item.id===key);
               if(!instance)return {module,id:key,name:labels[module],detail:'已移除或当前不可用',host,hostId,unavailable:true};
               const state=statuses.find(item=>item.id===key)?.state;
-              return {module,id:key,name:instance.name,host,hostId,detail:state?states[state]||'状态不可用':'状态读取失败或待确认',abnormal:state==='exited'||state==='unknown'||!state};
+              return {module,id:key,name:instance.name,host,hostId,failed:!state,detail:state?states[state]||'状态不可用':'状态读取失败或待确认',abnormal:state==='exited'||state==='unknown'||!state};
             });
           } catch {
-            results[index]=ids.map(key=>({module,id:key,name:labels[module],host:fallback,hostId,unavailable:true,detail:'读取失败，请刷新重试'}));
+            results[index]=ids.map(key=>({module,id:key,name:labels[module],host:fallback,hostId,unavailable:true,failed:true,detail:'读取失败，请刷新重试'}));
           }
         }
       }
@@ -248,12 +253,21 @@ export function ProjectOverview({
     void Promise.all(
       modules.map((module) =>
         load(module).catch(() => [
-          { module, id: projectResourceIds(links,module)[0] || '', name: labels[module], detail: '读取失败，请刷新重试', unavailable: true },
+          { module, id: projectResourceIds(links,module)[0] || '', name: labels[module], failed:true, detail: '读取失败，请刷新重试', unavailable: true },
         ]),
       ),
     ).then((all) => {
       if (live) {
-        setSnapshot({ projectId: project.id, links, profileId, access, cards: all.flat(), readAt: new Date().toLocaleTimeString() });
+        const readAt = new Date().toLocaleTimeString();
+        // A failed desktop refresh may keep its last status, clearly dated.
+        // Never carry data across projects, scopes or a change of visitor rights.
+        const next = all.flat().map(card => {
+          if (!card.failed || remoteAccess() || !current) return card;
+          const prior = current.cards.find(old => old.id === card.id && old.module === card.module);
+          if (!prior || prior.unavailable && !prior.staleAt) return card;
+          return { ...card, detail: prior.detail, staleAt: prior.staleAt || current.readAt, abnormal:true };
+        });
+        setSnapshot({ projectId: project.id, links, profileId, access, cards: next, readAt });
         setLoading(false);
       }
     });
@@ -263,14 +277,13 @@ export function ProjectOverview({
   }, [open, revision, links, profileId, project.id, access]);
   return (
     <>
-      <button ref={trigger} className="text-button pc-overview-trigger" onClick={() => setOpen(true)}>
-        运维总览
-      </button>
+      {children(button => { trigger.current = button; setOpen(true); })}
       {open && (
-        <Modal wide title={project.name + ' · 运维总览'} close={() => setOpen(false)}>
+        <Modal wide description={profileName + ' · ' + project.code + (project.enabled ? ' · 已启用' : ' · 已停用')} title={project.name + ' · 运维总览'} close={() => setOpen(false)}>
           <div className="devkit-panel pc-resource-panel">
             <div className="pc-resource-heading">
               <p>{url || '入口地址待配置'}</p>
+              {current && <small role="status">{current.readAt} · {cards.filter(card => card.abnormal || card.unavailable || card.detail === '故障').length} 项异常或待核对</small>}
               <button className="text-button" disabled={loading} onClick={() => setRevision((r) => r + 1)}>
                 {loading ? '正在刷新…' : '刷新运行状态'}
               </button>
@@ -297,6 +310,7 @@ export function ProjectOverview({
                         <strong>{card.name}</strong>
                         <small>{labels[card.module]}</small>
                         <p>{card.detail}</p>
+                        {card.staleAt && <small className="pc-invalid">刷新失败 · 上次状态 {card.staleAt}</small>}
                         {card.fault && <p>最近故障 · {card.fault}</p>}
                         {card.id && !card.unavailable && (
                           <RelatedLink project={returnTo} onOpen={()=>setOpen(false)} page={card.module} id={card.id}>
