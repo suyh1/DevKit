@@ -287,6 +287,7 @@
   transform: translateY(-50%);
   color: var(--muted);
 }
+.collab-page .pc-dialog .collab-search > svg + input,
 .collab-page .collab-search input {
   padding-left: 36px;
 }
