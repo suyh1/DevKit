@@ -149,16 +149,21 @@
 }
 @container (max-width:630px) {
   .fs-inventory .file-share-list { grid-template-columns:minmax(0,1fr); }
+  /* Let a short single-column inventory scroll with the workspace. */
+  .fs-inventory:not(:has(> footer, :nth-child(4 of .fs-card))) { max-height:none; }
   .fs-tools .pl-search { width:100%; }
   .fs-inventory > footer { justify-content:flex-start; }
 }
 @container (max-width:395px) {
   .fs-tools .segmented-control { margin-inline-start:0; }
   .fs-quick { right:5px; }
-  .fs-open { padding-inline:10px; }
+  .fs-inventory:has(> footer) { min-height:min(260px,75dvh); }
+  .fs-open { padding:10px; gap:6px; }
+  .fs-identity { padding-inline-end:34px; }
 }
 @media (pointer:coarse) {
   .fs-manager :is(.pl-button,.pl-icon,.pl-text,.pl-select,.pl-search,summary) { min-height:44px; }
+  .fs-open .fs-state { min-height:34px; }
   .fs-quick { bottom:3px; }
 }
 .planning-editor-dialog.pc-dialog { width:min(616px,calc(100vw - 24px)); }

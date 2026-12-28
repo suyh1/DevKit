@@ -245,6 +245,8 @@ DevKit 与插件分别管理版本。请根据运行平台选择文件。单包�
 3. 默认独立端口仅监听本机。如需直接发链接给局域网设备，勾选“允许局域网通过独立端口访问”，并在主机防火墙放行该端口。在详情的“访问地址”中按所用网络复制对应的 IPv4 链接。完整链接本身就是访问凭据，直接访问使用明文 HTTP。停止共享期间链接不可访问，变更共享范围后使用新链接。
 4. 如需登录后下载，勾选“发布到共享工作台”，再在顶部“局域网共享”开放“本机文件共享管理”。有权限的访客在共享页看到已启动且已发布的共享。浏览与下载沿用共享工作台会话和 HTTP(S) 地址，可以只放行共享工作台的端口。共享范围和监听端口由主机桌面端配置。
 
+窄窗口中，少量共享随页面滚动。出现分页栏后，可在清单内滚动或用“上一页”和“下一页”切换。用键盘选中共享卡片后，按 `Enter` 打开详情，按 `Esc` 关闭详情并返回该卡片。
+
 共享配置保存在 `configs/sharing/file-shares.json`，保存后的启用项随 DevKit 下次启动恢复。停止或移除共享只变更发布状态。独立 Node 服务可读取桌面配好的配置，迁移时要让文件路径仍指向主机上要共享的范围。
 
 文件服务参考 Everything HTTP 的独立端口与可选范围，以及 Dufs 的只读浏览和目录 ZIP。Dufs 的发行记录也说明了文件名别名对路径授权的影响。DevKit 复用现有共享会话，并用 yazl 流式生成 ZIP，桌面和独立服务均随包提供 ZIP 依赖。[Everything HTTP](https://www.voidtools.com/support/everything/http/) · [Dufs（MIT / Apache-2.0）](https://github.com/sigoden/dufs) · [Dufs 发行记录](https://github.com/sigoden/dufs/releases) · [yazl（MIT）](https://github.com/thejoshwolfe/yazl)
