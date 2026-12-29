@@ -17,7 +17,7 @@ import { LanNotices, LanSource, useLanLibrary } from './LanPluginLibrary';
 import { PluginShareBanner, PluginShareSetup, type PluginShare } from './PluginSharing';
 import SegmentedControl from './SegmentedControl';
 import { ShortDetail } from './SurfaceEffects';
-import { catalogLabels, type CatalogLanguage, type CatalogOrder, directory, logicalKey, orderedPlugins } from './plugin-directory';
+import { catalogLabels, type CatalogLanguage, type CatalogOrder, directory, logicalKey, needsUpdate, orderedPlugins, skippedUpdate } from './plugin-directory';
 import './official-plugins.css';
 
 const icons = new Map([['checklist', ListChecks], ['diagram', Network], ['server', Server], ['search', Search],
@@ -48,8 +48,83 @@ function pluginSummary(plugin: OfficialPlugin) {
 }
 
 type InstallBatch = NonNullable<ReturnType<typeof installQueue.snapshot>>;
-const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
+const eligible = (p: OfficialPlugin) => p.status === 'available' || needsUpdate(p);
 const recordsPerPage = 20;
+const localVersion = (p: OfficialPlugin) => p.recordOnly ? undefined : p.installedVersion || p.recordedVersion;
+
+export function PluginVersions({ plugin: p, view }: { plugin: OfficialPlugin; view: PluginView }) {
+  const version = localVersion(p);
+  const source = view === 'offline' ? '离线文件夹' : view === 'lan' ? '局域网' : '在线';
+  return <span>
+    <strong>{p.status === 'available' ? '本机未安装' : version ? '本机版本 v' + version : '本机版本未知'}
+      {p.status === 'incompatible' && '，需修复'}</strong>
+    {(view !== 'local' || p.online) && <span>{source}可用 v{p.version}{skippedUpdate(p) &&
+      (p.skipVersion === p.version ? ' · 已跳过，可手动更新' : ' · 关联版本已跳过，可手动更新')}</span>}
+    {p.status === 'incompatible' && <span>{p.preference ? '原选择为' + (p.preference === 'disabled' ? '已停用' : '已启用') : '原启停状态未知'}</span>}
+    {p.recordOnly && <span>无法核验旧安装。仅移除记录时，可能仍有文件留在本机插件目录。</span>}
+    {p.rollbackProblem && <span>无法回退 · {p.rollbackProblem}</span>}
+  </span>;
+}
+
+function RevealPlugins() {
+  const [error, setError] = useState('');
+  return <span><button type="button" className="text-button" onClick={() =>
+    void window.devkitPlugins?.request('plugins-reveal').then(() => setError(''), reason => setError(reason.message))}>
+    查看保留位置</button>{error && <span role="alert">{error}</span>}</span>;
+}
+
+type Change = Pick<OfficialPlugin, 'id' | 'name' | 'installedVersion' | 'version' | 'permissions' | 'skipVersion'>;
+const permissionRisk = { read: '读取', write: '写入', destructive: '破坏性操作' };
+function changeSummary(changes: Change[]) {
+  return changes.slice(0, 2).map(p => p.name + ' v' + p.version).join('、') +
+    (changes.length > 2 ? ' 等 ' + changes.length + ' 个插件' : '');
+}
+export function linkedChanges(rows: OfficialPlugin[], rollback = false) {
+  const changes = new Map<string, Change>();
+  const visited = new Set<OfficialPlugin['linkedUpdates']>();
+  for (const p of rows) {
+    const partners = rollback ? p.linkedRollbacks : p.linkedUpdates;
+    if (!partners?.length && (rollback || !skippedUpdate(p))) continue;
+    changes.set(p.id, rollback ? { ...p, version: p.rollbackVersion!, permissions: p.rollbackPermissions } : p);
+    if (visited.has(partners)) continue;
+    visited.add(partners);
+    for (const peer of partners ?? []) if (!changes.has(peer.id)) changes.set(peer.id, peer);
+  }
+  return [...changes.values()];
+}
+
+export function ChangeReview({ changes, rollback = false }: { changes: Change[]; rollback?: boolean }) {
+  const [page, setPage] = useState(0);
+  if (!changes.length) return null;
+  const skipped = rollback ? [] : changes.filter(p => p.skipVersion === p.version);
+  return <>
+    <span><strong>{changes.length > 1 ? '联动' : '手动'}{rollback ? '回退' : '更新'} · {changes.length} 个插件</strong>
+      {changes.length > 1 && '仅联动已启用的关联插件，不会顺带安装或启用其他插件。'}
+      {!!skipped.length && <span>本次将重新安装此前跳过的版本 · {changeSummary(skipped)}</span>}
+    </span>
+    <ResultPager page={page} pages={Math.ceil(changes.length / recordsPerPage)} onPage={setPage}
+      label="版本变更分页" jumpLabel="跳转到版本变更页" />
+    {changes.slice(page * recordsPerPage, (page + 1) * recordsPerPage).map(p => <span key={p.id}>
+      <strong>{p.name} · {p.installedVersion ? 'v' + p.installedVersion : '本机版本未知'} → v{p.version}
+        {!rollback && p.skipVersion === p.version && '（曾跳过）'}</strong>
+      {p.permissions?.length ? p.permissions.map(grant =>
+        <span key={grant.id}>权限 · {grant.label}（{permissionRisk[grant.risk]}）{grant.detail}</span>)
+        : '该版本未列出逐项权限。'}
+    </span>)}
+  </>;
+}
+
+// Read the committed versions from the host snapshot, including unselected partners.
+export function switchResult(changes: Change[], current: OfficialPlugin[], rollback = false) {
+  if (!changes.length) return { verified: true, message: '' };
+  const installed = new Map(current.map(p => [p.id, p]));
+  for (const change of changes) {
+    const item = installed.get(change.id);
+    if (!item || item.installedVersion !== change.version || !['enabled', 'disabled'].includes(item.status))
+      return { verified: false, message: '尚未核实「' + change.name + '」的实际安装状态，请刷新本机列表。' };
+  }
+  return { verified: true, message: (changes.length > 1 ? '已联动' : '已') + (rollback ? '回退' : '更新') + ' ' + changeSummary(changes) + '。' };
+}
 
 export function installationReport(batch: InstallBatch | undefined, plugins: OfficialPlugin[], sameSource: boolean) {
   const errors: InstallBatch['results'] = [], successes: InstallBatch['results'] = [];
@@ -137,7 +212,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
   const loadingLabel = lan ? '正在校验共享插件库' : offline ? '正在校验离线插件包' : local ? '正在读取本机安装记录' : '正在读取在线库';
   const missing = target && !plugins.some(p => p.id === target) ? registered.find(p => p.id === target)?.name || target : undefined;
   const sharing = !!share.status?.running || share.busy === 'share-start';
-  const selectionKey = (p: OfficialPlugin) => p.id + '/' + p.sha256;
+  const selectionKey = (p: Pick<OfficialPlugin, 'id' | 'sha256'>) => p.id + '/' + p.sha256;
   const [picked, setPicked] = useState(new Set<string>());
   const [recordPage, setRecordPage] = useState(0);
   const sameSource = batch?.source === view && batch.location === location;
@@ -162,7 +237,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
   const all = !!candidates.length && chosen.length === candidates.length;
   useEffect(() => { setPicked(new Set()); }, [query, filter, category, additional, domain, choices, view, active, target, intent, location]);
   function resetFilters() { setQuery(''); setCategory(''); setAdditional(''); setDomain(''); setChoices({}); setFilter('all'); }
-  const [selected, setSelected] = useState(''), [operation, setBusy] = useState(''), [message, setMessage] = useState('');
+  const [selected, setSelected] = useState(''), [operation, setBusy] = useState(''), [message, setMessage] = useState<React.ReactNode>('');
   const busy = operation || batch?.current?.id;
   const imported = useRef('');
   const [command, setCommand] = useState<DesktopCommandStatus>(), [registering, setRegistering] = useState(false);
@@ -345,12 +420,14 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       if (automatic || started !== visit.current) return;
       const existing = new Set(plugins.map(p => p.id));
       const added = entries.filter(p => !existing.has(p.id)).length;
-      const count = entries.filter(p => p.updateAvailable || p.status === 'incompatible').length;
+      const count = entries.filter(needsUpdate).length;
+      const skipped = entries.filter(skippedUpdate).length;
       const missing = all.filter(p => !p.online && p.status !== 'available');
       const verified = entries.filter(p => p.status !== 'available').length;
       setMessage((added ? '新增 ' + added + ' 个插件包。' : '') +
-        (count ? '在线库中有 ' + count + ' 个插件可更新或修复。' : verified ? '在线库可核对的 ' + verified + ' 个已安装插件均为最新兼容版本。'
+        (count ? '在线库中有 ' + count + ' 个插件可更新或修复。' : skipped ? '' : verified ? '在线库可核对的 ' + verified + ' 个已安装插件均为最新兼容版本。'
           : missing.length ? '' : '本机尚未安装插件。') +
+        (skipped ? '已跳过 ' + skipped + ' 项回退前的版本及关联更新，仍可手动更新。' : '') +
         (missing.length ? '有 ' + missing.length + ' 个本机安装没有匹配的在线包，请在“本机已安装”中核对。' : ''));
       return entries;
     } catch (failure) { if (started === visit.current) setOnlineError((failure as Error).message); }
@@ -361,14 +438,12 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
   }
   function reviewPlugin(plugin: OfficialPlugin) {
     const { entries, permissions } = pluginSummary(plugin);
-    const source = { local: '本机已安装', catalog: '在线目录', offline: '离线文件夹', lan: '局域网安装源' }[view];
-    const version = plugin.installedVersion || plugin.recordedVersion;
     void confirm({
       title: plugin.name + ' · ' + (local ? '插件详情' : '安装计划'),
       detail: <div className="plugin-review">
-        <span>{source} · {local && !plugin.online
-          ? version ? 'v' + version : '本机版本未知'
-          : (version && version !== plugin.version ? 'v' + version + ' → ' : '') + 'v' + plugin.version}</span>
+        <PluginVersions plugin={plugin} view={view} />
+        {plugin.recordOnly && <RevealPlugins />}
+        {!!plugin.linkedUpdates?.length && <ChangeReview changes={linkedChanges([plugin])} />}
         <span><strong>插件信息</strong>{plugin.description}
           {plugin.publisher && <small>提供者 · {plugin.publisher}</small>}
           {plugin.size > 0 && <small>安装包 · {plugin.size.toLocaleString()} 字节</small>}
@@ -394,10 +469,35 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       <span>{p.service?.consent?.enable}</span>
     </div>, primary: true, confirm: '继续并启用', cancel: '取消' });
   }
+  function affectedTasks(ids: string[]) {
+    const impact = { text: 0, files: 0, running: 0, names: [] as string[] };
+    for (const id of new Set(ids)) {
+      const item = taskImpacts?.get(id);
+      if (!item) continue;
+      impact.text += item.text; impact.files += item.files; impact.running += item.running;
+      impact.names.push(...item.names);
+    }
+    if (!impact.names.length) return null;
+    return <>
+      <span>本次会话涉及 {impact.names.length} 个任务。只读草稿仅保留到退出。</span>
+      {!!impact.text && <span>{impact.text} 份输入原文可从只读任务单独导出。需要保留参数时，请先核对工作区保存清单。</span>}
+      {!!impact.files && <span>{impact.files} 个文件任务不会写入工作区，请保留原文件和已生成的结果。</span>}
+      {!!impact.running && <strong>{impact.running} 个运行中的任务将中断。</strong>}
+      <details><summary>查看受影响的任务</summary><ul className="disclosure-scroll">{impact.names.map((name,i)=><li key={i} style={{overflowWrap:'anywhere'}}>{name}</li>)}</ul></details>
+    </>;
+  }
+  function confirmUpdates(changes: Change[]) {
+    return confirm({ title: changes.length > 1 ? '一起更新关联插件？' : '重新安装已跳过的版本？',
+      detail: <div className="plugin-review"><ChangeReview changes={changes} />
+        {affectedTasks(changes.map(p => p.id))}</div>,
+      primary: true, confirm: changes.length > 1 ? '一起更新' : '仍要更新', cancel: '取消' });
+  }
   async function installFromLibrary(rows: OfficialPlugin[]) {
     const bridge = window.devkitPlugins;
     if (!bridge || !rows.length || busy || loading || (lan && !network.address)) return;
     const started = visit.current;
+    const changes = linkedChanges(rows);
+    if (changes.length && !await confirmUpdates(changes)) return;
     const schedule = rows.find(startsSchedule);
     if (schedule && !await confirmSchedule(schedule)) return;
     if (started !== visit.current) return;
@@ -406,12 +506,15 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       setRecordPage(0);
       const results = await installQueue.start(lan ? 'lan' : 'offline', location, rows, async p => {
         if (!p.sha256) throw new Error('缺少校验信息，请重新扫描。');
-        if (!await canReplace(p.id)) throw new Error('已取消变更，请先处理该插件中未保存的编辑。');
+        const group = [p, ...(p.linkedUpdates ?? [])];
+        if (!await canReplace(group.map(item => item.id))) throw new Error('已取消变更，请先处理该插件中未保存的编辑。');
         const selection = { ...p, confirmSchedule: p.id === schedule?.id };
         if (lan) await bridge.request('lan-install', { ...selection, address: location });
         else await bridge.request('offline-install', selection);
         if (started === visit.current) setPicked(previous => {
-          const next = new Set(previous); next.delete(selectionKey(p)); return next;
+          const next = new Set(previous);
+          for (const member of group) next.delete(selectionKey(member));
+          return next;
         });
       });
       const errors = results.filter(row => row.error).length;
@@ -419,14 +522,24 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       if (started !== visit.current) return;
       const requested = rows.find(p => p.id === target);
       const refreshed = officialPluginStore.getSnapshot();
-      if (requested && !errors && !refreshed.error && refreshed.plugins.some(p => p.id === target && p.status === 'enabled')) {
-        onBack(requested.name + '已就绪。');
+      const completed = errors ? results.filter(row => !row.error).map(row => row.plugin) : rows;
+      const outcome = switchResult(errors ? linkedChanges(completed) : changes, refreshed.plugins);
+      if (!errors && refreshed.error) { setMessage(refreshed.error); return; }
+      if (!outcome.verified) { setMessage(outcome.message); return; }
+      const single = rows.length === 1 && refreshed.plugins.find(p => p.id === rows[0].id);
+      if (!errors && rows.length === 1 && (!single || single.installedVersion !== rows[0].version ||
+          !['enabled', 'disabled'].includes(single.status))) {
+        setMessage('尚未核实「' + rows[0].name + '」的实际安装状态，请刷新本机列表。');
+        return;
+      }
+      if (requested && !errors && refreshed.plugins.some(p => p.id === target && p.status === 'enabled')) {
+        onBack(outcome.message || requested.name + '已就绪。');
         return;
       }
       if (rows.length === 1) setSelected(rows[0].id);
-      setMessage(errors ? '成功 ' + (rows.length - errors) + ' 项，失败 ' + errors + ' 项。请查看插件提示后重试。'
-        : rows.length === 1 ? rows[0].name + ' 已安装 v' + rows[0].version + (rows[0].preference === 'disabled' ? '，仍为停用状态。' : '。')
-        : '已完成 ' + rows.length + ' 项安装或更新。');
+      setMessage(errors ? '成功 ' + completed.length + ' 项，失败 ' + errors + ' 项。' + outcome.message + '请查看插件提示后重试。'
+        : single ? outcome.message || single.name + ' 已安装 v' + single.installedVersion + (single.status === 'disabled' ? '，仍为停用状态。' : '。')
+        : '已完成所选 ' + rows.length + ' 项安装或更新。' + outcome.message);
     } catch (failure) { if (started === visit.current) setMessage((failure as Error).message); }
   }
   async function run(action: 'update' | 'install' | 'enable' | 'disable' | 'uninstall' | 'rollback' | 'import', plugin?: OfficialPlugin) {
@@ -467,29 +580,32 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       const installing = ['install', 'update', 'import'].includes(action);
       const confirmScheduleChange = !!plugin.service?.consent && (action === 'enable' || (installing && startsSchedule(plugin)));
       if (confirmScheduleChange && !await confirmSchedule(plugin)) return;
-      const impact=taskImpacts?.get(plugin.id);
-      const affectedTasks=impact && <>
-        <span>本次会话涉及 {impact.names.length} 个任务。只读草稿仅保留到退出。</span>
-        {!!impact.text && <span>{impact.text} 份输入原文可从只读任务单独导出。需要保留参数时，请先核对工作区保存清单。</span>}
-        {!!impact.files && <span>{impact.files} 个文件任务不会写入工作区，请保留原文件和已生成的结果。</span>}
-        {!!impact.running && <strong>{impact.running} 个运行中的任务将中断。</strong>}
-        <details><summary>查看受影响的任务</summary><ul className="disclosure-scroll">{impact.names.map((name,i)=><li key={i} style={{overflowWrap:'anywhere'}}>{name}</li>)}</ul></details>
-      </>;
+      const changes = installing || action === 'rollback' ? linkedChanges([plugin], action === 'rollback') : [];
+      if (installing && changes.length && !await confirmUpdates(changes)) return;
+      const affected = changes.length ? changes.map(item => item.id) : [plugin.id];
+      const impact = affectedTasks(affected);
       if ((plugin.service?.consent || impact) && action === 'disable' && !await confirm({
         title: '停用' + plugin.name + '？', detail: <div className="plugin-review"><span>{plugin.service?.consent?.disable || '停用后入口会隐藏，重新启用后可以继续。'}</span>
-          {affectedTasks}<strong>停用范围 · {plugin.name} v{plugin.installedVersion || plugin.version}</strong></div>, confirm: '暂停并停用', cancel:'取消',
+          {impact}<strong>停用范围 · {plugin.name} v{plugin.installedVersion || plugin.version}</strong></div>, confirm: '暂停并停用', cancel:'取消',
       })) return;
       if (action === 'rollback' && !await confirm({
         title: '回退' + plugin.name + '？',
-        detail: <div className="plugin-review"><strong>当前 v{plugin.installedVersion} → 回退到 v{plugin.rollbackVersion}</strong>
-          <span>当前版本的插件文件将被移除，已保存的工作数据保持不变。请先核对旧版本是否支持当前参数。</span>{affectedTasks}</div>,
-        confirm:'回退插件',cancel:'取消',
+        detail: <div className="plugin-review">
+          {changes.length ? <ChangeReview changes={changes} rollback /> : <strong>当前 v{plugin.installedVersion} → 回退到 v{plugin.rollbackVersion}</strong>}
+          <span>将移除当前版本的插件文件，保留已保存的工作数据。请核对旧版本是否支持当前参数。</span>
+          <span>将跳过本次退掉的版本，仍可手动更新。后续新版本会正常提示。</span>{impact}</div>,
+        confirm: changes.length ? '一起回退' : '回退插件',cancel:'取消',
       })) return;
-      if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: <div className="plugin-review">
-        <span><strong>将移除</strong>{plugin.service?.consent?.disable}本机的插件文件。</span>
-        <span><strong>将保留</strong>已保存的工作数据，可重新安装后继续使用。</span>{affectedTasks}
-      </div>, confirm: '卸载插件', cancel: '取消' })) return;
-      if (action !== 'enable' && !await canReplace(plugin.id)) {
+      if (action === 'uninstall' && !await confirm({
+        title: plugin.recordOnly ? '仅移除「' + plugin.name + '」的安装记录？' : '卸载' + plugin.name + '？',
+        detail: <div className="plugin-review">
+          {plugin.recordOnly ? <>
+            <span>无法核验旧安装。将仅移除安装记录，可能仍有文件留在本机插件目录。请核对后再自行清理。</span>
+            <RevealPlugins />
+          </> : <span><strong>将移除</strong>{plugin.service?.consent?.disable}本机的插件文件。</span>}
+          <span><strong>将保留</strong>已保存的工作数据，可重新安装后继续使用。</span>{impact}
+        </div>, confirm: plugin.recordOnly ? '仅移除记录' : '卸载插件', cancel: '取消' })) return;
+      if (action !== 'enable' && !await canReplace(affected)) {
         setMessage('已取消变更，请先处理该插件中未保存的编辑。'); return;
       }
       if (started !== visit.current) return;
@@ -498,11 +614,23 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       if (changed && started === visit.current) {
         const refreshed = officialPluginStore.getSnapshot();
         const item = refreshed.plugins.find(item => item.id === changed);
-        const name = item?.name || changed;
+        const name = item?.name || plugin.name;
+        if (refreshed.error) { setMessage(refreshed.error); return; }
+        if (action === 'uninstall' && plugin.recordOnly) {
+          setMessage(<>已移除「{name}」的安装记录，可能仍有文件保留。<RevealPlugins /></>);
+          return;
+        }
+        const outcome = switchResult(changes, refreshed.plugins, action === 'rollback');
+        if (!outcome.verified) { setMessage(outcome.message); return; }
+        if ((installing || action === 'rollback') && (!item || !['enabled', 'disabled'].includes(item.status) ||
+            item.installedVersion !== (installing ? plugin.version : plugin.rollbackVersion))) {
+          setMessage(item?.dependencyError || '尚未核实「' + name + '」的实际安装状态，请刷新本机列表。');
+          return;
+        }
         if (changed === target && !['disable', 'uninstall'].includes(action)
             && !refreshed.error && item?.status === 'enabled'
             && started === visit.current) {
-          onBack(name + '已就绪。');
+          onBack(outcome.message || name + '已就绪。');
           return;
         }
         if (action === 'import') {
@@ -512,7 +640,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
         }
         setSelected(changed);
         const status = item?.status === 'disabled' ? '，仍为停用状态。' : '。';
-        setMessage(name + (installing ? (action === 'update' ? '已更新到' : action === 'import' ? '已导入' : '已安装') + ' v' + plugin.version + status
+        setMessage(outcome.message || name + (installing ? (plugin.status === 'incompatible' ? '已修复至' : action === 'update' ? '已更新到' : action === 'import' ? '已导入' : '已安装') + ' v' + item?.installedVersion + status
           : action === 'rollback' ? '已回退到 v' + item?.installedVersion + status : action === 'disable' ? '已停用。' : action === 'uninstall' ? '已卸载。' : '已启用，可以使用。'));
       }
     } catch (failure) {
@@ -611,7 +739,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
           const installed = p.status === 'enabled' || p.status === 'disabled';
           const affected = taskCounts.get(p.id) ?? 0;
           const enabled = p.status === 'enabled';
-          const version = p.installedVersion || p.recordedVersion || p.version;
+          const version = localVersion(p) || (p.status === 'available' ? p.version : undefined);
           const description = selectedCategory && p.logicalId && language === 'zh'
             ? results.get(key)?.outcomes.join(' · ') || labels.description : labels.description;
           const metadata = [...labels.groups, ...labels.tags].join(' · ');
@@ -628,8 +756,9 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
               <span className="plugin-mark" data-icon={p.icon}><Icon size={24} aria-hidden /></span>
               <div>
                 <h3 title={labels.name}>{labels.name}</h3>
-                <small>{p.status === 'incompatible' && !p.recordedVersion ? '本机版本未知' : 'v' + version}
-                  {(hasUpdate || (p.status === 'incompatible' && !local)) && ' → v' + p.version}
+                <small>{version ? 'v' + version : '本机版本未知'}
+                  {skippedUpdate(p) ? (p.skipVersion === p.version ? ' · 已跳过 v' + p.version : ' · 关联版本已跳过') : hasUpdate ? ' → v' + p.version
+                    : p.status === 'incompatible' && (!local || p.online) && (fromLibrary ? ' · 可用 v' : ' · 在线 v') + p.version}
                   {!local && ' · ' + (p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB')}
                   {(p.status === 'incompatible' || p.status === 'available') && <span className="plugin-package-state">{p.status === 'incompatible' ? ' · 需要修复' : ' · 未安装'}</span>}</small>
               </div>
@@ -639,7 +768,8 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
                   <button key={e.key} type="button" disabled={!!busy} data-plugin-action="try-theme"
                     onClick={() => onTryTheme(e.key!)}>试用{e.name}</button>)}
                 {local && p.rollbackVersion && <button disabled={!!busy} data-plugin-action="rollback" onClick={() => void run('rollback',p)}>回退至 v{p.rollbackVersion}</button>}
-                {p.status !== 'available' && <button disabled={!!busy} data-plugin-action="uninstall" onClick={() => void run('uninstall',p)}>卸载插件</button>}
+                {local && p.rollbackProblem && <span className="plugin-rollback-problem">无法回退 · {p.rollbackProblem}</span>}
+                {p.status !== 'available' && <button disabled={!!busy} data-plugin-action="uninstall" onClick={() => void run('uninstall',p)}>{p.recordOnly ? '仅移除记录' : '卸载插件'}</button>}
               </ActionPopover>
             </div>
             <p className="plugin-purpose" title={[description, metadata].filter(Boolean).join(' · ')}>{description.split(/[。；\n]/u)[0]}</p>
@@ -650,7 +780,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
               </select>
             </label>}
             {p.dependencyError ? <p role="alert">{p.dependencyError}</p> : p.status === 'incompatible' &&
-              <p>本机安装文件不完整或与当前版本不兼容。请重新导入或更新。{p.preference === 'disabled' ? '原选择为停用，修复后仍保持停用。' : p.preference === 'enabled' ? '原选择为启用。' : '原启停状态未知。'}</p>}
+              <p>{p.recordOnly ? '无法核验旧安装。' : '本机安装文件不完整或与当前版本不兼容。'}{p.preference === 'disabled' ? '原选择为停用，修复后仍保持停用。' : p.preference === 'enabled' ? '原选择为启用。' : '原启停状态未知。'}</p>}
             {fromLibrary && failures.has(p.id) && <p role="alert">{failures.get(p.id)}</p>}
             <div className="official-plugin-actions">
               {installed ? <button className="plugin-status-toggle" role="switch" aria-checked={enabled}
@@ -659,10 +789,12 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
                 disabled={!!busy} data-plugin-action={enabled ? 'disable' : 'enable'}
                 onClick={() => void run(enabled ? 'disable' : 'enable', p)}>
                 <span aria-hidden />{enabled ? '已启用' : '已停用'}{affected > 0 && ' · ' + affected + ' 个任务'}
-              </button> : local ?
-                <button className="run-button" disabled={!!busy} data-plugin-action="repair" onClick={() => void run('import', p)}>导入修复</button> :
-                <button className="run-button" disabled={!!busy} data-plugin-action="install" onClick={() => void run('install', p)}><Download size={14}/>{busy === p.id ? '安装中…' : p.status === 'incompatible' ? '更新插件' : lan ? '局域网安装' : offline ? '离线安装' : '在线安装'}</button>}
-              {installed && hasUpdate && <button className="secondary-button" disabled={!!busy} data-plugin-action="update" onClick={() => void run('update', p)}>更新插件</button>}
+              </button> : <>
+                {(!local || p.online) && <button className="run-button" disabled={!!busy} data-plugin-action="install" onClick={() => void run('install', p)}><Download size={14}/>{busy === p.id ? '安装中…' :
+                  (lan ? '局域网' : offline ? '离线' : '在线') + (p.status === 'incompatible' ? '修复' : '安装')}</button>}
+                {local && <button className={p.online ? 'secondary-button' : 'run-button'} disabled={!!busy} data-plugin-action="repair" onClick={() => void run('import', p)}>导入修复</button>}
+              </>}
+              {installed && hasUpdate && <button className="secondary-button" disabled={!!busy} data-plugin-action="update" onClick={() => void run('update', p)}>{skippedUpdate(p) ? '仍要更新' : '更新插件'}</button>}
               <button type="button" className="text-button" disabled={!!busy} onClick={() => reviewPlugin(p)}>{local ? '查看详情' : '查看安装计划'}</button>
             </div>
           </section>;

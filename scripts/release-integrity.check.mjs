@@ -103,7 +103,7 @@ test('release excludes optional search payloads even when unreferenced', async (
     await put('dist/licenses/unknown.txt', 'unknown');
     await assert.rejects(verifyReleaseSearch(root, dist), /payload/);
     await rm(path.join(dist, 'licenses/unknown.txt'));
-    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'assets/future-unlisted.js', 'assets/mermaid.min-abcdefgh.js', 'private/.offline-source.json', libraryName, 'catalog-v3.json', 'catalog-head.json', '.catalog-next.json', '.devkit-library-v3.json', 'dev-plugins.json', 'catalog-candidate.json']) {
+    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'assets/future-unlisted.js', 'assets/mermaid.min-abcdefgh.js', 'private/.offline-source.json', libraryName, 'catalog-v3.json', 'catalog-head.json', '.catalog-next.json', '.plugin-group-commit.json', '.devkit-library-v3.json', 'dev-plugins.json', 'catalog-candidate.json']) {
       await put('dist/' + name, 'stale');
       await assert.rejects(verifyReleaseSearch(root, dist), /payload/);
       await rm(path.join(dist, name));

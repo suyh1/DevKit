@@ -2,23 +2,37 @@ import path from 'node:path';
 import { isPluginLibraryIPv4 } from '../shared/plugin-library-address.mjs';
 
 const statusNames = { available: '未安装', enabled: '已启用', disabled: '已停用', incompatible: '需更新' };
+// Avoid printing the same huge linked group once per member. The first
+// member carries the complete plan, later rows identify its owner by ID.
+function inventoryJson(value) {
+  const owners=new Map();
+  return JSON.stringify(value,function(key,items) {
+    if (!['linkedUpdates','linkedRollbacks'].includes(key) || !Array.isArray(items)) return items;
+    if (owners.has(items)) return {groupOf:owners.get(items)};
+    owners.set(items,this.id);
+    return items;
+  },2);
+}
 function localStatus(item) {
+  if (item.skipVersion===item.version) return statusNames[item.status]+'，批量更新跳过 v'+item.version;
+  if (item.dependencyError) return '依赖不可用：'+item.dependencyError;
   if (item.status !== 'incompatible') return statusNames[item.status];
   const preference = item.preference ? statusNames[item.preference] : '启停未知';
   return '需修复或更新（原选择：' + preference + '）';
 }
 function localVersion(item) {
   if (item.status === 'available') return item.version;
-  const version = item.installedVersion || item.recordedVersion || '未知';
+  const version = item.recordOnly ? '未知' : item.installedVersion || item.recordedVersion || '未知';
   return item.online && (item.updateAvailable || item.status === 'incompatible') ? version + ' → ' + item.version : version;
 }
-const actions = ['install', 'import', 'enable', 'disable', 'uninstall'];
+const actions = ['install', 'import', 'enable', 'disable', 'uninstall', 'rollback'];
 export function pluginHelp(command) {
   return [
     'DevKit 官方插件',
     `  ${command} list [--json]                 按分类查看插件 ID、版本及当前状态`,
     `  ${command} check [--json]                检查兼容的插件更新`,
     `  ${command} update [ID]                  更新指定插件或全部已安装插件，保留启停状态`,
+    `  ${command} rollback <ID>                回退至可用的上一版，批量更新跳过刚回退的版本`,
     `  ${command} install <ID>                 在线安装，保留已选启停状态`,
     `  ${command} folder [路径 | --clear]      查看、设置或忘记离线插件文件夹`,
     `  ${command} offline [--json]              离线扫描已设置的文件夹，查看可用包和校验结果`,
@@ -89,7 +103,7 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
   const lan = lanList || lanInstall;
   if (localList || localInstall || lan) {
     const scan = lan ? await plugins.library.scan(lanList ? value : args[3]) : await plugins.scanOffline();
-    if ((localList || lanList) && args.at(-1) === '--json') return JSON.stringify(scan, null, 2);
+    if ((localList || lanList) && args.at(-1) === '--json') return inventoryJson(scan);
     if (!lan && !scan.folder) throw new Error('请先运行 ' + command + ' folder "<路径>" 设置离线插件文件夹。');
     if (localList || lanList) {
       return [lan ? '局域网插件库：' + scan.address : '离线插件文件夹：' + scan.folder, scan.warning,
@@ -111,7 +125,7 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
   }
   if (['list','check'].includes(action) && (args.length <= 1 || args.length === 2 && value === '--json')) {
     const entries = action === 'check' ? await plugins.check() : plugins.list();
-    if (value === '--json') return JSON.stringify(entries, null, 2);
+    if (value === '--json') return inventoryJson(entries);
     return Object.entries(Object.groupBy(entries, p => p.categoryName || '其他')).map(([name, group]) =>
       ['【' + name + '】', 'ID\t状态\t版本\t插件', ...group.map(p =>
         [p.id, localStatus(p) + (!p.online && p.status !== 'available' ? '，暂无在线版本可核对' : ''), localVersion(p), p.name].join('\t'))]
@@ -123,7 +137,16 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
     if (value && !targets.length) throw new Error('未找到已安装的插件，请先运行 ' + command + ' list。');
     const results = [], updated = [];
     let failed = false;
-    for (const item of targets) {
+    const visited=new Set();
+    // Repair missing providers before checking installations they may unblock.
+    const ordered=targets.toSorted((a,b)=>Number(!!a.dependencyError)-Number(!!b.dependencyError));
+    let refreshed;
+    for (let item of ordered) {
+      if (visited.has(item.id)) continue;
+      if (item.dependencyError) {
+        refreshed??=new Map(plugins.list().map(p=>[p.id,p]));
+        item=refreshed.get(item.id) ?? item;
+      }
       if (!item.online) {
         const reason = item.id + ' 本机版本 ' + localVersion(item) + '，' + localStatus(item) +
           '。在线库没有匹配的兼容包，请核对离线安装包。';
@@ -132,10 +155,19 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
         continue;
       }
       if (!item.updateAvailable && item.status !== 'incompatible') continue;
+      const members=[item,...item.linkedUpdates?.filter(other=>other.id!==item.id) ?? []];
+      for (const p of members) visited.add(p.id);
+      const skipped=members.find(p=>p.skipVersion===p.version);
+      if (!value && skipped) {
+        results.push('已跳过 '+skipped.id+' v'+skipped.version+' 及其关联更新。若要重装，请运行 '+command+' update '+skipped.id+'。');
+        continue;
+      }
       try {
+        if (item.dependencyError && !item.updateAvailable) throw Error(item.dependencyError);
         await plugins.install(item.id, true, true, item);
+        if (item.dependencyError) refreshed=undefined;
         if (item.service?.consent) updated.push([results.length,item.id]);
-        results.push(item.name + ' 已更新到 ' + item.version);
+        for (const p of members) results.push(p.name + ' 已更新到 ' + p.version);
       } catch (error) { failed = true; results.push(item.name + ' 更新失败。' + error.message); }
     }
     if (updated.length) {
@@ -156,7 +188,17 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
     const item = (await plugins.check()).find(p => p.id === value && p.online);
     if (!item) throw new Error('在线库未收录此插件。');
     id = await plugins.install(value, false, true, item);
-  } else id = await plugins.change(value, action);
+  } else if (action==='rollback') {
+    const row=plugins.list().find(p=>p.id===value);
+    if (!row?.rollbackVersion) throw Error(row?.rollbackProblem || '没有可验证的回退版本。');
+    await plugins.change(value,action,row);
+    const current=new Map(plugins.list().map(p=>[p.id,p]));
+    return [...new Set([value,...row.linkedRollbacks?.map(p=>p.id) ?? []])].map(key=>{
+      const result=current.get(key);
+      return key+' 已回退至 v'+result.installedVersion+'，'+statusNames[result.status]+'。批量更新跳过 v'+result.skipVersion+'。';
+    }).join('\n');
+  } else id = await plugins.change(value, action,removed || undefined);
+  if (removed?.recordOnly) return value+' 仅移除了安装记录，未核验的文件已保留。\n插件目录：'+plugins.directory;
   const plugin = removed || plugins.list().find(item => item.id === id);
   return `${plugin.name} (${id}) ${action === 'uninstall' ? '已卸载' : statusNames[plugin.status]}\n插件目录：${plugins.directory}` + (['import', 'install'].includes(action) ? reminder(plugin) : '');
 }

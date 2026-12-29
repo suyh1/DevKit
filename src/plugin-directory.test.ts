@@ -82,3 +82,13 @@ it('sorts displayed names and update notices without changing the directory or b
   expect(ids(orderedPlugins(rows, 'catalog', 'en'))).toEqual(['a', 'b', 'c']);
   expect(ids(rows)).toEqual(['a', 'b', 'c']);
 });
+
+it('only suppresses the exact skipped version from the default update list, keeping manual selection available', () => {
+  const skipped = { ...list[0], status: 'enabled' as const, updateAvailable: true, skipVersion: '2', version: '2' };
+  const newer = { ...skipped, id: 'fixed', logicalId: 'fixed', version: '3' };
+  const rows = [skipped, newer];
+  const filtered = (filter: string) => directory(rows, { term: '', category: '', domain: '', additional: '', filter }, '', {}).groups.flatMap(g => g.items);
+  expect(filtered('all')).toEqual(rows);
+  expect(filtered('updates')).toEqual([newer]);
+  expect(orderedPlugins(rows, 'updates', 'zh')).toEqual([newer, skipped]);
+});

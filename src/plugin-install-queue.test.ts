@@ -74,3 +74,30 @@ test('batch continues without subscribers, keeps exact selections and reports ev
   queue.dismiss();
   expect(queue.snapshot()).toBeUndefined();
 });
+
+test.each(['offline', 'lan'] as const)('%s submits one transaction for linked updates and one retry after failure', async source => {
+  const queue = createInstallQueue();
+  const old = { installedVersion: '0.9.0', recordedSha256: 'old', preference: 'enabled' as const };
+  const partner = { ...paint, ...old, sha256: paint.sha256! };
+  const root = { ...ink, ...old, sha256: ink.sha256!, linkedUpdates: [partner] };
+  const attempted: string[] = [];
+  // The first row can update alone, but the second needs both rows in one switch.
+  const first = await queue.start(source, 'source', [partner, root, canvas], async p => {
+    attempted.push(p.id);
+    if (p.id === root.id) throw Error('来源发生变化');
+  });
+  expect(attempted).toEqual([root.id, canvas.id]);
+  expect(first.map(item => item.error)).toEqual(['来源发生变化', '来源发生变化', undefined]);
+  const retry = first.filter(item => item.error).map(item => item.plugin);
+  const second = await queue.start(source, 'source', retry, async p => { attempted.push(p.id); });
+  expect(attempted).toEqual([root.id, canvas.id, root.id]);
+  expect(second.map(item => item.plugin.id)).toEqual([paint.id, ink.id]);
+  expect(second.some(item => item.error)).toBe(false);
+  const both = await queue.start(source, 'source', [root, { ...partner, linkedUpdates: [root] }], async p => { attempted.push(p.id); });
+  expect(both).toHaveLength(2);
+  expect(attempted).toHaveLength(4);
+  await expect(queue.start(source, 'source', [root, { ...partner, sha256: 'changed' }], async p => {
+    attempted.push(p.id);
+  })).rejects.toThrow('联动更新范围或版本已变化');
+  expect(attempted).toHaveLength(4);
+});

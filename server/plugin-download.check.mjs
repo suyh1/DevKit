@@ -79,6 +79,42 @@ async function share(t, store, folder) {
 const active = async folder => catalogInventory(JSON.parse(await readFile(path.join(folder,libraryName))),publicKey,{ complete:true }).plugins;
 const hashes = rows => rows.map(row=>row.sha256).sort();
 
+test('managed libraries bind moved archives to active digests without borrowing history, staging or another library',async t=>{
+  const { store, root, config, files, pack } = await fixture(t);
+  const provider = await pack('echo','示例','1.0.0',{ provides:[{id:'palette',version:1}] });
+  const consumer = await pack('cleaner','示例','1.0.0',{ requires:[{id:'palette',min:1,max:1,optional:false}] });
+  config.publish(provider,consumer);
+  const {folder} = await store.downloadAll(root);
+  await store.setOfflineFolder(folder);
+  const target = packagePath(folder,provider);
+  const bytes = files.get(provider.filename);
+  await unlink(target);
+  for (const dir of ['.catalogs',stagingName,'子库']) {
+    const nested = path.join(folder,dir);
+    await mkdir(nested,{recursive:true});
+    if (dir==='子库') await writeFile(path.join(nested,managedLibraryMarker),'{}');
+    await writeFile(path.join(nested,'副本.devkit-plugin'),bytes);
+  }
+  const visible = async () => (await store.scanOffline()).packages.filter(row=>row.plugin);
+  assert.deepEqual(await visible(),[]);
+  const file = '混合存放/随意命名/多层目录/任意文件名.devkit-plugin';
+  await mkdir(path.dirname(path.join(folder,file)),{recursive:true});
+  await writeFile(path.join(folder,file),Buffer.alloc(bytes.length));
+  assert.deepEqual(await visible(),[]);
+  await writeFile(path.join(folder,file),bytes);
+  await writeFile(target,Buffer.alloc(bytes.length));
+  assert.deepEqual(await visible(),[]);
+  await unlink(target);
+  const rows = await visible();
+  assert.deepEqual(rows.map(row=>row.filename),[file,consumer.categoryName+'/'+consumer.filename]);
+  for (const { plugin, filename } of rows) await store.installOffline(plugin.id,plugin.sha256,filename,plugin);
+  assert.equal(store.current(consumer.id).sha256,consumer.sha256);
+  const address = await share(t,store,folder);
+  const index = await fetchLibraryIndex(address,undefined,publicKey);
+  assert.deepEqual(index.hashes.sort(),hashes([provider,consumer]));
+  assert.deepEqual(await fetchLibraryPackage(address,provider.sha256,provider.size,index.snapshot),bytes);
+});
+
 test('a failed platform keeps the complete previous driver, stages its sibling and keeps the shared snapshot readable', async t=>{
   const { store, root, config, pack, files, requests } = await fixture(t);
   const platforms = [process.platform+'-'+process.arch, process.platform==='win32'?'linux-arm64':'win32-x64'];

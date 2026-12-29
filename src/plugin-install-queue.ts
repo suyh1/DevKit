@@ -37,6 +37,34 @@ export function orderByDependencies(rows: OfficialPlugin[]) {
   return [...ordered];
 }
 
+// A linked switch is one host transaction. Either side may appear first in the
+// list, and a partner can also have been selected as an independent update.
+function transactions(rows: OfficialPlugin[]) {
+  const owners = new Map<string, OfficialPlugin>();
+  const selected = new Map(rows.map(row => [row.id, row]));
+  const processed = new Set<OfficialPlugin['linkedUpdates']>();
+  for (const row of rows.filter(p => p.linkedUpdates?.length)
+    .sort((a, b) => b.linkedUpdates!.length - a.linkedUpdates!.length)) {
+    if (processed.has(row.linkedUpdates) && owners.has(row.id)) continue;
+    processed.add(row.linkedUpdates);
+    const group = [row, ...row.linkedUpdates!];
+    const owner = owners.get(row.id);
+    for (const p of group) {
+      const existing = selected.get(p.id);
+      if ((existing && (existing.sha256 !== p.sha256 || existing.version !== p.version)) || owners.get(p.id) !== owner)
+        throw new Error('联动更新范围或版本已变化，请重新扫描并确认。');
+    }
+    if (!owner) for (const p of group) owners.set(p.id, row);
+  }
+  const jobs = new Map<OfficialPlugin, OfficialPlugin[]>();
+  for (const p of rows) {
+    const owner = owners.get(p.id) ?? p;
+    if (!jobs.has(owner)) jobs.set(owner, []);
+    jobs.get(owner)!.push(p);
+  }
+  return jobs;
+}
+
 // One desktop session owns the queue. Navigation only changes its subscribers.
 export function createInstallQueue() {
   let batch: Batch | undefined;
@@ -57,13 +85,14 @@ export function createInstallQueue() {
       const rows = orderByDependencies(selection).map(row => ({ ...row }));
       const results: Result[] = [];
       const total = rows.length;
-      for (const plugin of rows) {
+      for (const [plugin, members] of transactions(rows)) {
         publish({ source, location, total, current: plugin, results: [...results] });
         try {
           await install(plugin);
-          results.push({ plugin });
+          for (const member of members) results.push({ plugin: member });
         } catch (failure) {
-          results.push({ plugin, error: (failure as Error)?.message || '插件安装失败，请重新扫描后重试。' });
+          const error = (failure as Error)?.message || '插件安装失败，请重新扫描后重试。';
+          for (const member of members) results.push({ plugin: member, error });
         }
       }
       publish({ source, location, total, results });

@@ -58,6 +58,7 @@
 .plugin-status-toggle > span::before { content:''; width:16px; height:16px; background:var(--surface); border-radius:50%; box-shadow:0 1px 3px #0003; }
 .plugin-status-toggle[aria-checked=true] > span { background:var(--accent); justify-content:flex-end; }
 .plugin-card-options .action-popover [data-plugin-action=uninstall] { color:var(--error); }
+.plugin-rollback-problem { display:block; max-width:min(18em, 75vw); white-space:normal; overflow-wrap:anywhere; color:var(--muted); padding:6px 10px; }
 .plugin-filter-options .action-popover { width:min(320px,calc(100vw - 30px)); padding:14px; }
 .plugin-filter-options .action-popover label { display:grid; grid-template-columns:5em minmax(0,1fr); align-items:center; gap:8px; }
 .plugin-filter-options .action-popover label > small { grid-column:2; color:var(--muted); font-size:12px; line-height:1.4; }
@@ -86,7 +87,7 @@
   :is(.plugin-filter-options, .plugin-variant, .plugin-share-setup) option:is(:checked, :hover, :focus-visible) { color:var(--accent); background:var(--tint); }
 }
 .plugin-directory-footer { display:flex; gap:10px 20px; flex-wrap:wrap; align-items:center; }
-.plugin-directory-footer > span { margin-inline-end:auto; min-width:min(100%, 14em); font-variant-numeric:tabular-nums; }
+.plugin-directory-footer > span { margin-inline-end:auto; min-width:min(100%, 14em); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 /* Keep grid capacity stable across one- and two-digit page numbers. */
 .plugin-directory-footer .analysis-pagination {
   display:flex; align-items:center; justify-content:center; gap:6px; max-width:100%; font-variant-numeric:tabular-nums;

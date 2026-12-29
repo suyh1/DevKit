@@ -318,3 +318,17 @@ it('identifies the affected workspace without including private draft keys or ed
   expect(session.read('v1')).toEqual(data);
   expect(session.dirty).toBe(true);
 });
+
+it('keeps earlier drafts when a linked plugin cancels, prompting each plugin only once', async () => {
+  const first = new DraftSession(), second = new DraftSession();
+  first.publish('v1', { resource: 'demo', data: 'not saved' });
+  second.guards.add(Symbol('editor'));
+  const accept = vi.fn(async () => true);
+  const stopA = registerDraftGuard('palette', first, accept);
+  const stopB = registerDraftGuard('drawing', second, async () => false);
+  expect(await canReplace(['palette', 'palette', 'drawing'])).toBe(false);
+  expect(accept).toHaveBeenCalledTimes(1);
+  first.detach();
+  expect(first.read('v1')).toBe('not saved');
+  stopA(); stopB();
+});

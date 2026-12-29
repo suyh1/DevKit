@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { InstallRecords, installationReport } from './OfficialPluginManager';
-import type { OfficialPlugin } from './official-plugins';
+import { ChangeReview, InstallRecords, PluginVersions, installationReport, linkedChanges, switchResult } from './OfficialPluginManager';
+import { officialPluginStore, snapshotKey, type OfficialPlugin } from './official-plugins';
+import { createInstallQueue } from './plugin-install-queue';
+import { skippedUpdate } from './plugin-directory';
 
 function records(count: number, failed: number) {
   const plugins: OfficialPlugin[] = Array.from({ length: count }, (_, i) => ({
@@ -44,4 +46,81 @@ it('keeps small batches on one page and retries only eligible unchanged packages
   expect([...installationReport(batch, current, true).retryable.keys()]).toEqual([plugins[2].id]);
   expect(installationReport(batch, plugins, false).retryable.size).toBe(0);
   expect(installationReport({ ...batch, current: plugins[3] }, plugins, true).retryable.size).toBe(0);
+});
+
+it('distinguishes an unknown installation from its online repair and warns before removing its record', () => {
+  const p = { ...records(1, 0).plugins[0], status: 'incompatible' as const, online: true,
+    recordedVersion: '1.0.0', recordOnly: true, preference: 'disabled' as const };
+  const local = renderToStaticMarkup(<PluginVersions plugin={p} view="local" />);
+  expect(local).toContain('本机版本未知，需修复');
+  expect(local).toContain('在线可用 v1.0.0');
+  expect(local).toContain('原选择为已停用');
+  expect(local).toContain('仅移除记录');
+  expect(local).not.toContain('本机版本 v');
+  const missing = renderToStaticMarkup(<PluginVersions plugin={{ ...p, online: false, rollbackProblem: '上一版文件缺失' }} view="local" />);
+  expect(missing).not.toContain('在线可用');
+  expect(missing).toContain('无法回退 · 上一版文件缺失');
+});
+
+it('confirms the exact partner versions, target permissions and rollback scope once, then checks the result', () => {
+  const [item, peer] = records(2, 0).plugins;
+  const old = { installedVersion: '0.9.0', status: 'enabled' as const, recordedSha256: 'old', preference: 'enabled' as const };
+  const adjust = { id: 'adjust', label: '调整色彩', risk: 'write' as const };
+  const partner = { ...peer, ...old, sha256: peer.sha256!, skipVersion: peer.version, permissions: [adjust] };
+  const root = { ...item, ...old, sha256: item.sha256!, linkedUpdates: [partner] };
+  const changes = linkedChanges([root, { ...partner, linkedUpdates: [root] }]);
+  const preview = renderToStaticMarkup(<ChangeReview changes={changes} />);
+  expect(preview).toContain('联动更新 · 2 个插件');
+  expect(preview).toContain('示例 1 · v0.9.0 → v1.0.0（曾跳过）');
+  expect(preview).toContain('调整色彩（写入）');
+  expect(switchResult(changes, [root, partner]).verified).toBe(false);
+  const updated = [root, partner].map(p => ({ ...p, installedVersion: p.version }));
+  expect(switchResult(changes, updated).message).toContain('已联动更新');
+  const back = linkedChanges([{ ...updated[0], rollbackVersion: '0.9.0', rollbackPermissions: partner.permissions,
+    linkedRollbacks: [{ ...updated[1], version: '0.9.0' }] }], true);
+  const rollback = renderToStaticMarkup(<ChangeReview changes={back} rollback />);
+  expect(rollback).toContain('联动回退 · 2 个插件');
+  expect(rollback).toContain('示例 0 · v1.0.0 → v0.9.0');
+  expect(rollback).toContain('调整色彩（写入）');
+  expect(switchResult(back, [root, partner], true).message).toContain('已联动回退');
+});
+
+it('pages large linked operation reviews and excludes a skipped version from bulk retry', () => {
+  const { plugins, batch } = records(10000, 1);
+  const review = renderToStaticMarkup(<ChangeReview changes={plugins} />);
+  expect(review).toContain('跳转到版本变更页');
+  expect(review).not.toContain('示例 9999');
+  const p = { ...plugins[0], status: 'enabled' as const, updateAvailable: true, skipVersion: plugins[0].version };
+  expect(installationReport(batch, [p], true).retryable.size).toBe(0);
+  expect(linkedChanges([p])).toHaveLength(1);
+});
+
+it('walks one shared 10,000-member group once per operation, including when the primary is in the group', async () => {
+  const { plugins } = records(10000, 0);
+  let iterations = 0;
+  const members = plugins.map(({ id, name, version, sha256 }, index) => ({
+    id, name, version, sha256: sha256!, installedVersion: '0.9.0', recordedSha256: 'old', preference: 'enabled' as const,
+    skipVersion: index === plugins.length - 1 ? version : undefined,
+  }));
+  const shared = new Proxy(members, { get(target, key, receiver) {
+    if (key === Symbol.iterator || key === 'some') iterations++;
+    return Reflect.get(target, key, receiver);
+  } });
+  const rows = plugins.map(p => ({ ...p, status: 'enabled' as const, updateAvailable: true, linkedUpdates: shared }));
+  const changes = linkedChanges(rows);
+  expect(changes.length).toBe(rows.length);
+  expect(linkedChanges([rows[99]])).toHaveLength(rows.length);
+  expect(rows.every(skippedUpdate)).toBe(true);
+  const snapshot = { ...officialPluginStore.getSnapshot(), plugins: rows };
+  const before = snapshotKey(snapshot);
+  expect(before.length).toBeLessThan(10000000);
+  expect(before.match(/"recordedSha256"/g)).toHaveLength(rows.length);
+  members.at(-1)!.version = '2.0.0';
+  expect(snapshotKey(snapshot) === before).toBe(false);
+  members.at(-1)!.version = '1.0.0';
+  let switches = 0;
+  const result = await createInstallQueue().start('offline', 'fixture', rows, async () => { switches++; });
+  expect(switches).toBe(1);
+  expect(result).toHaveLength(rows.length);
+  expect(iterations).toBeLessThanOrEqual(4);
 });

@@ -96,7 +96,9 @@ async function writeMarker(folder, current, pending) {
 }
 
 async function commit(folder, previous, target, chosen, publicKey) {
-  const items = [...chosen.keys()];
+  // Keep the same category order as the host even when a retry retains
+  // successful groups from a partial download. Dependencies still come first.
+  const items = [...chosen.keys()].sort((a,b)=>target.rank.get(a.id)-target.rank.get(b.id));
   orderCatalog(items);
   const bytes = items.length ? encode([...new Set(items.map(item => chosen.get(item)))]) : null;
   if (bytes && bytes.length > catalogLimit) throw new Error('离线插件清单过大。');
@@ -278,9 +280,12 @@ async function syncLibrary(folder, target, fetchPackage, progress, publicKey) {
 }
 
 // Serialize the entire update so one downloader cannot prune another's files.
-export async function downloadPluginLibrary(destination, proof, fetchPackage, progress, publicKey) {
+export async function downloadPluginLibrary(destination, proof, fetchPackage, progress, publicKey, baseline=[]) {
   if (proof?.type !== 'snapshot') throw new Error('请先获取完整的官方插件目录。');
-  const inventory = catalogInventory(proof, publicKey);
+  const verified = catalogInventory(proof, publicKey);
+  const rank = new Map();
+  for (const item of [...baseline,...verified.plugins]) if (!rank.has(item.id)) rank.set(item.id,rank.size);
+  const inventory = {...verified,rank};
   const folder = await subfolder(await realpath(destination), 'DevKit-Plugins');
   const release = await acquireProjectLock(folder);
   try {

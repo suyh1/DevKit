@@ -23,7 +23,7 @@ async function fixture(t) {
   const bin = path.join(root, 'server');
   await mkdir(bin);
   for (const name of ['desktop-plugin-cli', 'desktop-plugin-directory', 'plugin-commands', 'official-plugins', 'offline-plugins', 'plugin-download',
-    'plugin-library-http', 'http-listener', 'atomic-file', 'project-lock'])
+    'plugin-group-commit', 'plugin-group-plan', 'plugin-library-http', 'http-listener', 'atomic-file', 'project-lock'])
     await cp(new URL('./' + name + '.mjs', import.meta.url), path.join(bin, name + '.mjs'));
   for (const name of ['plugin-library-address', 'workspace-plugins', 'plugin-contract-v2', 'plugin-catalog-v3', 'sharing'])
     await cp(new URL('../shared/' + name + '.mjs', import.meta.url), path.join(root, 'shared', name + '.mjs'));
@@ -147,4 +147,23 @@ test('the sharing CLI serves a separate client profile over loopback and stops w
   if (process.platform !== 'win32') assert.equal(child.exitCode, 0, errors || output);
   await assert.rejects(client('lan', address, '--json'), /无法连接/);
   assert.equal(target.has('sketch'), true);
+});
+
+test('desktop CLI reverts a verified local package and reports the exact skipped release', async t=>{
+  const {directory,catalogFile,run,root,offline}=await fixture(t);
+  const store=createOfficialPluginStore({directory,catalogFile,publicKey});
+  await run('import',offline);
+  const zip=new JSZip();
+  const manifest=pluginManifest('sketch','1.2.0',{name:'绘图'});
+  zip.file('plugin.json',JSON.stringify(manifest));
+  zip.file('sketch.min.js','updated');
+  const bytes=await zip.generateAsync({type:'nodebuffer'});
+  const file='sketch-1.2.0.devkit-plugin';
+  await writeFile(path.join(root,file),bytes);
+  await writeFile(catalogFile,signedCatalog({...manifest,filename:file,size:bytes.length,
+    sha256:createHash('sha256').update(bytes).digest('hex')}));
+  await run('import',file);
+  assert.equal(store.current('sketch').version,'1.2.0');
+  assert.match((await run('rollback','sketch')).stdout,/回退至 v1.1.0.*跳过 v1.2.0/);
+  assert.equal(store.current('sketch').version,'1.1.0');
 });

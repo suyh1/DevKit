@@ -352,6 +352,11 @@ test('signed updates are independent, atomic, process-visible, compatible and ve
   const record = JSON.parse(await readFile(path.join(directory, 'sketch.json')));
   assert.deepEqual(record.proof, receipt(next.item));
   assert.deepEqual(record.rollback.proof, receipt(first.item));
+  assert.match(await runPluginCommand(cli,['rollback','sketch']),/回退至 v1.1.0.*跳过 v1.1.1/);
+  assert.match(await runPluginCommand(host,['update']),/跳过 sketch v1.1.1/);
+  assert.equal(host.current('sketch').version,'1.1.0');
+  assert.match(await runPluginCommand(cli,['update','sketch']),/1.1.1/);
+  assert.equal(host.list()[0].skipVersion,undefined);
   remote = onlineFixture([future.item], 3).files;
   assert.equal((await cli.check())[0].updateAvailable, false);
   assert.equal(createOfficialPluginStore(options).current('sketch').version, '1.1.1');
@@ -1012,4 +1017,36 @@ test('a restored stale cache cannot authorize any installation or sharing after 
   await create().check();
   assert.deepEqual(JSON.parse(await readFile(head)),current.snapshot.head);
   await assert.rejects(store.importFile(first.archive),/校验失败/);
+});
+
+test('rollback preflight and confirmation verify the previous files independently',async t=>{
+  const {directory,first,pack,proof,store}=await offlineFixture(t);
+  const second=await pack('1.2.0');
+  for (const {item,archive,bytes} of [first,second]) {
+    await writeFile(proof,signedCatalog(item));
+    await writeFile(archive,bytes);
+    await store.importFile(archive);
+  }
+  const [original]=store.list();
+  assert.equal(original.rollbackVersion,first.item.version);
+  const file=path.join(directory,first.item.id,first.item.sha256,'sketch.min.js');
+  await writeFile(file,'wrong');
+  const [broken]=store.list();
+  assert.equal(broken.rollbackVersion,undefined);
+  assert.match(broken.rollbackProblem,/缺失或已损坏/);
+  await assert.rejects(store.change('sketch','rollback',original),/回退/);
+  await assert.rejects(runPluginCommand(store,['rollback','sketch']),/损坏/);
+  assert.equal(store.current('sketch').version,second.item.version);
+});
+
+test('uninstalling an unverified record never removes files named by an online digest',async t=>{
+  const {directory,first,store}=await offlineFixture(t);
+  const dir=path.join(directory,'sketch',first.item.sha256);
+  await mkdir(dir,{recursive:true});
+  await writeFile(path.join(dir,'keep.txt'),'private');
+  await writeFile(path.join(directory,'sketch.json'),JSON.stringify({status:'enabled',sha256:first.item.sha256}));
+  assert.equal(store.list()[0].recordOnly,true);
+  assert.match(await runPluginCommand(store,['uninstall','sketch']),/仅移除了安装记录.*保留/);
+  assert.equal(await readFile(path.join(dir,'keep.txt'),'utf8'),'private');
+  assert.equal(store.list()[0].status,'available');
 });

@@ -11,7 +11,17 @@ import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-p
 import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
+type OperationRisk = 'read' | 'write' | 'destructive';
+type PluginPermission = { id: string; label: string; risk: OperationRisk; detail?: string };
+export type LinkedPluginChange = {
+  id: string; name: string; version: string; sha256: string;
+  installedVersion: string; recordedSha256: string; preference: 'enabled' | 'disabled';
+  permissions?: PluginPermission[]; skipVersion?: string;
+};
 export type OfficialPlugin = {
+  permissions?: PluginPermission[]; rollbackPermissions?: PluginPermission[];
+  linkedUpdates?: LinkedPluginChange[]; linkedRollbacks?: LinkedPluginChange[];
+  rollbackProblem?: string; skipVersion?: string; recordOnly?: boolean;
   verificationPending?: boolean;
   themePreviews?: {id:string;light:import('./AppearanceExtensions').Palette;dark:import('./AppearanceExtensions').Palette}[];
   nameEn?: string; descriptionEn?: string; categoryEn?: string; tags?: string[];
@@ -57,7 +67,7 @@ declare global {
       request(action: 'list' | 'check'): Promise<OfficialPlugin[]>;
       request(action:'share-theme', input:{id:string;entry:string;revision:string;surfaces:string[]}): Promise<void>;
       request(action: 'offline-folder' | 'offline-clear'): Promise<string>;
-      request(action: 'offline-reveal'): Promise<void>;
+      request(action: 'offline-reveal' | 'plugins-reveal'): Promise<void>;
       request(action: 'offline-choose'): Promise<string | null>;
       request(action: 'offline-scan'): Promise<OfflineScan>;
       request(action: 'offline-install', item: PluginSelection): Promise<string>;
@@ -114,8 +124,21 @@ export function registerDesktopCatalog(sync: NonNullable<typeof syncDesktop>) {
   sync(snapshot.desktop, snapshot.registry, snapshot.plugins);
 }
 
+// Electron preserves a shared group array across rows. Serialize it once
+// during the snapshot comparison, or a full group would take quadratic space.
+export function snapshotKey(value: PluginSnapshot) {
+  const groups = new Map<LinkedPluginChange[], number>();
+  return JSON.stringify(value, (key, items) => {
+    if ((key === 'linkedUpdates' || key === 'linkedRollbacks') && Array.isArray(items)) {
+      if (groups.has(items)) return groups.get(items);
+      groups.set(items, groups.size);
+    }
+    return items;
+  });
+}
+
 function publish(next: typeof snapshot) {
-  if (JSON.stringify(next) === JSON.stringify(snapshot)) return;
+  if (snapshotKey(next) === snapshotKey(snapshot)) return;
   syncThemes(next.extensions);
   syncDesktop?.(next.desktop, next.registry, next.plugins);
   snapshot = next;

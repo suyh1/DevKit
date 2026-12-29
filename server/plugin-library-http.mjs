@@ -289,11 +289,19 @@ function decode(bytes, type, fields) {
   return data;
 }
 
-export async function fetchLibraryIndex(address, signal, publicKey) {
+// Recheck an already verified snapshot during commit without downloading
+// all receipt pages again while the installation locks are held.
+export async function fetchLibraryHead(address, signal) {
   const result = await receive(address, indexPath, limits.head, 'application/json', 15_000, signal);
   const { snapshot, pages, count } = decode(result.bytes, 'library-index', 2);
   if (!boundedCount(count) || !boundedCount(pages) || pages > count || pages > limits.objects)
     throw new LibraryError(invalidIndex);
+  return { address:result.address, snapshot, pages, count };
+}
+
+export async function fetchLibraryIndex(address, signal, publicKey) {
+  const result = await fetchLibraryHead(address,signal);
+  const { snapshot, pages, count } = result;
   const chunks = [];
   // A slow response must not multiply the per-request timeout by the page count.
   const deadline = performance.now() + 180_000;

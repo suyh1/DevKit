@@ -68,10 +68,12 @@ export function registerDraftGuard(id: string, session: DraftSession, confirm: C
   return () => window.removeEventListener('devkit-plugin-before-remove', guard);
 }
 
-export async function canReplace(id: string) {
+export async function canReplace(id: string | string[]) {
   const checks: Check[] = [];
-  const event = new CustomEvent('devkit-plugin-before-remove', { detail: { id, checks }, cancelable: true });
-  if (!window.dispatchEvent(event)) return false;
+  for (const target of new Set(typeof id === 'string' ? [id] : id)) {
+    const event = new CustomEvent('devkit-plugin-before-remove', { detail: { id: target, checks }, cancelable: true });
+    if (!window.dispatchEvent(event)) return false;
+  }
   for (const { session, confirm, name } of checks) {
     if (!await session.approve(confirm, name)) {
       // A later section can cancel a multi-workspace replacement.

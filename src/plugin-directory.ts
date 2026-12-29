@@ -5,12 +5,23 @@ export const logicalKey=(p:OfficialPlugin)=>p.publisher && p.logicalId ? p.publi
 export type CatalogLanguage = 'zh' | 'en';
 export type CatalogOrder = 'catalog' | 'name' | 'name-desc' | 'updates';
 
+// Host snapshots share a single immutable member list for a large group.
+const skippedGroups = new WeakMap<NonNullable<OfficialPlugin['linkedUpdates']>, boolean>();
+export function skippedUpdate(p: OfficialPlugin) {
+  if (!p.updateAvailable) return false;
+  if (p.skipVersion === p.version) return true;
+  const group = p.linkedUpdates;
+  if (!group?.length) return false;
+  if (!skippedGroups.has(group)) skippedGroups.set(group, group.some(member => member.skipVersion === member.version));
+  return skippedGroups.get(group)!;
+}
+export const needsUpdate = (p: OfficialPlugin) => (p.status === 'incompatible' || !!p.updateAvailable) && !skippedUpdate(p);
+
 export function orderedPlugins(rows: OfficialPlugin[], order: CatalogOrder, language: CatalogLanguage) {
   // The package list also determines batch installation order. Only sort a display copy.
   if (order === 'catalog') return rows;
   if (order === 'updates') {
-    const needsUpdate = (p: OfficialPlugin) => Number(!!p.updateAvailable || p.status === 'incompatible');
-    return [...rows].sort((a, b) => needsUpdate(b) - needsUpdate(a));
+    return [...rows].sort((a, b) => Number(needsUpdate(b)) - Number(needsUpdate(a)));
   }
   const collator = new Intl.Collator(language === 'en' ? 'en' : 'zh-CN', { numeric: true });
   const name = (p: OfficialPlugin) => language === 'en' && p.nameEn || p.name;
@@ -74,7 +85,7 @@ export function directory(packages:OfficialPlugin[], filters:{term:string;filter
   for(const {p,rules} of rows) {
     if (filter==='installed' && p.status==='available')continue;
     if ((filter === 'enabled' || filter === 'disabled') && p.status !== filter) continue;
-    if (filter==='updates' && !p.updateAvailable && p.status!=='incompatible')continue;
+    if (filter==='updates' && !needsUpdate(p))continue;
     const key=logicalKey(p);
     const found=rules.filter(r=>(!domains.has(domain)||r.domains.includes(domain)) &&
       (!term||[p.name,p.nameEn,p.description,p.descriptionEn,p.id,p.filename,r.outcome,r.category,

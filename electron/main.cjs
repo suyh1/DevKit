@@ -891,6 +891,14 @@ app.whenReady().then(async () => {
         throw new Error('请重新选择插件包并确认当前安装状态。');
       if (action === 'lan-install') return { data: await pluginLibrary.install({ ...id, expected: id }) };
       if (action === 'offline-folder') return { data: await plugins.offlineFolder() };
+      if (action === 'plugins-reveal') {
+        // Reveal only the host's installation root, never a renderer path or an unverified package.
+        const folder = plugins.directory;
+        if (id !== undefined || !folder || !path.isAbsolute(folder) || !(await lstat(folder).catch(() => null))?.isDirectory())
+          throw new Error('找不到本机插件目录，可能没有保留的文件。');
+        shell.showItemInFolder(folder);
+        return { data: null };
+      }
       if (action === 'offline-reveal') {
         // Only the directory already selected in the native picker can be revealed.
         const folder = await plugins.offlineFolder();

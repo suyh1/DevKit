@@ -179,6 +179,12 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 **Installed locally** lists plugins even when offline. You can disable or remove them here, or reimport a package to repair damaged files. Updates, repairs and repeat imports preserve a disabled state. Batch installations continue after leaving the page. Return to see each result. Review a changed online version before installing it.
 
+**Repairing an old installation.** Open **查看详情** to compare the local version with the available online version. If DevKit cannot verify the old record, it shows the local version as unknown. Choose **在线修复** when a matching package is available or **导入修复** with a signed package. **仅移除记录** removes the record and keeps unverified files. Use **查看保留位置** to locate the plugin folder.
+
+**Linked updates and rollbacks.** When enabled plugins depend on each other, review the names, versions, permissions and affected tasks before confirming the whole group. DevKit never enables another plugin to satisfy a dependency. Use the online catalog, a complete offline library or a LAN library for linked updates. A single-file import repairs or installs only the selected package.
+
+**Rolling back.** Under **本机已安装**, open the plugin’s **更多操作** menu and choose **回退至**. If the previous version fails verification, the menu explains why it is unavailable. Rollback keeps saved data and skips the exact versions you just left during bulk updates, including any group that requires them. Newer versions appear normally. Choose **仍要更新** to reinstall a skipped version.
+
 **Editing in a shared workspace** can continue after a temporary disconnection. Reconnect or sign in with the same account and permissions. A change of identity or permissions isolates the previous session. Plugins with draft recovery keep unsaved work in the current window. Save before closing it.
 
 DevKit 4.0.0 and later require the signed V3 catalog. Upgrade the desktop app, standalone server and LAN library host together. For an older offline library, download the library again or obtain the matching V3 signatures. Installations recorded with earlier catalogs need to be installed again.
@@ -195,7 +201,7 @@ DevKit 4.0.0 and later require the signed V3 catalog. Upgrade the desktop app, s
 
 Press Ctrl + Shift + F12 (Command + Shift + F12 on macOS) to pause the active appearance. After two interrupted starts or a rendering timeout, DevKit uses the base interface and offers to retry or disable the selection.
 
-**LAN installation** lets several computers use one offline library. On the computer with the packages, open **Official plugins → Offline installation → Share this library**, select its private IPv4 address and port, start sharing and copy the address. On another computer, open **Official plugins → LAN installation**, enter an address such as `http://192.168.1.10:48731` and connect. Browse by category and install one or more plugins. Only selected packages are downloaded and installed plugins work after disconnecting. Sharing is off by default. Use it only on a trusted network. The read-only HTTP endpoint offers signed catalogs and verified official packages without a password or encryption. Select **Stop sharing** or quit the desktop app to close it.
+**LAN installation** lets several computers use one offline library. On the computer with the packages, open **Official plugins → Offline installation → Share this library**, select its private IPv4 address and port, start sharing and copy the address. On another computer, open **Official plugins → LAN installation**, enter an address such as `http://192.168.1.10:48731` and connect. Browse by category and install one or more plugins. DevKit downloads the selected packages and any linked updates you confirm. Installed plugins work after disconnecting. Sharing is off by default. Use it only on a trusted network. The read-only HTTP endpoint offers signed catalogs and verified official packages without a password or encryption. Select **Stop sharing** or quit the desktop app to close it.
 
 **Shared workspaces** run on the computer that serves the portal. Visitors can use only the actions enabled both on that computer and for their account.
 
@@ -221,7 +227,8 @@ Windows and Debian installers register the command during installation. On macOS
 | --- | --- |
 | List IDs, versions and status | `devkit plugin list` or `devkit plugin list --json` for scripts |
 | Check for compatible updates | `devkit plugin check` or `devkit plugin check --json` |
-| Update one or all installed plugins | `devkit plugin update <id>` or `devkit plugin update` |
+| Update a plugin, including a skipped version, or update all eligible plugins | `devkit plugin update <id>` or `devkit plugin update` |
+| Roll back to the verified previous version | `devkit plugin rollback <id>` |
 | Install online and enable | `devkit plugin install <id>` |
 | Set, show or forget the offline folder | `devkit plugin folder "./plugins"`, `devkit plugin folder`, `devkit plugin folder --clear` |
 | Scan the offline library | `devkit plugin offline` or add `--json` for scripts |
@@ -236,6 +243,8 @@ Windows and Debian installers register the command during installation. On macOS
 Each plugin is versioned independently. Select a package for your target platform and place the matching signed `plugin-catalog-v3.json` beside the package before importing. The host ships without a plugin catalog.
 
 Use **检查更新** in the plugin manager, then choose **更新插件** on the relevant row. DevKit verifies catalog signatures, package hashes and compatibility. Checking leaves installed plugins unchanged. Updates preserve enabled or disabled status. Failed downloads or verification leave the current version available.
+
+On a standalone server, use `node server/start.mjs --plugins rollback <id>` to roll back. Use `node server/start.mjs --plugins update` for bulk updates or append `<id>` to request an update explicitly, including a skipped version.
 
 The desktop app includes the command runtime. Plugin builds and releases run in [DevKit-Plugins](https://github.com/suyh1/DevKit-Plugins). The host builds without a catalog or plugin downloads. See the [developer guide](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/development.md). When the desktop serves visitors, install plugins on that desktop and grant visitor access separately. The standalone server ZIP uses `node server/start.mjs --plugins list` and the same actions. Run it from the server directory with the service account and data path, including while the server is running.
 
