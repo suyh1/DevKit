@@ -409,7 +409,7 @@ Windows 安装程序会注册命令，Linux 在安装 deb 时注册。macOS 请�
 从源码启动桌面预览，验证文件共享和局域网功能。
 
 - Windows：双击仓库根目录的 [`start-preview.cmd`](start-preview.cmd)
-- macOS：双击或在终端运行仓库根目录的 [`start-preview-mac.command`](start-preview-mac.command)
+- macOS（Apple Silicon）可在访达双击 [`start-preview-mac.command`](start-preview-mac.command)，或在仓库根目录运行 [`./start-preview-mac.sh`](start-preview-mac.sh)。请使用 arm64 版 Node.js 和 npm。
 - Linux：在终端运行仓库根目录的 [`start-preview-linux.sh`](start-preview-linux.sh)（`./start-preview-linux.sh`）
 
 启动需要 Node.js 24+ 和 `tar`（macOS / Linux 还需 `unzip`），依赖缺失时脚本会自动安装。预览窗口标题为“DevKit · 源码预览”，桌面偏好和浏览器数据独立保存在 `artifacts/desktop-preview-profile/`，项目和共享配置沿用仓库的 `configs/`。源码修改后，彻底退出预览窗口再重新运行脚本即可加载新版本，无需生成安装包。

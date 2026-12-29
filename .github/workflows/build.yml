@@ -39,6 +39,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm exec -- tsc --noEmit
       - run: npm run test:docs
+      - run: node --test scripts/start-preview-mac.check.mjs
       - run: npm run test:dev-plugins
       - run: node --test electron/region-capture.check.cjs electron/xcap.check.cjs
       - name: Verify core search without plugins

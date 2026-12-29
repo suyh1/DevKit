@@ -377,7 +377,7 @@ Clone the repository and run the preview script for your platform. You need Node
 | Platform | Run from the repository root |
 | --- | --- |
 | Windows | `.\start-preview.cmd` |
-| macOS | `./start-preview-mac.command` |
+| macOS (Apple Silicon, arm64 Node.js with npm) | Run [`./start-preview-mac.sh`](start-preview-mac.sh) or double-click [`start-preview-mac.command`](start-preview-mac.command) in Finder. |
 | Linux | `./start-preview-linux.sh` |
 
 For browser development, run `npm ci` followed by `npm run dev`. Use `npm run desktop` to build and launch Electron.
