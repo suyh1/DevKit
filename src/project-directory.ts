@@ -3,6 +3,13 @@ import type { Health } from './project-api';
 
 export const projectsPerPage = 30;
 
+export function selectionScope(projects: Project[], matching: Set<string>, enabled: boolean) {
+  const matched = projects.filter(item => matching.has(item.id));
+  const outside = projects.filter(item => !matching.has(item.id));
+  const changes = (items: Project[]) => items.filter(item => item.enabled !== enabled);
+  return { matched, outside, changed: changes(matched), allChanged: changes(projects) };
+}
+
 export function indexProjects(profile?: Profile) {
   const projects = profile?.projects ?? [];
   const results = profile ? resolveProfile(profile) : [];

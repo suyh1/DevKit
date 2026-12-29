@@ -35,7 +35,7 @@ export function ProjectAddress({ project, result, portal, repair }: {
   </div>;
 }
 
-function probeOutcome(result: Health) {
+export function probeOutcome(result: Health) {
   const detail = result.status ? 'HTTP ' + result.status : result.error;
   return [result.state === 'online' ? '正常' : '异常', detail, result.elapsed + ' ms'].filter(Boolean).join(' · ');
 }
@@ -72,8 +72,9 @@ export function ProjectProbe({ name, blocked, busy, probing, health, auto, singl
   const [hovered, setHovered] = useState<Health>();
   const [focused, setFocused] = useState<Health>();
   const [dismissed, setDismissed] = useState<Health>();
+  const [pinned, setPinned] = useState<Health>();
   const visible = health
-    ? health !== dismissed && (auto || hovered === health || focused === health)
+    ? health !== dismissed && (auto || hovered === health || focused === health || pinned === health)
     : single;
   const { button, tip } = useProbePosition(visible);
   const state = probing ? 'pending' : !health ? undefined : health.state === 'online' ? 'online' : 'error';
@@ -90,18 +91,32 @@ export function ProjectProbe({ name, blocked, busy, probing, health, auto, singl
       onFocus={event => {
         if (health && event.currentTarget.matches(':focus-visible')) { setDismissed(undefined); setFocused(health); }
       }}
-      onBlur={() => setFocused(undefined)}
-      onKeyDown={event => { if (event.key === 'Escape' && health) setDismissed(health); }}
-      onClick={onProbe}>
+      onBlur={event => {
+        setFocused(undefined);
+        if (!tip.current?.contains(event.relatedTarget)) setPinned(undefined);
+      }}
+      aria-expanded={health ? pinned === health : undefined}
+      onKeyDown={event => { if (event.key === 'Escape' && health) { setDismissed(health); setPinned(undefined); } }}
+      onClick={() => {
+        if (!health) { onProbe(); return; }
+        if (health === pinned) { setDismissed(health); setPinned(undefined); }
+        else { setDismissed(undefined); setPinned(health); }
+      }}>
       <Icon size={14} /><span>{probing ? '检测中' : health ? (health.state === 'online' ? health.elapsed + ' ms' : '异常') : '探活'}</span>
     </button>
     {visible && <div ref={tip} id={id} className="pc-probe-result" data-state={state ?? 'error'}
-      role={probing ? 'status' : 'tooltip'} aria-live={single ? 'polite' : undefined}>
+      role={probing ? 'status' : pinned && pinned === health ? 'group' : 'tooltip'} aria-live={single ? 'polite' : undefined}
+      data-pinned={!!pinned && pinned === health}
+      onBlur={event => { if (event.relatedTarget !== button.current) setPinned(undefined); }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && health) { button.current?.focus(); setDismissed(health); setPinned(undefined); }
+      }}>
       {health ? <>
         <Icon size={14} />
         <span>{probeOutcome(health)}</span>
         <time dateTime={health.checkedAt}>{new Date(health.checkedAt).toLocaleTimeString()}</time>
-        <small>主机检测</small>
+        {pinned === health ? <button type="button" disabled={busy}
+          onClick={() => { setPinned(undefined); onProbe(); }}>复查</button> : <small>主机检测</small>}
       </> : probing ? <>
         <span>主机检测中…</span>
         <button type="button" className="text-button" onClick={onStop}>停止检测</button>

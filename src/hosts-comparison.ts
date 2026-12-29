@@ -2,7 +2,7 @@ import { diffArrays } from 'diff';
 import { HOSTS_MARKER_START, HOSTS_MARKER_END, mergeHostsContent } from '../shared/hosts-text.mjs';
 
 export type HostProfile = { id: string; name: string; enabled: boolean; content: string; updatedAt: string };
-export type HostsPreview = { current: string; merged: string; hostsPath: string; names: string[] };
+export type HostsPreview = { current: string; merged: string; hostsPath: string; names: string[]; restore?: boolean };
 
 export function draftHosts(system: string, profiles: HostProfile[], draft: HostProfile | null) {
   const items =

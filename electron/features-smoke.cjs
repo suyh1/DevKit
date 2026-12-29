@@ -148,7 +148,7 @@ module.exports = async function featuresSmoke(window, output) {
       if (await js('document.querySelector(".http-sensitive input").checked') !== sensitive) {
         await js('document.querySelector(".http-sensitive input").click()');
       }
-      await click('保存到集合', '.http-save-dialog');
+      await click(name ? '保存到集合' : '更新原请求', '.http-save-dialog');
       await wait('!document.querySelector(".http-save-dialog[open]")');
     };
     const openCollection = async () => {

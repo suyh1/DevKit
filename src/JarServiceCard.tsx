@@ -47,21 +47,22 @@ export default function JarServiceCard({
   const kind = item.kind || 'jar', Icon = serviceIcons[kind];
   const stop = status?.state === 'running' || status?.supervision?.active || status?.canStopGroup;
   const action = item.logMode === 'console' ? '控制台' : '日志';
-  const warning = status?.fileMissing || status?.supervision?.logError || status?.health?.state === 'unhealthy';
+  const warning = status?.fileMissing ? '入口缺失' : status?.supervision?.logError ? '日志异常'
+    : status?.health?.state === 'unhealthy' ? '业务检查未通过' : '';
   return <article className="jar-instance" ref={cardRef} data-linked={linked || undefined} tabIndex={-1}
     data-service-id={item.id} aria-label={host + ' · ' + item.name}>
     <header className="jar-instance-title">
       <span className="jar-symbol" data-kind={kind}><Icon size={18} aria-hidden/></span>
       <h2 title={item.name}>{item.name}</h2>
       <span className={'jar-status ' + (warning ? 'unknown' : status?.state ?? '')} title={status?.detail}>
-        {status ? serviceStates[status.state] : '待检测'}{warning && ' · 异常'}
+        {status ? serviceStates[status.state] : '待检测'}{warning && ' · ' + warning}
       </span>
     </header>
     <Readings status={status}/>
     <footer>
       <span className="jar-runtime-label">
         {runtimeLabels[kind]}<span aria-hidden> · </span>
-        {status?.supervision?.state === 'backoff' ? '等待重试' : status?.state === 'running'
+        {status?.supervision?.state === 'backoff' ? '等待重试 ' + status.supervision.attempts + '/' + item.restart.maxRetries : status?.state === 'running'
           ? serviceDuration(status.uptime) : !status || status.state === 'unknown' ? '待检测' : '待启动'}
       </span>
       <div className="jar-row-actions">

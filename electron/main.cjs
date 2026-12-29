@@ -149,6 +149,13 @@ function requestQuit() {
 }
 async function closeWorkspaces() {
   for (const remote of lanWindows.values()) {
+    // Showing or focusing the parent while a sheet is open takes keyboard
+    // focus away from the pending navigation decision on macOS.
+    if (remote.awaitingNavigation()) {
+      rememberQuit = false;
+      if (remote.window.isMinimized()) remote.window.restore();
+      return false;
+    }
     const closed = await new Promise(resolve => {
       remote.resolveClose = resolve;
       if (remote.window.isMinimized()) remote.window.restore();
@@ -255,6 +262,7 @@ async function openLanWindow(address, module) {
   let closeRequested = false, navigation, navigationId = 0, pending = false, replaying = false;
   const entry = {
     window: remote, resolveClose: null,
+    awaitingNavigation: () => pending && !replaying && !closeRequested,
     recordNavigation: (address, type, index, cancelledId) => {
       if (cancelledId !== undefined) {
         if (navigation?.id === cancelledId) {

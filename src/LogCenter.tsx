@@ -1,6 +1,8 @@
 import { Modal } from './project-components';
 import ActionPopover from './ActionPopover';
 import LogSplit from './LogSplit';
+import { incidentReturn } from './incident-visit';
+import { localFileTimestamp } from '../shared/file-timestamp.mjs';
 import LogPane from './LogPane';
 import { logStem } from './log-layout';
 import { TextInput } from './TextControl';
@@ -32,7 +34,11 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
   const guard = useWorkspaceGuard();
   const creation = [
     { page: 'lan-hosts', label: '新建主机', reason: workspaceRestriction('lan-hosts', 'edit') },
-    { page: 'jar', label: '添加服务来源', reason: workspaceRestriction('jar', 'edit') || workspaceRestriction('logs', 'jar') },
+    {
+      page: 'jar',
+      label: '添加服务来源',
+      reason: workspaceRestriction('jar', 'edit') || workspaceRestriction('logs', 'jar'),
+    },
     {
       page: 'nginx',
       label: '添加 Nginx 来源',
@@ -87,6 +93,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
   const resource = useWorkspaceResource('logs');
   const incident = /^incident:(\d{1,13}):(.+)$/.exec(resource || '');
   const linked = incident ? 'instance:' + incident[2] : resource;
+  const origin = incidentReturn(resource);
   const incidentTime = incident ? new Date(Number(incident[1])).toISOString() : '';
   const incidentSource =
     incident && catalog.sources.find((s) => s.instanceId === incident[2] && s.kind === 'jar' && s.mode === 'file');
@@ -181,7 +188,9 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
       setBrowseSources(true);
       return;
     }
-    const matched = catalog.sources.filter((item) => item.id === linked || `instance:${item.instanceId}` === linked).slice(0, 4);
+    const matched = catalog.sources
+      .filter((item) => item.id === linked || `instance:${item.instanceId}` === linked)
+      .slice(0, 4);
     if (!matched.length) return;
     handledLink.current = linked;
     setSearch('');
@@ -196,7 +205,12 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
     pendingOutput.current = incidentTime ? '' : matched[0].id;
   }, [linked, active, catalog.sources, incidentTime]);
   useLayoutEffect(() => {
-    if (active && pendingOutput.current && selected.includes(pendingOutput.current) && focusedSource === pendingOutput.current) {
+    if (
+      active &&
+      pendingOutput.current &&
+      selected.includes(pendingOutput.current) &&
+      focusedSource === pendingOutput.current
+    ) {
       pendingOutput.current = '';
       showOutput();
     }
@@ -253,24 +267,73 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
   const byId = useMemo(() => new Map(catalog.sources.map((item) => [item.id, item])), [catalog.sources]);
   const panes = selected.map(
     (id) =>
-      byId.get(id) || { id, name: '来源已移除或不再授权', path: '', kind: 'jar' as const, instanceId: '', mode: 'file' as const },
+      byId.get(id) || {
+        id,
+        name: '来源已移除或不再授权',
+        path: '',
+        kind: 'jar' as const,
+        instanceId: '',
+        mode: 'file' as const,
+      },
   );
-  async function exportLog(source: LogSource) {
+  function streamLabel(source: LogSource) {
+    const repeated = panes.filter(row => logStem(row.name) === logStem(source.name)).length > 1;
+    const location = source.path.split(/[\\/]+/).slice(-2).join('/') || '控制台';
+    const short = repeated ? (panes.indexOf(source) + 1) + ' · ' + location : logStem(source.name);
+    return [source.hostName, short].filter(Boolean).join(' · ');
+  }
+  const exporting = useRef(false);
+  const exportScope = useRef<symbol>(Symbol());
+  const exportable = canExportLogs();
+  useLayoutEffect(() => {
+    exportScope.current = Symbol();
+    return () => {
+      exportScope.current = Symbol();
+    };
+  }, [active, selected, byId, rawAllowed, exportable]);
+  async function exportLog(source: LogSource, snapshot?: string) {
+    if (exporting.current || !active || !byId.has(source.id) || !canExportLogs() || snapshot === '') return;
+    const scope = exportScope.current;
+    const filtered = snapshot !== undefined;
+    const stamp = localFileTimestamp();
+    exporting.current = true;
     setMessage('');
     setError('');
     try {
-      const result = (await logsRequest<{ results: LogRead[] }>('export', { raw: rawAllowed, sources: [{ id: source.id }] }))
-        .results[0];
-      if (result.error) throw new Error(result.error);
-      const saved = await saveText(
-        rawAllowed ? result.text || '' : mask(result.text || ''),
-        `${source.name}-${new Date().toLocaleDateString('sv-SE')}.txt`,
-      );
+      const result = (
+        await logsRequest<{ results: (LogRead & { displayAllowed?: boolean })[] }>('export', {
+          ...(filtered ? { authorizeDisplay: true } : {}),
+          raw: rawAllowed,
+          sources: [{ id: source.id }],
+        })
+      ).results[0];
+      if (result?.error) throw new Error(result.error);
+      if (
+        !result ||
+        result.id !== source.id ||
+        scope !== exportScope.current ||
+        !canExportLogs() ||
+        (rawAllowed && !canReadRawLogs())
+      )
+        throw new Error('日志来源、显示方式或权限发生变化，请重新选择。');
+      if (filtered && !result.displayAllowed) throw new Error('主机未确认当前筛选结果的导出权限，请更新日志主机后重试。');
+      const text = snapshot ?? (rawAllowed ? result.text : mask(result.text || ''));
+      if (!text) throw new Error('此范围暂无可另存的日志。');
+      const stem = [source.hostName || localName, source.name]
+        .join('-')
+        .replace(/[\\/:*?"<>|]/g, '-')
+        .slice(0, 55);
+      const filename = [stem, filtered ? '筛选' : '近期', rawAllowed ? '原文' : '脱敏', stamp].join('-') + '.txt';
+      const saved = await saveText(text, filename);
       const boundary =
-        source.mode === 'file' ? '已达到单次导出 1 MiB 上限，文件包含最近一段。' : '控制台仅保留最近输出，较早内容已截断。';
-      setMessage((result.truncated || result.more) && !saved.includes('取消') ? saved + '。' + boundary : saved);
+        source.mode === 'file' ? '文件包含最近一段，单次最多 1 MiB。' : '控制台仅保留最近输出，较早内容已截断。';
+      setMessage(
+        !filtered && (result.truncated || result.more) && !saved.includes('取消') ? saved + '。' + boundary : saved,
+      );
     } catch (failure) {
       setError((failure as Error).message);
+    } finally {
+      exporting.current = false;
     }
   }
   const [appliedQuery, setAppliedQuery] = useState('');
@@ -453,7 +516,11 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
           <section key={id}>
             <h3>{id ? `目标主机 · ${sources[0].hostName}` : localName}</h3>
             {sources.map((item) => (
-              <div key={item.id} title={item.name} className={`log-source-item${selected.includes(item.id) ? ' selected' : ''}`}>
+              <div
+                key={item.id}
+                title={item.name}
+                className={`log-source-item${selected.includes(item.id) ? ' selected' : ''}`}
+              >
                 <label>
                   <input
                     className="form-check"
@@ -469,7 +536,9 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
                   <small>标准输出 / 错误</small>
                 ) : (
                   <details className="path-summary">
-                    <summary title={item.path}><span>{item.path.split(/[\\/]+/).at(-1)}</span></summary>
+                    <summary title={item.path}>
+                      <span>{item.path.split(/[\\/]+/).at(-1)}</span>
+                    </summary>
                     <code className="disclosure-scroll">{item.path}</code>
                   </details>
                 )}
@@ -486,9 +555,9 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
                 ? '日志来源未更新，可重新刷新来源。'
                 : hostLoad === 'failed'
                   ? '读取目标主机的日志来源失败，请查看来源提示。'
-                : missingHost
-                  ? '目标主机已移除或当前访客无权查看其日志。'
-                  : '暂无匹配的日志来源。'}
+                  : missingHost
+                    ? '目标主机已移除或当前访客无权查看其日志。'
+                    : '暂无匹配的日志来源。'}
             </p>
           )
         )}
@@ -496,6 +565,23 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
       <NoticeList label="来源提示" notices={catalog.warnings} />
     </aside>
   );
+  const switcher = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const strip = switcher.current;
+    if (!strip || !active) return;
+    const reveal = () => {
+      const tab = strip.querySelector<HTMLButtonElement>('[aria-pressed=true]');
+      if (!tab) return;
+      const outer = strip.getBoundingClientRect();
+      const button = tab.getBoundingClientRect();
+      if (button.left < outer.left) strip.scrollLeft -= outer.left - button.left;
+      else if (button.right > outer.right) strip.scrollLeft += button.right - outer.right;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [active, single, started, paneId, selected, byId]);
   const current = panes.find((source) => source.id === paneId);
   const output = !!current && started;
   function restoreGrid() {
@@ -529,6 +615,11 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
       )}
       {incident && (
         <section className="devkit-panel log-incident">
+          {origin && (
+            <RelatedLink page="monitor" id={origin.source}>
+              返回监控 · {origin.name}
+            </RelatedLink>
+          )}
           <h3>故障前后 5 分钟 · {new Date(incidentTime).toLocaleString()}</h3>
           {incidentSource && (
             <p>
@@ -585,7 +676,10 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
               type="checkbox"
               checked={!rawAllowed}
               disabled={!canReadRawLogs()}
-              onChange={(e) => setRaw(!e.target.checked)}
+              onChange={(e) => {
+                setRaw(!e.target.checked);
+                if (paused) setMessage('显示方式已切换，继续接收后重新读取。');
+              }}
             />
             {rawAllowed ? '原始内容' : '主机脱敏'}
           </label>
@@ -599,29 +693,32 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
             <button
               className="secondary-button"
               aria-pressed={paused}
-              onClick={() => setPaused(!paused)}
+              onClick={() => {
+                if (paused) setMessage('');
+                setPaused(!paused);
+              }}
               title={`每 ${refreshSeconds} 秒读取一次，暂停后所有来源停止接收`}
             >
               {paused ? <Play size={14} /> : <Pause size={14} />}
-              {paused ? '继续追踪' : '暂停接收'}
+              {paused ? '继续接收' : '暂停全部接收'}
             </button>
             {canExportLogs() && (
               <ActionPopover
                 className="log-exports"
-                label="导出日志"
+                label="重新读取近期日志，不应用筛选"
                 triggerClassName="secondary-button"
                 trigger={
                   <>
                     <Download size={15} />
-                    导出
+                    近期日志
                   </>
                 }
               >
-                <strong>另存近期日志内容</strong>
+                <strong>重新读取近期日志 · 文件最多 1 MiB</strong>
                 <small>不应用筛选 · {rawAllowed ? '原始内容' : '已脱敏'}</small>
                 {panes.map((source) => (
-                  <button key={source.id} className="text-button" onClick={() => void exportLog(source)}>
-                    {source.name} · {source.hostName || localName}
+                  <button key={source.id} className="text-button" disabled={!byId.has(source.id)} onClick={() => void exportLog(source)}>
+                    {streamLabel(source)} · {source.name}
                   </button>
                 ))}
               </ActionPopover>
@@ -639,7 +736,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
               <small>
                 {paused ? '已暂停接收' : `每 ${refreshSeconds} 秒增量读取`} · {rawAllowed ? '原始内容' : '已脱敏'}
               </small>
-              <small>各窗可独立暂停跟随，拖动分隔线或用方向键调整大小。</small>
+              <small>各窗菜单可另存当前筛选结果、独立暂停滚动，拖动分隔线或用方向键调整大小。</small>
             </ActionPopover>
           </div>
         </div>
@@ -663,6 +760,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
           <div className="log-streams" ref={streams} hidden={!output}>
             {single && selected.length > 1 && (
               <div
+                ref={switcher}
                 className="log-switcher"
                 role="group"
                 aria-label="切换日志流"
@@ -693,7 +791,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
                     title={source.hostName ? `${source.hostName} / ${source.name}` : source.name}
                     onClick={() => changeStream(source.id)}
                   >
-                    {logStem(source.name)}
+                    {streamLabel(source)}
                   </button>
                 ))}
               </div>
@@ -702,10 +800,10 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
               {panes.map((source) => (
                 <LogPane
                   active={active}
-                  key={`${source.id}:${rawAllowed}`}
+                  key={`${source.id}:${rawAllowed}:${!loading && !byId.has(source.id)}`}
                   source={source}
                   focused={source.id === paneId}
-                  tracking={active && !paused}
+                  tracking={active && !paused && byId.has(source.id)}
                   visible={output && (!single || paneId === source.id)}
                   maximized={!!maximized}
                   maximize={
@@ -723,7 +821,7 @@ export default function LogCenter({ active = true }: { active?: boolean }) {
                   regex={regex}
                   level={level}
                   redact={!rawAllowed}
-                  exportLog={() => void exportLog(source)}
+                  exportLog={byId.has(source.id) ? (snapshot) => void exportLog(source, snapshot) : undefined}
                   close={() => toggle(source.id)}
                   onFocus={() => {
                     if (source.id !== paneId) setFocusedSource(source.id);

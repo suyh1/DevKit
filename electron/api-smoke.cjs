@@ -62,12 +62,12 @@ module.exports = async function apiSmoke(window, output) {
     window.webContents.sendInputEvent({
       type: "keyDown",
       keyCode: "A",
-      modifiers: ["control"],
+      modifiers: [process.platform === 'darwin' ? 'meta' : 'control'],
     });
     window.webContents.sendInputEvent({
       type: "keyUp",
       keyCode: "A",
-      modifiers: ["control"],
+      modifiers: [process.platform === 'darwin' ? 'meta' : 'control'],
     });
     await window.webContents.insertText(value);
     await js("new Promise(resolve=>requestAnimationFrame(resolve))");
@@ -223,16 +223,36 @@ module.exports = async function apiSmoke(window, output) {
     await click("采用为响应示例", ".api-debug");
     await click("保存接口");
     await wait('!document.querySelector(".api-draft-badge")');
+    await click("接口设计", ".api-view-toolbar");
+    await input("API接口名称", "创建用户草稿");
+    await wait('!!document.querySelector(".api-draft-badge")');
     await js("document.querySelector('.api-regression').open=true");
     await click("追加接口", ".api-regression");
     await click("追加接口", ".api-regression");
+    await click('运行 2 步', '.api-regression');
+    await wait("document.querySelector('.confirm-dialog[open]')?.textContent.includes('按已保存版本运行')");
+    await click('检查接口草稿', '.confirm-dialog');
+    await wait("!document.querySelector('dialog[open]') && !document.querySelector('.api-regression').open && !!document.querySelector('.api-draft-badge')");
+    assert.equal(requests.length, 1);
+    await input("API接口名称", "创建用户");
+    await wait('!document.querySelector(".api-draft-badge")');
+    await js("document.querySelector('.api-regression').open=true");
     // Extract from the first response and use the value as the bearer variable in step two.
     const setRule = async (placeholder, value) => {
       await js(`{const e=document.querySelector('.api-regression input[placeholder="'+${JSON.stringify(placeholder)}+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));}`);
     };
     await setRule('/data/id','/ok');
     await setRule('projectId','token');
+    const beforeSingle = requests.length;
     await click("运行 2 步", ".api-regression");
+    await wait('!!document.querySelector(".confirm-dialog[open]")');
+    assert.equal(requests.length, beforeSingle);
+    assert.ok(await js(`document.querySelector('.confirm-dialog').textContent.includes('${base}')`));
+    await click('继续编辑', '.confirm-dialog');
+    await wait('!document.querySelector(".confirm-dialog[open]")');
+    assert.equal(requests.length, beforeSingle);
+    await click("运行 2 步", ".api-regression");
+    await click("确认发送", ".confirm-dialog");
     await wait('document.querySelectorAll(".api-regression ol li").length >= 2');
     assert.equal(requests.at(-1).headers.authorization, 'Bearer true');
     await click("保存回归步骤", ".api-regression");
@@ -267,6 +287,8 @@ module.exports = async function apiSmoke(window, output) {
     await click('运行 2 步', '.api-regression');
     await click('确认发送', '.confirm-dialog');
     await wait('document.querySelector(".regression-retry")?.textContent.includes("用例 2")');
+    assert.ok(await js("document.querySelector('.api-regression').textContent.includes('失败 1 · 跳过 1')"));
+    assert.ok(await js("document.querySelector('ol.regression-results').textContent.includes('HTTP 503')"));
     assert.deepEqual(requests.slice(first).map(r => r.headers.authorization),
       ['Bearer A','Bearer true','Bearer B','Bearer C','Bearer true']);
     failSecond = false;
@@ -303,6 +325,32 @@ module.exports = async function apiSmoke(window, output) {
       }
     }
     await checkStepLayout(2);
+    await click('追加接口', '.api-regression');
+    await setRule('按接口定义', '422');
+    const beforeRejected = requests.length;
+    await click('运行 3 步', '.api-regression');
+    await click('确认发送', '.confirm-dialog');
+    await wait("document.querySelector('.api-regression').textContent.includes('3 步中已请求 1 步 · 通过 0 · 失败 1 · 跳过 2')");
+    assert.equal(requests.length, beforeRejected + 1);
+    await wait("!document.querySelector('dialog[open]') && document.querySelector('ol.regression-results')?.offsetHeight > 0");
+    await click('核对步骤 1', '.api-regression');
+    await wait("document.activeElement === document.querySelector('.regression-step select')");
+    await js("document.querySelector('ol.regression-results + button').focus()");
+    await click('从第一步重跑', '.api-regression');
+    await wait("document.querySelector('.confirm-dialog[open]')?.textContent.includes('重发写入请求')");
+    await click('继续编辑', '.confirm-dialog');
+    await wait('!document.querySelector(".confirm-dialog[open]") && document.activeElement.textContent === "从第一步重跑"');
+    assert.equal(requests.length, beforeRejected + 1);
+    await js("document.querySelector('.api-regression').open=false");
+    await select('API当前环境', '');
+    await wait("document.querySelector('.confirm-dialog[open]')?.textContent.includes('只读摘要')");
+    await click('留在当前环境', '.confirm-dialog');
+    await wait("!document.querySelector('dialog[open]') && !!document.querySelector('ol.regression-results')");
+    await select('API当前环境', '');
+    await click('切换环境', '.confirm-dialog');
+    await wait("!document.querySelector('dialog[open]') && document.querySelector('.api-regression').textContent.includes('上次环境「本地环境」的只读报告')");
+    await select('API当前环境', library.state.projects[0].environments[0].id);
+    await js("document.querySelector('.api-regression').open=true");
     // Exercise the supported limit without issuing more requests.
     await js(`(async () => {
       const panel = document.querySelector('.api-regression');

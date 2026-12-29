@@ -181,7 +181,13 @@ test('standalone log permissions default closed, authorize each source class and
   const next = (await call('read', { sources: [{ id, cursor: first.cursor }] })).results[0];
   assert.doesNotMatch(next.text, /suffix-secret/);
   assert.match(next.text, /INFO visible/);
-  services.logs.export = true; assert.ok((await call('export', { sources: [{ id }] })).results[0].text);
+  const display={sources:[{id}],authorizeDisplay:true};
+  await assert.rejects(call('export',display),/导出权限/);
+  services.logs.export = true;
+  assert.deepEqual((await call('export',display)).results,[{id,displayAllowed:true}]);
+  services.logs.raw = false;
+  await assert.rejects(call('export',{...display,raw:true}),/原始日志权限/);
+  assert.ok((await call('export', { sources: [{ id }] })).results[0].text);
   services.logs.jar = false; assert.match((await call('read', { sources: [{ id }] })).results[0].error, /未授权/);
   services.logs.nginx = true; assert.equal((await call('sources')).sources[0].kind, 'nginx');
   assert.equal(services.jar.enabled, false); assert.equal(services.nginx.enabled, false);

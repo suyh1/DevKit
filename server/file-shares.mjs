@@ -116,11 +116,28 @@ export async function createFileShares(directory) {
   async function update(action, input) {
     if (input?.revision !== state.revision) fail(409, '文件共享配置已更新，请刷新后重新操作。');
     const previous = state.shares.find(item => item.id === input.id);
-    if ((input.id != null || action !== 'save') && !previous) fail(404, '共享不存在。');
+    const preparing = action === 'preview';
+    if ((input.id != null || (!preparing && action !== 'save')) && !previous) fail(404, '共享不存在。');
     if (!previous && state.shares.length >= maxShares) fail(400, `最多可以配置 ${maxShares} 个文件共享。`);
-    const share = action === 'save' ? await normalize(input.value, previous)
+    const share = (preparing || action === 'save') ? await normalize(input.value, previous)
       : action === 'toggle' ? { ...previous, enabled: input.enabled === true } : null;
     const current = running.get(previous?.id);
+    if (preparing) {
+      const old = previous?.roots || [];
+      const included = (roots, item) => roots.some(row => row.path === item.path && row.directory === item.directory);
+      return {
+        roots: share.roots,
+        added: share.roots.filter(item => !included(old, item)),
+        removed: old.filter(item => !included(share.roots, item)),
+        rotates: !!previous && previous.token !== share.token,
+        portChanged: !!previous && previous.port !== share.port,
+        running: !!current,
+        publishedChanged: !!previous && previous.published !== share.published,
+      };
+    }
+    if (action === 'save' && input.reviewedRoots && JSON.stringify(input.reviewedRoots) !== JSON.stringify(share.roots))
+      fail(409, '文件或目录已变化，请重新核对共享范围后再保存。');
+
     const reuse = !!(share?.enabled && current && share.port === previous.port && share.lan === previous.lan);
     const replaceOnSamePort = !!(share?.enabled && current && share.port === previous.port && !reuse);
     let listener;
@@ -141,9 +158,17 @@ export async function createFileShares(directory) {
       if (listener && !reuse) await closeListener(listener);
       if (replaceOnSamePort) {
         try { activate(previous, await start(previous)); }
-        catch (restoreError) { errors.set(previous.id, restoreError.message); }
+        catch (restoreError) {
+          errors.set(previous.id, restoreError.message);
+          fail(409, error.message + '。原共享未能重新启动，请核对端口后重试。' + restoreError.message);
+        }
       }
       throw error;
+    }
+    if (reuse && previous.token === share.token && previous.published === share.published) {
+      // Only the title changed. Keep active transfers and the existing published root identities.
+      current.share = share;
+      return get(false);
     }
     if (current) {
       current.abort.abort();
@@ -177,7 +202,7 @@ export async function createFileShares(directory) {
     },
     request(action, input) {
       if (action === 'get') return get(false);
-      if (!['save', 'toggle', 'remove'].includes(action)) fail(404, '文件共享操作不存在。');
+      if (!['save', 'toggle', 'remove', 'preview'].includes(action)) fail(404, '文件共享操作不存在。');
       const result = queue.then(() => update(action, input));
       queue = result.catch(() => {});
       return result;

@@ -159,18 +159,22 @@ module.exports = async (window, output) => {
     await wait(window.webContents, `${split}.getAttribute('aria-valuenow') === '50'`);
     await fill('筛选日志内容', 'ERROR'); await wait(window.webContents, `[...document.querySelectorAll('.log-pane pre')].filter(e=>e.textContent.includes('failure')).length===2&&![...document.querySelectorAll('.log-pane pre')].some(e=>e.textContent.includes('INFO started'))`);
     assert.equal(await js(`[...document.querySelectorAll('.log-pane pre')].some(e=>e.textContent.includes('INFO started'))`), false);
+    const filtered = await js("document.querySelector('.log-pane pre').textContent");
+    const subset=await require('./smoke-ipc.cjs').saveCase(window,'logs-filter',()=>js("document.querySelector('.log-pane button[aria-label^=另存当前筛选结果]:not(:disabled)').click()"));
+    assert.equal(await fs.readFile(subset,'utf8'),filtered);
+    assert.doesNotMatch(filtered,/INFO started|private-value/);
     await fill('筛选日志内容', ''); await delay(850);
     await fs.writeFile(path.join(output, 'logs-desktop-four.png'), (await window.webContents.capturePage()).toPNG());
-    await click('暂停接收');
+    await click('暂停全部接收');
     // More than one full catch-up burst. The last line must arrive without
     // waiting a normal refresh interval for every 64 KiB of backlog.
     await fs.appendFile(path.join(folder, 'app0.log'), ('INFO ' + 'x'.repeat(58) + '\n').repeat(8192) + 'INFO paused-marker\n');
     await delay(2200);
     assert.equal(await js(`document.querySelector('.log-panels').textContent.includes('paused-marker')`), false);
-    await click('继续追踪'); await wait(window.webContents, `document.querySelector('.log-panels').textContent.includes('paused-marker')`);
+    await click('继续接收'); await wait(window.webContents, `document.querySelector('.log-panels').textContent.includes('paused-marker')`);
     assert.equal(await js(`document.querySelector('.log-pane pre').textContent.split('paused-marker').length`), 2);
     assert.equal(await js(`document.querySelector('.log-pane-status').textContent.includes('还有未读日志')`), false);
-    await js(`document.querySelector('.log-pane [title="清空本页显示"]').click()`); await delay(2300);
+    await js(`document.querySelector('.log-pane [title="清空此窗显示"]').click()`); await delay(2300);
     assert.equal(await js(`document.querySelector('.log-pane pre').textContent.includes('paused-marker')`), false, 'Clear retains the cursor');
     await checkFooters(window.webContents, 4);
     await fs.appendFile(path.join(folder, 'app0.log'), 'INFO next-marker\n'); await wait(window.webContents, `document.querySelector('.log-pane pre').textContent.includes('next-marker')`);
@@ -217,7 +221,7 @@ module.exports = async (window, output) => {
     assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-bar .portal-navigation').length`), 0);
     assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.portal-drawer .portal-navigation :is(.portal-nav-row,.portal-pinned-btn)').length`), visible);
     await remote.webContents.executeJavaScript(`document.querySelector('.log-source-list input').click();document.querySelector('.log-show-output').click()`, true); await wait(remote.webContents, `document.querySelector('.log-pane pre')?.textContent.includes('rotated-marker')`);
-    assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.log-pane button[title^="导出"]').length`), 0);
+    assert.equal(await remote.webContents.executeJavaScript(`document.querySelectorAll('.log-pane button[title^="导出"],.log-pane button[aria-label^="另存当前筛选结果"]').length`), 0);
     const id = (await ipc('devkitLogs', 'sources')).sources[0].id;
     assert.equal(await remote.webContents.executeJavaScript(`fetch('/api/logs/export',{method:'POST',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify({ sources: [{ id }] }))}}).then(r=>r.status)`), 403);
     const incidentJar = (await ipc('devkitJar','get')).instances.find(item => item.name === '应用 A');

@@ -13,7 +13,29 @@ import {
 } from './sftp-sites';
 
 export type Decision = { action: 'skip' | 'overwrite' | 'rename'; name?: string; all?: boolean };
-type State = 'held' | 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
+type TransferNotice = {
+  outcome: 'completed-with-warning' | 'needs-review';
+  message: string;
+  destination: string;
+  backupPath: string;
+};
+function transferNotice(value: unknown): TransferNotice | undefined {
+  const result = value as Partial<TransferNotice> | null;
+  if (
+    (result?.outcome === 'completed-with-warning' || result?.outcome === 'needs-review') &&
+    typeof result.message === 'string' &&
+    typeof result.destination === 'string' &&
+    typeof result.backupPath === 'string'
+  ) {
+    return {
+      outcome: result.outcome,
+      message: result.message,
+      destination: result.destination,
+      backupPath: result.backupPath,
+    };
+  }
+}
+type State = 'review' | 'held' | 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
 export type Job = {
   origin?: string;
   id: number;
@@ -32,6 +54,7 @@ export type Job = {
   fileBytes: number;
   fileSize: number;
   error: string;
+  notices?: TransferNotice[];
 };
 type Part = { entry: Entry; parent: string; relative: string; parentRelative: string };
 type Active = { job: Job; controller: AbortController; transferId?: string; single: boolean };
@@ -58,8 +81,13 @@ export class SftpQueue {
       .filter((entry) => entry.kind !== 'other')
       .map((source) => ({
         id: ++this.sequence,
-        origin: source.preview ? '差异预演' : browser instanceof SharedSite ? '共享主机 · ' + browser.source.share + ' / ' + browser.source.label
-          : browser ? '我的设备' : undefined,
+        origin: source.preview
+          ? '差异预演'
+          : browser instanceof SharedSite
+            ? '共享主机 · ' + browser.source.share + ' / ' + browser.source.label
+            : browser
+              ? '我的设备'
+              : undefined,
         side,
         source,
         from: source.preview?.from ?? from,
@@ -113,8 +141,16 @@ export class SftpQueue {
     if (!ref || !job.source.preview || !['failed', 'cancelled'].includes(job.state)) return;
     this.completed.delete(job.id);
     Object.assign(job, {
-      source, from: ref.from, to: ref.to, state: 'held', total: source.size || 0, bytes: 0,
-      error: '', current: '', skipped: 0, count: 0,
+      source,
+      from: ref.from,
+      to: ref.to,
+      state: 'held',
+      total: source.size || 0,
+      bytes: 0,
+      error: '',
+      current: '',
+      skipped: 0,
+      count: 0,
     });
     this.changed();
   }
@@ -132,8 +168,7 @@ export class SftpQueue {
   }
   attach(id: string, sites: Record<Side, Site>) {
     this.disposed = false;
-    if (id !== this.id && this.jobs.some((job) => ['held', 'waiting', 'running'].includes(job.state)))
-      this.paused = true;
+    if (id !== this.id && this.jobs.some((job) => ['held', 'waiting', 'running'].includes(job.state))) this.paused = true;
     this.id = id;
     this.sites = sites;
   }
@@ -172,7 +207,7 @@ export class SftpQueue {
     this.changed();
     try {
       await this.copy(job, controller.signal);
-      job.state = 'done';
+      job.state = job.notices?.some((row) => row.outcome === 'needs-review') ? 'review' : 'done';
       this.completed.delete(job.id);
       this.contexts.delete(job.id);
     } catch (error) {
@@ -216,8 +251,7 @@ export class SftpQueue {
     }
     await scan(job.source, job.from, '');
     signal.throwIfAborted();
-    const archive =
-      systemDownload && job.source.kind === 'directory' ? new (await import('jszip')).default() : undefined;
+    const archive = systemDownload && job.source.kind === 'directory' ? new (await import('jszip')).default() : undefined;
     if (archive && job.total > 256 * 1024 * 1024)
       throw new Error('浏览器目录打包超过 256 MiB，请使用可写本机目录或桌面端。');
     const dirs = new Map([['', job.to]]);
@@ -280,7 +314,20 @@ export class SftpQueue {
             signal.throwIfAborted();
             if (archive) archive.file(relative, blob!);
             else downloadBlob(blob!, name);
-          } else await this.transfer(job, entry, parent, target, name, overwrite, signal, progress);
+          } else {
+            const notice = transferNotice(
+              await this.transfer(job, entry, parent, target, name, overwrite, signal, progress),
+            );
+            if (notice) {
+              (job.notices ??= []).push(notice);
+              if (notice.outcome === 'needs-review') {
+                // Never overwrite either path automatically when the destination is uncertain.
+                this.paused = true;
+                job.error = '请先核对目标和备份。此项已停止，剩余文件请核对后重新选择。';
+                return;
+              }
+            }
+          }
           completed.add(relative);
           break;
         } catch (error) {
@@ -355,11 +402,11 @@ export class SftpQueue {
     try {
       if (browser instanceof SharedSite) {
         if (!uploading) throw new Error('共享主机文件仅供读取。');
-        await browser.upload(this.id, entry.path, target, name, transferId, overwrite, signal);
+        return await browser.upload(this.id, entry.path, target, name, transferId, overwrite, signal);
       } else if (browser)
-        await webUpload(this.id, target, name, await browser.file(parent, entry.name), transferId, overwrite, signal);
+        return await webUpload(this.id, target, name, await browser.file(parent, entry.name), transferId, overwrite, signal);
       else
-        await lanRequest(uploading ? 'sftp-upload' : 'sftp-download', {
+        return await lanRequest(uploading ? 'sftp-upload' : 'sftp-download', {
           id: this.id,
           transferId,
           overwrite,

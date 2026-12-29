@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { copyText } from './motion-primitives';
 import { FolderOpen, Pause, Play, RefreshCw, X } from 'lucide-react';
 import SegmentedControl from './SegmentedControl';
 import { Modal, ModalCancel } from './project-components';
@@ -12,6 +13,7 @@ import './sftp-workbench.css';
 
 type Conflict = { name: string; resolve: (decision: Decision) => void };
 const status = {
+  review: '待核对',
   held: '暂存 · 待启动',
   waiting: '排队中',
   running: '传输中',
@@ -19,12 +21,13 @@ const status = {
   failed: '失败',
   cancelled: '已取消',
 };
-const groups = { queue: ['held', 'waiting', 'running'], failed: ['failed', 'cancelled'], done: ['done'] };
+const groups = { queue: ['held', 'waiting', 'running'], failed: ['failed', 'cancelled', 'review'], done: ['done'] };
 export default function SftpWorkbench({ session, portal, name,queueOnly=false,label = 'SFTP', canPreview = true }: {
   name?:string;queueOnly?:boolean;
   session: string; portal: boolean; label?: string; canPreview?: boolean;
 }) {
   const [, update] = useReducer((v) => v + 1, 0);
+  const [copyResult, setCopyResult] = useState<{path: string; message: string}>();
   const [selectionNote,setSelectionNote]=useState('');
   const [seekJob,setSeekJob]=useState<number>();
   const jobs=useRef<HTMLUListElement>(null);
@@ -173,7 +176,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
   const waiting = pending.filter(job => job.state === 'waiting').length;
   const running = Number(!!activeJob);
   const retrying = queue.retryingWhilePaused;
-  useSessionTransfers(transferSummary(running, waiting, held, buckets.failed.filter(job => job.state === 'failed').length));
+  useSessionTransfers(transferSummary(running, waiting, held, buckets.failed.filter(job => job.state === 'failed'||job.state==='review').length));
   const reviewing = activeJob?.source.preview;
   useEffect(()=>{
     if(seekJob==null || tab!=='queue')return;
@@ -308,7 +311,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
             options={(['queue', 'failed', 'done'] as const).map((value, i) => ({
               value,
               label:
-                ['队列', '失败 / 取消', '成功'][i] +
+                ['队列', buckets.failed.some(job=>job.state==='review')?'需处理':'失败 / 取消', buckets.done.some(job=>job.notices?.length)?'完成含提醒':'成功'][i] +
                 ' (' +
                 buckets[value].length +
                 ')',
@@ -321,7 +324,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
           {tab !== 'queue' && matching.length > 0 && (
             <button
               className="text-button"
-              onClick={() => queue.clear(tab === 'done' ? ['done'] : ['failed', 'cancelled'])}
+              onClick={() => queue.clear(tab === 'done' ? ['done'] : ['failed', 'cancelled', 'review'])}
             >
               清除此栏记录
             </button>
@@ -344,7 +347,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
                         <X size={13} /> 取消
                       </button>
                     ) : (
-                      job.state !== 'done' && (
+                      job.state !== 'done' && job.state !== 'review' && (
                         <button
                           className="text-button"
                           disabled={!session || !!activeJob}
@@ -386,6 +389,20 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
                       已处理 {job.count} 个文件{job.skipped > 0 && ' · 跳过 ' + job.skipped + ' 项'}
                     </small>
                   )}
+                  {!!job.notices?.length && <details open={job.state==='review'}>
+                    <summary>核对目标与备份 · {job.notices.length} 项</summary>
+                    <div className="disclosure-scroll">{job.notices.map((notice,index)=>
+                      <p key={index} style={{overflowWrap:'anywhere'}}>{notice.outcome==='needs-review'?'替换结果待核对':'替换已完成'} · {notice.message}
+                        <br/>目标文件 {notice.destination}<br/>保留备份 {notice.backupPath}
+                        <br/><button className="text-button" type="button" onClick={() => void copyText(notice.backupPath).then(
+                          () => setCopyResult({ path: notice.backupPath, message: '备份位置已复制' }),
+                          () => setCopyResult({ path: notice.backupPath, message: '请选中上方路径手动复制' }),
+                        )}>复制备份位置</button>
+                        {!queueOnly && <button type="button" className="text-button" disabled={!session} onClick={() =>
+                          setRevision(old => ({...old,remote:old.remote+1}))}>刷新远端目录</button>}
+                        {copyResult?.path === notice.backupPath && <span role="status">{copyResult.message}</span>}
+                      </p>)}</div>
+                  </details>}
                   {job.error && (
                     <small className="pc-error">
                       {job.current} · {job.error}

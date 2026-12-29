@@ -178,12 +178,13 @@ export async function webUpload(
 ) {
   if (file.size > 128 * 1024 * 1024) throw new Error('网页单个文件最多 128 MiB。');
   const query = new URLSearchParams({ id, path, name, transferId, overwrite: String(overwrite) });
-  await remoteResponse('/api/lan-hosts/file-upload?' + query, {
+  const response=await remoteResponse('/api/lan-hosts/file-upload?' + query, {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
     body: file,
     signal,
   });
+  return response.status===204?undefined:response.json();
 }
 export async function webDownload(
   id: string,

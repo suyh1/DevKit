@@ -64,6 +64,7 @@ export type MonitorEvent = {
   at: string;
   detail: string;
   logJar?: string;
+  pairedAt?: string;
 };
 export function monitorTimeline(m: Monitor) {
   const events: MonitorEvent[] = [];
@@ -73,6 +74,7 @@ export function monitorTimeline(m: Monitor) {
       ...info,
       key: `${m.id}-${item.id}-down`,
       at: item.start,
+      pairedAt: item.end ?? undefined,
       state: 'down',
       label: item.end ? '确认故障' : '故障未恢复',
       detail: item.detail,
@@ -83,6 +85,7 @@ export function monitorTimeline(m: Monitor) {
         ...info,
         key: `${m.id}-${item.id}-end`,
         at: item.end,
+        pairedAt: item.start,
         state: item.reason ? 'paused' : 'up',
         label: item.reason ? '结束故障记录' : '恢复正常',
         detail: item.reason || '',

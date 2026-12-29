@@ -181,7 +181,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
       const cacheKey = host => `${host.id}:${module}:${session}:${edit}:${control}:${backend}`;
       const phaseFor = host => connections.get(host.mode === 'share' ? `${host.id}:${session}` : host.id)?.phase || 'connecting';
       const pendingGroup = host => ({ id: host.id, name: host.name, platform: host.platform || '', revision: 0, edit: false, control: false, phase: phaseFor(host), checkedAt: cache.get(cacheKey(host))?.group.checkedAt });
-      const localGroup = base => ({ id: '', name: session === desktopSession ? '本机' : '共享主机', platform: base.platform, revision: base.revision, backendTypes: base.backendTypes, backendChecks: base.backendChecks, supportsScripts: base.supportsScripts, supportsNodePath: base.supportsNodePath, runtimeDiscovery: base.runtimeDiscovery, fileReplacement: base.fileReplacement, backupRestore: base.backupRestore, edit, control });
+      const localGroup = base => ({ id: '', name: session === desktopSession ? '本机' : '共享主机', platform: base.platform, revision: base.revision, backendTypes: base.backendTypes, backendChecks: base.backendChecks, supportsScripts: base.supportsScripts, supportsNodePath: base.supportsNodePath, runtimeDiscovery: base.runtimeDiscovery, fileReplacement: base.fileReplacement, stagedReplacement: base.stagedReplacement, backupRestore: base.backupRestore, edit, control });
       if (scope === 'inventory-progress') return hosts.map(pendingGroup);
       if (scope === 'inventory-local') {
         const base = await local(action, value);
@@ -200,7 +200,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
           const { edit, control } = workspaceRights(access, limits);
           const permissions = { edit, control };
           const state = stateFor(module, result, host.id, permissions);
-          const group = { id: host.id, name: host.name, platform: state.platform, revision: state.revision, backendTypes: state.backendTypes === true && backend, backendChecks: state.backendChecks === true && backend, supportsScripts: state.supportsScripts === true && backend, supportsNodePath: state.supportsNodePath === true && backend, runtimeDiscovery: state.runtimeDiscovery === true, fileReplacement: state.fileReplacement === true, backupRestore: state.backupRestore === true, ...permissions, phase: 'ready', checkedAt: new Date().toISOString() };
+          const group = { id: host.id, name: host.name, platform: state.platform, revision: state.revision, backendTypes: state.backendTypes === true && backend, backendChecks: state.backendChecks === true && backend, supportsScripts: state.supportsScripts === true && backend, supportsNodePath: state.supportsNodePath === true && backend, runtimeDiscovery: state.runtimeDiscovery === true, fileReplacement: state.fileReplacement === true, stagedReplacement: state.stagedReplacement === true, backupRestore: state.backupRestore === true, ...permissions, phase: 'ready', checkedAt: new Date().toISOString() };
           if (task.cancelled || find(host.id) !== host) throw new Error('连接档案已更新。');
           cache.set(key, { host, session, state: stateFor(module, result, host.id, { edit: false }), group });
           return { state, group };

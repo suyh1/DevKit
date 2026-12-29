@@ -16,7 +16,7 @@ import HttpRequestInput from './HttpRequestInput';
 import HttpMultipart, { multipartIssue, withMultipart } from './HttpMultipart';
 import type { MultipartField } from './HttpMultipart';
 import { useWorkspaceResource } from './workspace-links';
-import { parseHttpConfig, savedHttpConfig, readHttpCollection, collectionText } from './http-model';
+import { parseHttpConfig, savedHttpConfig, readHttpCollection, collectionText, exportHttpCollection } from './http-model';
 import type { HttpDraft, HttpEntry, HttpResponse } from './http-model';
 import { sendHttp, cancelHttp } from './http-api';
 import { saveText } from './files';
@@ -234,12 +234,15 @@ export default function HttpWorkbench({
       }
     }
   }
-  function save(name: string, includeSensitive: boolean) {
+  const selectedEntry = entries.find(item => item.id === selected);
+  const renamed = !!selectedEntry && saveDraft?.name.trim() !== selectedEntry.name;
+  const full = entries.length >= 100;
+  function save(name: string, includeSensitive: boolean, copy = false) {
     const feedback = buttonFeedback();
     try {
       if (!name.trim() || name.trim().length > 100) throw new Error('请求名称需要 1–100 字符。');
       const stored = savedHttpConfig(config, includeSensitive),
-        id = selected || newProjectId();
+        id = copy || !selectedEntry ? newProjectId() : selectedEntry.id;
       const entry: HttpEntry = {
         id, name: name.trim(), config: stored, timeout, sensitive: includeSensitive,
         ...(multipart && { multipart: multipart.map(({ name, kind, value }) => ({ name, kind, value: includeSensitive && kind === 'text' ? value : '' })) }),
@@ -293,6 +296,20 @@ export default function HttpWorkbench({
     return entries.filter((_, index) => entryIndex[index].includes(term));
   }, [entries, search, entryIndex]);
   const pages = Math.max(1, Math.ceil(matchingEntries.length / collectionPageSize));
+  async function exportEntries(rows: HttpEntry[], filtered: boolean) {
+    const sensitive = rows.filter(item => item.sensitive).length;
+    let exclude = false;
+    const filename = filtered ? 'devkit-http-matches.json' : 'devkit-http-collection.json';
+    if (!(await confirm({
+      title: filtered ? '导出当前匹配的请求？' : '导出全部已保存请求？',
+      detail: <><p>共 {rows.length} 条，其中 {sensitive} 条可能包含明文请求头、正文或敏感参数。不含历史记录和附件内容。</p>
+        <p>{filename} · {window.devkitDesktop ? '另存时选择位置' : '浏览器下载'}</p>
+        <small>排除敏感内容会移除正文、表单值和常见敏感字段，请另行核对自定义字段。</small></>,
+      confirm: '导出已存内容', cancel: '取消', alternative: { label: '排除敏感内容后导出', choose: () => { exclude = true; } },
+    }))) return;
+    try { setFileStatus(await saveText(exportHttpCollection(rows, exclude), filename, onNotice)); }
+    catch (error) { setFileStatus(String(error)); }
+  }
   const page = Math.min(requestedPage, pages - 1);
   const pageEntries = matchingEntries.slice(page * collectionPageSize, (page + 1) * collectionPageSize);
   useMotionList(collectionBody, pageEntries.map((entry) => entry.id).join('|'), !!search);
@@ -431,7 +448,7 @@ export default function HttpWorkbench({
         <aside ref={collection} id={collectionId} className="http-collection" aria-label="请求集合" data-open={collectionOpen}>
           <div className="http-collection-heading">
             <strong>已保存 · {entries.length}/100</strong>
-            <small>本机存储，导出全部已保存项，不含历史。</small>
+            <small>本机存储 · {entries.filter(item => item.sensitive).length} 条可能含明文请求数据 · 不含历史</small>
           </div>
           <TextInput
             className="http-collection-search"
@@ -447,13 +464,13 @@ export default function HttpWorkbench({
             <button
               className="text-button"
               disabled={!entries.length}
-              onClick={() =>
-                void saveText(collectionText(entries), 'devkit-http-collection.json', onNotice).catch((error) => setFileStatus(String(error)))
-              }
+              onClick={() => void exportEntries(entries, false)}
             >
               <Download size={14} />
               导出全部 · {entries.length}
             </button>
+            {!!search.trim() && <button className="text-button" disabled={!matchingEntries.length}
+              onClick={() => void exportEntries(matchingEntries, true)}>仅导出当前匹配 · {matchingEntries.length}</button>}
             <button className="file-pick-button" disabled={!!running} onClick={() => file.current?.click()}>
               <Upload size={14} />
               导入 JSON · ≤4 MB
@@ -535,8 +552,17 @@ export default function HttpWorkbench({
     {saveDraft && <Modal title="保存请求" close={() => setSaveDraft(undefined)} className="http-save-dialog" closeLabel="取消保存请求">
       <ModalForm onSubmit={event => {
         event.preventDefault();
-        save(saveDraft.name, saveDraft.sensitive);
-      }} footer={<footer><ModalCancel/><MotionButton className="run-button">保存到集合</MotionButton></footer>}>
+        save(saveDraft.name, saveDraft.sensitive, renamed && !full);
+      }} footer={<footer><ModalCancel/>
+        {selectedEntry && <button className="secondary-button" type="button" disabled={full}
+          onClick={() => save(saveDraft.name, saveDraft.sensitive, !renamed)}>
+          {renamed && !full ? '更新原请求' : '另存副本'}
+        </button>}
+        <MotionButton className="run-button" disabled={!selectedEntry && full}>
+          {!selectedEntry ? '保存到集合' : renamed && !full ? '另存副本' : '更新原请求'}
+        </MotionButton></footer>}>
+        {selectedEntry && <p className="preview-note">更新会替换「{selectedEntry.name}」。另存副本会保留原请求。</p>}
+        {full && <p className="preview-note">集合已有 100 条。可更新原请求，新增前请先移除不需要的记录。</p>}
         <label className="pc-field">请求名称
           <TextInput aria-label="请求名称" value={saveDraft.name} data-modal-focus maxLength={100} autoComplete="off"
             onFocus={event => event.currentTarget.select()}
@@ -547,7 +573,7 @@ export default function HttpWorkbench({
             onChange={event => setSaveDraft({ ...saveDraft, sensitive: event.target.checked })}/>
           保存时包含完整 Headers、正文与敏感参数（明文）
         </label>
-        <p className="preview-note">请求集合保存在本机。附件只保留字段结构，重新打开时需要另选文件。</p>
+        <p className="preview-note">保存在本机。{saveDraft.sensitive ? '包含明文请求数据。' : '保留方法、地址、非敏感请求头和超时。排除鉴权、常见敏感参数、正文与表单值。'}附件只保留字段结构，重新打开时需要另选文件。</p>
         {saveError && <p className="task-error" role="alert">{saveError}</p>}
       </ModalForm>
     </Modal>}

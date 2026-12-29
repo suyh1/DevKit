@@ -182,6 +182,16 @@ For pseudonymization, keep the restoration dictionary separate from the text you
 
 ## Project workspaces
 
+Check which selected projects match the current filters before a batch action. HTTP regression previews list the actual environment, destinations, write steps and request count. A failed step leaves later steps marked as skipped. Review previously successful writes before retrying.
+
+For service file changes, upload and verify the replacement or select a backup while the service is still running. The host backs up the current file before stopping the process. Confirm the intended startup state and check application health separately. After a disconnect, check the operation receipt before repeating the upload. Older hosts need an update for preflight checks.
+
+Run monitoring checks from the named row or the detail view. Open the five minutes either side of a failure and return to the original event. Saving a filtered log captures the displayed text after checking permissions. Recent log export reads the source again, ignores filters and limits files to the last 1 MiB.
+
+A file share title change preserves links and active downloads. Review changes to shared paths, port and access before saving. Copy a fresh direct link after changing the scope. Workspace visitors still require permission. When a transfer reports an uncertain replacement, verify the target and backup before continuing.
+
+Check the collection time and completeness of a port scan. Previous results are for reference only. Process identity is checked again before termination. Reconcile concurrent edits before saving Hosts.
+
 Use **继续工作** (Continue) to return to a task. Overview shows a short excerpt for eligible local text. Recent tools contain shortcuts only. Clearing history leaves open tasks intact. Paste multiple lines or drop a file in the intake to see suggestions for available tools and workspaces.
 
 Try a layout under **Preferences → Appearance**. Choose the side of the navigation separately from its row spacing. The stacked Overview places frequent tools above pinned workspaces. With permission, the Favorites and Recent widgets show up to six available favorites and four recent tools respectively. Revoking access removes the widget and keeps your tasks and favorites.

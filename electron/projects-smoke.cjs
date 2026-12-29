@@ -240,6 +240,8 @@ module.exports = async function checkProjects(window, output, staging) {
     }
     const report = JSON.parse(await fs.readFile(comparisonPath, 'utf8'));
     assert.equal(report.profiles.length, 2);
+    assert.equal(report.profiles[0].id, report.baseline);
+    assert.equal(report.profiles[1].id, report.comparison);
     assert.ok(report.projects.length > 0);
   } finally {
     dialog.showSaveDialog = picker;
@@ -317,6 +319,20 @@ module.exports = async function checkProjects(window, output, staging) {
   window.setMinimumSize(...originalMinimum);
   await js(`{ const input = document.querySelector('.pc-content input[aria-label=搜索项目]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '批量项目1'); input.dispatchEvent(new Event('input', { bubbles: true })); }`);
   await wait(window.webContents, 'document.querySelectorAll(".pc-card").length === 1');
+  const beforeNarrow = (await ipc('get')).revision;
+  await click('停用所选');
+  await wait(window.webContents, 'document.querySelector(".pc-bulk-review[open]")?.textContent.includes("筛选外 1 项")');
+  await click('取消');
+  await wait(window.webContents, '!document.querySelector("dialog[open]")');
+  assert.equal((await ipc('get')).revision, beforeNarrow);
+  await click('停用所选');
+  await click('只停用匹配的 1 项');
+  await wait(window.webContents, '!document.querySelector("dialog[open]") && document.querySelector(".pc-bulk")?.textContent.includes("已选 1 项")');
+  const changed = (await ipc('get')).profiles[1].projects;
+  assert.equal(changed.find(item => item.id === 'batch-a').enabled, false);
+  assert.equal(changed.find(item => item.id === 'batch-b').enabled, true);
+  await js("document.querySelector('.pc-select-all input').click()");
+  await wait(window.webContents, 'document.querySelector(".pc-bulk")?.textContent.includes("已选 2 项")');
   await click('删除所选');
   await wait(window.webContents, 'document.querySelector("dialog[open]")?.textContent.includes("包含 1 个筛选外")');
   const batchRevision = (await ipc('get')).revision;

@@ -13,13 +13,13 @@ import { measureDirectoryRoom } from './directory-room';
 import { draftHosts, type HostProfile, type HostsPreview } from './hosts-comparison';
 import HostsComparison from './HostsComparison';
 import HostsProfiles from './HostsProfiles';
-import NetworkPorts, { filteredPorts, type PortQuery, type PortSnapshot } from './NetworkPorts';
+import NetworkPorts, { filteredPorts, nextSnapshot, type PortQuery, type PortSnapshot } from './NetworkPorts';
 import PathSummary from './PathSummary';
 import './ops-workspaces.css';
 import './network.css';
 
 type Tab = 'hosts' | 'ports';
-type SystemSnapshot = { hostsPath: string; systemHosts: string; profiles: HostProfile[] };
+type SystemSnapshot = { hostsPath: string; systemHosts: string; profiles: HostProfile[]; hasBackup?: boolean };
 
 function changed(item: HostProfile | null, profiles: HostProfile[]) {
   if (!item) return false;
@@ -53,6 +53,7 @@ export default function NetDiagWorkspace({
   const notify = (text: string, failed = false) => setMessage({ text, failed });
   const current = profiles.find((p) => p.id === draft?.id);
   const dirty = changed(draft, profiles);
+  const conflict = dirty && !!draft?.id && current?.updatedAt !== draft.updatedAt;
   useBeforeUnload(canEdit && dirty);
   const viewing = useRef({ dirty, draft });
   viewing.current = { dirty, draft };
@@ -76,11 +77,14 @@ export default function NetDiagWorkspace({
         // A refresh, including returning from ports, cannot consume an unsaved edit.
         if (!state.dirty) setDraft(data.profiles.find((p) => p.id === state.draft?.id) ?? data.profiles[0] ?? null);
       } else {
-        const data = await opsRequest<Pick<PortSnapshot, 'ports'>>('net-diag', 'get', { section: 'ports' }, request.signal);
-        if (!request.signal.aborted) setSnapshot({ ports: data.ports, sampledAt: new Date().toLocaleTimeString() });
+        const data = await opsRequest<PortSnapshot>('net-diag', 'get', { section: 'ports' }, request.signal);
+        if (!request.signal.aborted) setSnapshot(previous => nextSnapshot(previous, data));
       }
     } catch (e) {
-      if (!request.signal.aborted) notify((e as Error).message, true);
+      if (!request.signal.aborted) {
+        if (tab === 'ports') setSnapshot(previous => nextSnapshot(previous, { ports: [], sampledAt: '', sampleState: 'failed', warning: (e as Error).message }));
+        else notify((e as Error).message, true);
+      }
     } finally {
       if (!request.signal.aborted) setLoading(false);
     }
@@ -158,7 +162,7 @@ export default function NetDiagWorkspace({
     notify('');
     setBusy(true);
     try {
-      const data = await opsRequest<{ profiles: HostProfile[] }>('net-diag', 'remove-profile', { id: profile.id });
+      const data = await opsRequest<{ profiles: HostProfile[] }>('net-diag', 'remove-profile', { id: profile.id, updatedAt: profile.updatedAt });
       setHosts({ ...hosts, profiles: data.profiles });
       const next = data.profiles[0];
       setDraft(next ?? null);
@@ -176,7 +180,7 @@ export default function NetDiagWorkspace({
       setBusy(false);
     }
   }
-  async function saveProfile(item: HostProfile, toggleOnly = false) {
+  async function saveProfile(item: HostProfile, toggleOnly = false, review = false) {
     if (!item.name.trim()) {
       edit(true);
       focusEditor();
@@ -186,10 +190,17 @@ export default function NetDiagWorkspace({
     notify('');
     setBusy(true);
     try {
-      const res = await opsRequest<{ profiles: HostProfile[] }>('net-diag', 'save-profile', item);
+      const res = await opsRequest<{ profiles: HostProfile[] }>('net-diag', toggleOnly ? 'toggle-profile' : 'save-profile',
+        toggleOnly ? { id: item.id, enabled: item.enabled } : item);
       setHosts({ ...hosts, profiles: res.profiles });
+      const saved = res.profiles.find((p) => p.id === item.id) ?? res.profiles[0];
       if (toggleOnly) {
-        setDraft((prev) => (prev && prev.id === item.id ? { ...prev, enabled: item.enabled } : prev));
+        setDraft(prev => {
+          if (!prev || prev.id !== item.id || !saved) return prev;
+          if (!dirty) return saved;
+          const same = current?.content === saved.content && current.name === saved.name && prev.updatedAt === current.updatedAt;
+          return { ...prev, enabled: saved.enabled, updatedAt: same ? saved.updatedAt : prev.updatedAt };
+        });
         requestAnimationFrame(() =>
           area.current
             ?.closest('.network-operations')
@@ -197,21 +208,26 @@ export default function NetDiagWorkspace({
             ?.focus({ preventScroll: true }),
         );
       } else {
-        const saved = res.profiles.find((p) => p.id === item.id) ?? res.profiles[0];
         if (saved) setDraft(saved);
       }
       notify('Hosts 方案已保存。');
+      if (review) await previewHosts();
     } catch (e) {
+      if ((e as { status?: number }).status === 409) {
+        const latest = await opsRequest<SystemSnapshot>('net-diag', 'get', { section: 'hosts' }).catch(() => null);
+        if (latest) setHosts(latest);
+        edit(true);
+      }
       notify((e as Error).message, true);
     } finally {
       setBusy(false);
     }
   }
-  async function previewHosts() {
+  async function previewHosts(restore = false) {
     notify('');
     setBusy(true);
     try {
-      setPreview(await opsRequest<HostsPreview>('net-diag', 'preview-hosts'));
+      setPreview(await opsRequest<HostsPreview>('net-diag', restore ? 'preview-hosts-backup' : 'preview-hosts'));
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
@@ -223,10 +239,10 @@ export default function NetDiagWorkspace({
     setBusy(true);
     notify('');
     try {
-      const res = await opsRequest<{ systemHosts: string }>('net-diag', 'apply-hosts', { expected: preview.merged, before: preview.current });
+      const res = await opsRequest<{ systemHosts: string }>('net-diag', preview.restore ? 'restore-hosts' : 'apply-hosts', { expected: preview.merged, before: preview.current });
       setPreview(null);
-      setHosts({ ...hosts, systemHosts: res.systemHosts });
-      notify('已自动备份原文件并应用已启用的 Hosts 方案至 ' + preview.hostsPath);
+      setHosts({ ...hosts, systemHosts: res.systemHosts, hasBackup: true });
+      notify((preview.restore ? '已备份当前文件并恢复上一版至 ' : '已自动备份原文件并应用已启用的 Hosts 方案至 ') + preview.hostsPath);
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
@@ -302,13 +318,17 @@ export default function NetDiagWorkspace({
             {canEdit && (
               <MotionButton
                 className="secondary-button"
-                disabled={blocked || !draft || !dirty}
+                disabled={blocked || !draft || !dirty || conflict}
                 onClick={() => draft && void saveProfile(draft)}
               >
                 <Save size={14} />
                 保存方案
               </MotionButton>
             )}
+            {canEdit && canControl && draft && dirty && draft.enabled && !conflict &&
+              <button className="secondary-button" disabled={blocked} onClick={event => runFrom(event.currentTarget, () => saveProfile(draft, false, true))}>
+                先保存再核对
+              </button>}
             {canControl && (
               <MotionButton
                 className="run-button"
@@ -316,7 +336,7 @@ export default function NetDiagWorkspace({
                 onClick={(event) => runFrom(event.currentTarget, previewHosts)}
               >
                 <Check size={14} />
-                核对系统变更
+                按已保存方案核对
               </MotionButton>
             )}
           </div>
@@ -355,6 +375,18 @@ export default function NetDiagWorkspace({
                       </button>
                     )}
                   </div>
+                  {conflict && <div className="network-conflict" role="alert">
+                    <p>{current ? '主机版本已更新。请对照并合并后再保存。' : '此方案已被删除，可将草稿另存为新方案。'}</p>
+                    <button className="text-button" onClick={() => copy(draft.content, '我的修改')}>复制我的修改</button>
+                    {current ? <details>
+                      <summary>查看主机最新版本</summary>
+                      <p>{current.name} · {current.enabled ? '已加入应用清单' : '未启用'}</p>
+                      <pre>{current.content}</pre>
+                      <button className="secondary-button" disabled={blocked || !canEdit} onClick={() => setDraft({ ...draft, updatedAt: current.updatedAt })}>
+                        已核对，保留合并后的草稿
+                      </button>
+                    </details> : <button className="secondary-button" disabled={blocked || !canEdit} onClick={() => setDraft({ ...draft, id: '', updatedAt: '' })}>转为新方案草稿</button>}
+                  </div>}
                   <div className="network-fields">
                     <label className="ops-field">
                       方案名称
@@ -403,6 +435,9 @@ export default function NetDiagWorkspace({
           />
           <div className="network-path">
             <PathSummary label="系统路径" path={hostsPath} />
+            {canControl && hosts.hasBackup && <button className="text-button" disabled={blocked} onClick={event => runFrom(event.currentTarget, () => previewHosts(true))}>
+              预览恢复上一版
+            </button>}
             <button className="text-button" onClick={() => copy(systemHosts, '系统 Hosts')}>
               <Copy size={14} />
               复制原文
@@ -413,15 +448,15 @@ export default function NetDiagWorkspace({
         <div hidden={tab !== 'ports' || (!snapshot.sampledAt && loading)}>
           <NetworkPorts
             rows={visible}
-            sampledAt={snapshot.sampledAt}
+            snapshot={snapshot}
             query={query}
             onQuery={setQuery}
             canControl={canControl}
             busy={blocked}
             setBusy={setBusy}
-            update={setSnapshot}
+            update={data => setSnapshot(previous => nextSnapshot(previous, data))}
             notify={notify}
-            error={message.failed}
+            refresh={() => void load()}
           />
         </div>
       </div>
@@ -429,7 +464,7 @@ export default function NetDiagWorkspace({
         <Modal
           wide
           className="network-review"
-          title="核对系统 Hosts 变更"
+          title={preview.restore ? '核对恢复上一版 Hosts' : '核对系统 Hosts 变更'}
           closeLabel="关闭变更预览"
           close={() => {
             notify('');
@@ -452,37 +487,38 @@ export default function NetDiagWorkspace({
               <MotionButton
                 className="run-button"
                 busy={busy}
-                disabled={preview.current === preview.merged}
+                disabled={!canControl || preview.current === preview.merged}
                 onClick={(event) => runFrom(event.currentTarget, applyHosts)}
               >
-                备份并写入系统
+                {preview.restore ? '备份当前文件并恢复' : '备份并写入系统'}
               </MotionButton>
             </footer>
           }
         >
           <div className="network-review-bar">
-            <details>
+            {!preview.restore && <details>
               <summary>已启用 {preview.names.length} 个方案</summary>
               <ul>
                 {preview.names.map((item, i) => (
                   <li key={i}>{item}</li>
                 ))}
               </ul>
-            </details>
+            </details>}
             <button
               className="text-button"
               disabled={busy}
-              onClick={(event) => runFrom(event.currentTarget, previewHosts)}
+              onClick={(event) => runFrom(event.currentTarget, () => previewHosts(!!preview.restore))}
             >
               <RefreshCw size={14} />
               重新核对
             </button>
-            <button className="text-button" onClick={() => copy(preview.merged, '合并内容')}>
+            <button className="text-button" onClick={() => copy(preview.merged, preview.restore ? '上一版内容' : '合并内容')}>
               <Copy size={14} />
-              复制合并内容
+              {preview.restore ? '复制上一版内容' : '复制合并内容'}
             </button>
           </div>
-          {dirty && <p>仅应用已保存的方案，当前未保存的草稿将保留。</p>}
+          <p>仅保留上一份系统文件备份。{preview.restore ? '恢复后，当前文件将成为新的上一版，已保存方案不变。'
+            : dirty ? '仅应用已保存且启用的方案，未保存的草稿不参与写入。' : '将写入已保存且启用的方案。'}</p>
           {note}
           <HostsComparison confirm before={preview.current} after={preview.merged} scope="review" />
         </Modal>

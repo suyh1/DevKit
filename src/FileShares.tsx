@@ -205,6 +205,7 @@ export default function FileShares({ active }: { active: boolean }) {
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState(''),
     [search, setSearch] = useState(emptySearch);
+  const [previousFilter, setPreviousFilter] = useState<{ search: typeof emptySearch; page: number }>();
   const [list, setList] = useState(false),
     [target, setTarget] = useState(0);
   useRetainWorkspace(!!editor || busy);
@@ -255,6 +256,7 @@ export default function FileShares({ active }: { active: boolean }) {
       if (changes.status) next.scope = '';
       else next.status = '';
     }
+    setPreviousFilter(undefined);
     setSearch(next);
     setSelected('');
     setTarget(0);
@@ -288,18 +290,36 @@ export default function FileShares({ active }: { active: boolean }) {
     try {
       const result = await fileShareRequest<FileShareState>(action, value);
       if (sequence !== requestId.current) return;
+      let receipt = message;
       if (action === 'save') {
         const added = editor?.id || result.shares.find((item) => !shares.some((existing) => existing.id === item.id))?.id;
         if (added) {
-          if (!filterShares(result.shares, search).some((item) => item.id === added)) setSearch(emptySearch);
+          const saved = result.shares.find((item) => item.id === added);
+          if (saved)
+            receipt = [
+              saved.name,
+              saved.running ? '已启动' : saved.error || '已保存，未启动',
+              scopeLabel(saved.roots),
+              saved.running ? (saved.links.some((link) => !localLink(link)) ? '局域网可直连' : '仅本机直连') : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+          if (!filterShares(result.shares, search).some((item) => item.id === added)) {
+            setPreviousFilter({ search, page });
+            setSearch(emptySearch);
+          }
           setSelected(added);
         }
         setEditor(null);
       } else if (!filterShares(result.shares, search).some((item) => item.id === selected)) select('');
       setState(result);
-      setNotice(message);
+      setNotice(receipt);
     } catch (failure) {
-      if (action === 'save') throw failure;
+      if (action === 'save') {
+        const latest = await fileShareRequest<FileShareState>('get').catch(() => undefined);
+        if (latest && sequence === requestId.current) setState(latest);
+        throw failure;
+      }
       setError((failure as Error).message);
       void fileShareRequest<FileShareState>('get').then(
         (result) => {
@@ -326,7 +346,8 @@ export default function FileShares({ active }: { active: boolean }) {
     }
     const rows = manager.current.querySelectorAll<HTMLButtonElement>('.fs-card .fs-open');
     // Deleting the last share on a page can move the list back one page.
-    const next = rows[Math.min(index - page * sharesPerPage, rows.length - 1)] ??
+    const next =
+      rows[Math.min(index - page * sharesPerPage, rows.length - 1)] ??
       manager.current.querySelector<HTMLButtonElement>('.fs-empty button, .pl-panel-empty button');
     next?.focus();
   }, [busy, active, state, error, page]);
@@ -400,26 +421,28 @@ export default function FileShares({ active }: { active: boolean }) {
                 {[
                   ['', '全部', shares.length],
                   ['done', '运行中', shares.filter((item) => item.running).length],
-                  ['published', '已发布', shares.filter((item) => item.published).length],
+                  ['published', '已设为发布', shares.filter((item) => item.published).length],
                   ['backlog', '已停止', shares.filter((item) => !item.running && !item.enabled).length],
                   ['late', '启动失败', shares.filter((item) => !item.running && item.enabled).length],
-                ].filter(([id,,count]) => count || id === search.status || id === 'published' || id === 'done').map(([id, label, count]) => (
-                  <button
-                    type="button"
-                    key={id}
-                    aria-pressed={search.status === id}
-                    onClick={() => filter({ status: String(id) })}
-                    title={
-                      id === 'published'
-                        ? '发布到访客工作台，服务运行时才能下载'
-                        : id === 'done'
-                          ? '独立端口正在运行，与访客发布分开设置'
-                          : undefined
-                    }
-                  >
-                    {label} <b>{count}</b>
-                  </button>
-                ))}
+                ]
+                  .filter(([id, , count]) => count || id === search.status || id === 'published' || id === 'done')
+                  .map(([id, label, count]) => (
+                    <button
+                      type="button"
+                      key={id}
+                      aria-pressed={search.status === id}
+                      onClick={() => filter({ status: String(id) })}
+                      title={
+                        id === 'published'
+                          ? '发布到访客工作台，服务运行时才能下载'
+                          : id === 'done'
+                            ? '独立端口正在运行，与访客发布分开设置'
+                            : undefined
+                      }
+                    >
+                      {label} <b>{count}</b>
+                    </button>
+                  ))}
               </div>
               <div className="pl-actions">
                 {reload}
@@ -444,6 +467,20 @@ export default function FileShares({ active }: { active: boolean }) {
                   {notice}
                 </span>
               )}
+              {previousFilter && (
+                <button
+                  className="pl-text"
+                  onClick={() => {
+                    setSearch(previousFilter.search);
+                    setTarget(previousFilter.page);
+                    setSelected('');
+                    setPreviousFilter(undefined);
+                    setNotice('');
+                  }}
+                >
+                  恢复之前的筛选
+                </button>
+              )}
               <ShareViewPicker list={list} setList={setList} />
             </div>
             {visible.length ? (
@@ -463,13 +500,27 @@ export default function FileShares({ active }: { active: boolean }) {
                   remove,
                   copy,
                   copied,
-                  open: (item) => void fileShareRequest('open', { id: item.id }).catch((failure) => setError(failure.message)),
-                  toggle: (item) =>
-                    void mutate(
+                  open: (item) =>
+                    void fileShareRequest('open', { id: item.id }).catch((failure) => setError(failure.message)),
+                  toggle: async (item) => {
+                    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                    if (
+                      item.running &&
+                      !(await confirm({
+                        title: '停止共享？',
+                        context: item.name,
+                        detail: '直连和访客入口将停止提供下载，正在下载的文件可能中断。再次启动后原链接可继续使用。',
+                        confirm: '停止共享',
+                      }))
+                    )
+                      return;
+                    removal.current = { origin, index: visible.indexOf(item) };
+                    await mutate(
                       'toggle',
                       { id: item.id, revision: state.revision, enabled: !item.running },
                       item.running ? '共享已停止' : '共享已启动',
-                    ),
+                    );
+                  },
                 }}
               />
             ) : (

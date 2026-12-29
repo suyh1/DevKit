@@ -5,7 +5,8 @@ import CodeEditor from './CodeEditor';
 import type { EditorLanguage } from './CodeEditor';
 import { useConfirmation } from './Confirmation';
 import { jarRequest } from './jar-api';
-import type { JarConfigDocument, JarConfigList } from './jar-api';
+import type { JarConfigDocument, JarConfigList, JarStatus } from './jar-api';
+import { serviceStates, serviceTime } from './jar-presentation';
 import { Field, Modal } from './project-components';
 
 const languages: Record<string, EditorLanguage> = { yml: 'yaml', yaml: 'yaml', json: 'json', xml: 'xml' };
@@ -19,12 +20,13 @@ function withOriginalFormat(text: string, original: string) {
 
 export type ConfigRequest = <T>(action: 'config-list' | 'config-read' | 'config-save' | 'config-backup', payload: { id: string; name?: string; hash?: string; content?: string }) => Promise<T>;
 
-export default function ConfigFilesDialog({ item, editable, close, request = jarRequest, kind = 'jar' }: {
+export default function ConfigFilesDialog({ item, editable, close, request = jarRequest, kind = 'jar', runtime }: {
   item: { id: string; name: string; path: string };
   editable: boolean;
   close: () => void;
   request?: ConfigRequest;
   kind?: 'jar' | 'nginx';
+  runtime?: JarStatus;
 }) {
   const [listing, setListing] = useState<JarConfigList | null>(null);
   const [file, setFile] = useState<JarConfigDocument | null>(null);
@@ -34,6 +36,7 @@ export default function ConfigFilesDialog({ item, editable, close, request = jar
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [savedName, setSavedName] = useState('');
   const confirm = useConfirmation();
   const dirty = file !== null && draft !== file.content;
   const identity = { id: item.id };
@@ -96,6 +99,7 @@ export default function ConfigFilesDialog({ item, editable, close, request = jar
     await run(async () => {
       const saved = await request<JarConfigDocument>('config-save', { ...identity, name: document.name, hash: document.hash, content: draft });
       setFile(saved);
+      setSavedName(document.name);
       setDraft(saved.content);
       setBackup(null);
       setMode('edit');
@@ -140,6 +144,12 @@ export default function ConfigFilesDialog({ item, editable, close, request = jar
         {listing && !files.length && <p className="jar-help">此目录暂无支持的配置文件。可读取 512 KiB 以内的 UTF-8 YAML、Properties、JSON、XML、TOML、INI、CONF 和 CFG 文件。</p>}
       </div>
       {error && <p className="jar-error" role="alert">{error}</p>}
+      {jar && file && file.name === savedName && runtime && <details className="jar-help">
+        <summary>查看运行状态</summary>
+        {serviceTime(runtime.checkedAt)} · {serviceStates[runtime.state]} · {runtime.detail}
+        {runtime.health && ' · ' + runtime.health.detail}
+        <p>如需重启，请关闭配置窗口，在该服务的更多操作中选择「重启」。</p>
+      </details>}
       {file && <>
         <div className="jar-config-editor" hidden={mode !== 'edit'}>
           <CodeEditor key={file.name} label={`${jar ? '服务' : 'Nginx'} 配置 ${file.name}`} value={editorText(draft)} language={jar ? languages[file.name.split('.').pop()!.toLowerCase()] || 'text' : 'nginx'} readOnly={busy || !editable} onChange={value => setDraft(current => value === editorText(file.content) ? file.content : withOriginalFormat(value, current))} />

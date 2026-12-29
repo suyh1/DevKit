@@ -497,3 +497,77 @@ test('Linux rechecks only a first empty argv after signalling, without trusting 
     }, fake.dependencies);
   }
 });
+
+test('staged replacement validates, cancels and backs up before stopping, then reconciles without replay', async () => {
+  const fake = fakeRuntime();
+  let available = true, refuseStop = false;
+  const signal = fake.dependencies.signal;
+  fake.dependencies.signal = async (...args) => {
+    if (refuseStop) throw Error('fixture stop denied');
+    return signal(...args);
+  };
+  fake.dependencies.detect = async () => ({ found: available, executable: fake.java, output: 'Java unavailable' });
+  await fixture(async ({ add, manager, jar, folder }) => {
+    const { id } = (await add()).instances[0];
+    const zip = new (await import('jszip')).default();
+    zip.file('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\n');
+    const bytes = await zip.generateAsync({ type: 'nodebuffer' });
+    await writeFile(jar, bytes);
+    await manager.request('command', { id, command: 'start' });
+    const stopped = () => fake.calls.filter(call => call.signal).length;
+    const prepare = async (input = bytes) => {
+      const staged = await manager.request('replace-stage', { id, expectedPath: jar, filename: 'new.jar', size: input.length });
+      const request = { id, token: staged.token };
+      await manager.request('replace-chunk', { ...request, offset: 0, data: input.toString('base64') });
+      const verified = await manager.request('replace-verify', request);
+      assert.equal(verified.running, true);
+      return { ...request, size: input.length, backup: true, start: true };
+    };
+    await assert.rejects(manager.request('replace-stage', { id, expectedPath: jar, filename: 'new.exe', size: 10 }), /格式/);
+    await assert.rejects(manager.request('replace-stage', { id, expectedPath: jar, filename: 'new.jar', size: 10 }, { allowControl: false }), /权限/);
+    await assert.rejects(prepare(Buffer.from('bad')), /完整的 JAR/);
+    const cancelled = await prepare();
+    await manager.request('replace-cancel', cancelled);
+    assert.equal(stopped(), 0);
+    assert.equal((await readdir(folder)).some(name => name.endsWith('.tmp')), false);
+    const stale = await prepare();
+    await writeFile(jar, bytes);
+    const rejected = await manager.request('replace-finish', stale);
+    assert.equal(rejected.installed, false);
+    assert.match(rejected.failure, /原文件已变化/);
+    assert.equal(stopped(), 0);
+    refuseStop = true;
+    const blocked = await manager.request('replace-finish', await prepare());
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.installed, false);
+    assert.equal(blocked.state, 'running');
+    assert.equal(blocked.canStart, false);
+    assert.match(blocked.failure, /stop denied/);
+    assert.deepEqual(await readFile(blocked.backup), bytes);
+    assert.deepEqual(await readFile(jar), bytes);
+    refuseStop = false;
+    const ready = await prepare();
+    await assert.rejects(manager.request('replace-finish', { ...ready, backup: false }), /自动备份/);
+    assert.equal(stopped(), 0);
+    available = false;
+    const result = await manager.request('replace-finish', ready);
+    assert.equal(stopped(), 1);
+    assert.equal(result.installed, true);
+    assert.equal(result.canStart, true);
+    assert.match(result.startError, /Java unavailable/);
+    assert.deepEqual(await readFile(result.backup), bytes);
+    assert.deepEqual(await manager.request('replace-result', ready), result);
+    await assert.rejects(manager.request('replace-result', ready, { session: 'other' }), /回执/);
+    await assert.rejects(manager.request('replace-finish', ready), /失效/);
+    available = true;
+    const restarted = await manager.request('replace-start', ready);
+    assert.equal(restarted.state, 'running');
+    const name = path.basename(result.backup);
+    const restore = { id, ...await manager.request('replace-stage', { id, expectedPath: jar, name }) };
+    await manager.request('replace-verify', restore);
+    await writeFile(result.backup, 'changed since review');
+    const failed = await manager.request('replace-finish', { ...restore, size: bytes.length, backup: true, start: true });
+    assert.match(failed.failure, /备份已变化/);
+    assert.equal(stopped(), 1);
+  }, fake.dependencies);
+});

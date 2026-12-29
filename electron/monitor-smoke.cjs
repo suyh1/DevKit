@@ -38,7 +38,7 @@ module.exports = async (window, output) => {
       select.value = 'keyword'; select.dispatchEvent(new Event('change', { bubbles:true }));
     })()`);
     await fill('关键词（区分大小写）', 'monitor fixture');
-    await click('仅保存'); await wait(window.webContents, `!document.querySelector('dialog[open]')&&document.querySelectorAll('.monitor-card').length===1`);
+    await click('保存为暂停'); await wait(window.webContents, `!document.querySelector('dialog[open]')&&document.querySelectorAll('.monitor-card').length===1`);
     let state = await ipc('get'), id = state.monitors[0].id;
     assert.deepEqual(state.monitors[0].contentRule, { kind: 'keyword', value: 'monitor fixture' });
     await js(`document.querySelector('.monitor-menu > button').click(); document.querySelector('.monitor-card button[aria-label="启用 共享健康检测"]').click()`);
@@ -53,6 +53,7 @@ module.exports = async (window, output) => {
     await wait(window.webContents, `document.querySelector('.shared-sidebar-trigger small')?.textContent==='监控中心'`);
     await js("document.querySelector('.monitor-card-select').focus(); document.querySelector('.monitor-card-select').click()");
     await wait(window.webContents, `document.activeElement.matches('.monitor-detail') && !document.querySelector('.monitor-list').getClientRects().length`);
+    assert.deepEqual(await js("[...document.querySelectorAll('.monitor-detail .monitor-incidents li')].map(e=>e.dataset.state)"), ['up','down']);
     await js("document.querySelector('.monitor-return').click()");
     await wait(window.webContents, `document.activeElement.matches('.monitor-card-select')`);
     await js("document.querySelector('.monitor-chart input').focus()");
@@ -74,7 +75,7 @@ module.exports = async (window, output) => {
     const sharing = await js(`window.devkitProjects.request('start',${JSON.stringify(settings)})`); assert.equal(sharing.error, undefined);
     // The shared preview can be larger than the test desktop. Render it offscreen
     // so an occluded window or a locked Windows session cannot discard the frame.
-    remote = new BrowserWindow({ show: false, width: 1440, height: 900, webPreferences: { offscreen: true, partition: 'monitor-smoke', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+    remote = new BrowserWindow({ show: false, width: 1440, height: 900, webPreferences: { offscreen: process.platform !== 'darwin', partition: 'monitor-smoke', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     await remote.loadURL(`http://127.0.0.1:${port}/#monitor`);
     await wait(remote.webContents, `!!document.querySelector('.portal-login input[type=password]')&&!document.querySelector('.portal-login button[type=submit]').disabled`);
     await remote.webContents.executeJavaScript(`(()=>{const e=document.querySelector('input[type=password]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'monitor-smoke-only');e.dispatchEvent(new Event('input',{bubbles:true}))})()`, true);

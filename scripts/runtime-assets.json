@@ -43,6 +43,7 @@
     "server/lan-ssh.mjs",
     "server/lan-transports.mjs",
     "server/lan-workspaces.mjs",
+    "server/listening-ports.mjs",
     "server/log-center.mjs",
     "server/log-history.mjs",
     "server/log-redaction.mjs",

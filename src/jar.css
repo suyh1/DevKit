@@ -433,6 +433,10 @@
 .jar-replacement-target code, .jar-file-choice { overflow-wrap: anywhere; font-size: 13px; }
 .jar-replacement .pc-field input[type=file] { max-width: 100%; }
 .jar-replacement .jar-replace-option { font-size: 13px; }
+.jar-replacement .pc-actions { flex-wrap: wrap; }
+.jar-instance-editor > header > div { min-width: 0; overflow-wrap: anywhere; }
+.jar-instance-editor > header small { color: var(--muted); }
+.jar-configs .jar-help summary { cursor: pointer; }
 .jar-config-dialog .jar-config-source { position: sticky; top: 0; z-index: 2; }
 .jar-config-dialog .change-preview { max-height: min(52dvh,540px); overflow: auto; }
 @media (max-height: 650px) {

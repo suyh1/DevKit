@@ -108,10 +108,17 @@ module.exports = async (window, output) => {
     await click('添加服务');
     await wait('!!document.querySelector(".jar-dialog[open]")');
     await click('查找已安装版本', '.jar-runtime-field');
-    await wait('!!document.querySelector(".jar-runtime-field li button")');
-    const selectedJava = await js('document.querySelector(".jar-runtime-field li span").textContent');
-    await js('document.querySelector(".jar-runtime-field li button").click()');
-    await wait('document.querySelector(".jar-runtime-field input").value === ' + JSON.stringify(selectedJava));
+    const { detectJava } = await import('../server/jar-process.mjs');
+    const java = await detectJava();
+    await wait('!!document.querySelector(".jar-runtime-field li button,.jar-runtime-field .jar-help[role=status]")');
+    if (java.found || await js('!!document.querySelector(".jar-runtime-field li button")')) {
+      const selectedJava = await js('document.querySelector(".jar-runtime-field li span").textContent');
+      await js('document.querySelector(".jar-runtime-field li button").click()');
+      await wait('document.querySelector(".jar-runtime-field input").value === ' + JSON.stringify(selectedJava));
+    } else {
+      assert.ok(await js('document.querySelector(".jar-runtime-field [role=status]").textContent.includes("未找到可用的 Java")'));
+      console.log('No Java installation detected. Checking registration, replacement and backup without starting a JVM.');
+    }
     await click('检测 Java', '.jar-dialog');
     await wait('!!document.querySelector(".jar-dialog .jar-runtime-probe [role=status]")?.textContent.trim()');
     await click('可执行程序', '.jar-dialog');
@@ -264,7 +271,7 @@ module.exports = async (window, output) => {
     const uploadButton = replacement + ' .run-button';
     await wait(`document.querySelector('${replacement}')?.textContent.includes('替换服务文件')`);
     await wait(`parseFloat(document.querySelector('${uploadButton} .motion-label-slot').style.minWidth) > 0`);
-    await click('停止服务并继续', replacement);
+    assert.ok(await js(`document.querySelector('${uploadButton}').disabled`), 'An empty preparation has no stop action');
     await wait(`!!document.querySelector('${replacement} input[type=file]')`);
     async function checkUploadLabel() {
       const { left, right } = await js(`{
@@ -285,13 +292,14 @@ module.exports = async (window, output) => {
       ({ x: Math.floor(r.x) - 5, y: Math.floor(r.y) - 5, width: Math.ceil(r.width) + 10, height: Math.ceil(r.height) + 10 });
     }`);
     await fs.writeFile(path.join(output, 'jar-upload-button.png'), (await window.webContents.capturePage(buttonRect)).toPNG());
-    assert.deepEqual(await js(`[...document.querySelectorAll('${replacement} input[type=checkbox]')].map(input => input.checked)`), [true, true]);
-    await js(`document.querySelectorAll('${replacement} input[type=checkbox]')[1].click()`);
     await cancelReplacementPicker(window, replacement + ' input[type=file]', js);
     assert.ok(await js(`!!document.querySelector('${replacement} input[type=file]')`), 'Cancel in the file chooser keeps the stopped-service dialog open');
-    assert.equal(await js(`document.querySelectorAll('${replacement} input[type=checkbox]')[1].checked`), false);
+    assert.ok(await js(`document.querySelector('${uploadButton}').disabled`));
     const updatedJar = path.join(folder, 'updated.jar');
-    await fs.writeFile(updatedJar, 'replacement fixture');
+    const archive = new (require('jszip'))();
+    archive.file('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\n');
+    const expectedJar = await archive.generateAsync({ type: 'nodebuffer' });
+    await fs.writeFile(updatedJar, expectedJar);
     window.webContents.debugger.attach('1.3');
     try {
       const { root } = await window.webContents.debugger.sendCommand('DOM.getDocument');
@@ -301,8 +309,22 @@ module.exports = async (window, output) => {
     await wait(`document.querySelector('${replacement} input[type=file]').files[0]?.name === 'updated.jar' && !document.querySelector('${replacement} .run-button').disabled`);
     await checkUploadLabel();
     await js(`document.querySelector('${replacement} .run-button').click()`);
+    await wait(`document.querySelector('${replacement} input[type=checkbox]') && !document.querySelector('${uploadButton}').disabled`);
+    assert.equal(await js(`document.querySelector('${replacement} input[type=checkbox]').checked`), false);
+    assert.equal(await fs.readFile(jar, 'utf8'), 'Not executable; used only for UI registration');
+    const prepareSize = window.getSize(), prepareMinimum = window.getMinimumSize();
+    window.setMinimumSize(360, 600); window.setSize(390, 755);
+    await wait('innerWidth < 430');
+    await capture('jar-replacement-narrow');
+    assert.ok(await js(`{
+      const dialog = document.querySelector('${replacement}'), control = dialog.querySelector('.run-button').getBoundingClientRect();
+      dialog.scrollWidth <= dialog.clientWidth + 1 && control.bottom <= innerHeight && control.right <= innerWidth;
+    }`), 'The replacement confirmation and action fit a narrow screen');
+    await js(`document.querySelector('${uploadButton}').click()`);
     await wait(`document.querySelector('${replacement} [role=status]')?.textContent.includes('文件已替换，服务已停止')`);
-    assert.equal(await fs.readFile(jar, 'utf8'), 'replacement fixture');
+    await capture('jar-receipt-narrow');
+    window.setSize(...prepareSize); window.setMinimumSize(...prepareMinimum);
+    assert.deepEqual(await fs.readFile(jar), expectedJar);
     const backupName = (await fs.readdir(folder)).find(name => name.startsWith('order service.jar.') && name.endsWith('.bak'));
     assert.equal(await fs.readFile(path.join(folder, backupName), 'utf8'), 'Not executable; used only for UI registration');
     await click('关闭', replacement);
@@ -389,6 +411,7 @@ module.exports = async (window, output) => {
     await wait('!!document.querySelector(".jar-configs .change-preview")');
     await click('保存配置', '.jar-config-actions');
     await wait('document.querySelector(".pc-dialog[open] [role=status]")?.textContent.includes("已保存")');
+    await wait('document.querySelector(".jar-configs summary")?.textContent.includes("查看运行状态")');
     assert.match(await fs.readFile(configFile, 'utf8'), /^\uFEFF.*\r\n/s);
     assert.match(await fs.readFile(configFile, 'utf8'), /name: sample/);
     await click('查看上一版', '.jar-config-actions');
@@ -409,6 +432,7 @@ module.exports = async (window, output) => {
     await click('取消'); await click('放弃修改', '.confirm-dialog[open]');
     await wait('!document.querySelector(".jar-dialog[open]")');
     await click('系统自启'); await wait('document.querySelector(".jar-startup-content")?.textContent.includes("未启用")');
+    assert.equal(await js('document.querySelector(".jar-startup-content option[value=boot]").disabled'), process.platform === 'darwin');
     await capture('jar-startup-settings');
     await click('关闭', '.jar-dialog[open]'); await wait('!document.querySelector(".jar-dialog[open]")');
     await js('document.documentElement.dataset.theme="dark"');
@@ -422,7 +446,7 @@ module.exports = async (window, output) => {
     await click('移除'); await wait('!!document.querySelector(".confirm-dialog[open]")');
     await click('移除记录', '.confirm-dialog[open]');
     await wait('!document.querySelector(".jar-instance")');
-    assert.equal(await fs.readFile(jar, 'utf8'), 'replacement fixture');
+    assert.deepEqual(await fs.readFile(jar), expectedJar);
     await navigation(window).openSettings();
     await js('document.querySelector(".settings-index button[aria-controls=preference-performance]").click()');
     await wait('!!document.querySelector(\'.settings-page button[value="performance"]\')');
@@ -433,8 +457,6 @@ module.exports = async (window, output) => {
 
     window.show();
     window.focus();
-    const { detectJava } = await import('../server/jar-process.mjs');
-    const java = await detectJava();
     if (java.found) {
       const execute = require('node:util').promisify(require('node:child_process').execFile);
       const extension = process.platform === 'win32' ? '.exe' : '';
@@ -485,7 +507,10 @@ module.exports = async (window, output) => {
         await wait(`!!document.querySelector('${replacement} select option[value]:not([value=""])')`);
         assert.equal(await js(`document.querySelector('${replacement} .run-button').disabled`), true);
         await js(`{const s=document.querySelector('${replacement} select');s.value=${JSON.stringify(path.basename(archived.backup))};s.dispatchEvent(new Event('change',{bubbles:true}));}`);
-        await click('恢复并启动', replacement);
+        await click('核对恢复方案', replacement);
+        await wait(`document.querySelector('${replacement} input[type=checkbox]') && !document.querySelector('${uploadButton}').disabled`);
+        await js(`document.querySelector('${replacement} input[type=checkbox]').click()`);
+        await js(`document.querySelector('${uploadButton}').click()`);
         await wait(`document.querySelector('${replacement} [role=status]')?.textContent.includes('备份已恢复，服务已启动')`);
         assert.deepEqual(await fs.readFile(liveJar), validJar);
         assert.deepEqual(await fs.readFile(archived.backup), validJar);
@@ -495,7 +520,8 @@ module.exports = async (window, output) => {
       } finally { await js(`window.devkitJar.request('command',{id:${JSON.stringify(live.id)},command:'force-stop'})`); }
       await verifyLanHost(window, folder, liveJar, java.executable, click, wait, output);
     }
-    console.log('JAR desktop smoke passed: local and remote registration, Java launch, configuration preview and backup, performance mode, logs, themes and narrow layout.');
+    console.log('JAR desktop smoke passed: registration, staged replacement and backup, configuration, performance mode, logs, themes and narrow layout.' +
+      (java.found ? ' Real Java launch, recovery and remote registration passed.' : ' JVM lifecycle skipped (Java unavailable).'));
   } finally {
     dialog.showOpenDialog = previousDialog;
     await js(`{

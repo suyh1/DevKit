@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { initialState, resolveProject, type Project } from '../shared/projects.mjs';
-import { profilePresentation, filterProjects, indexProjects, probeBatches, projectDraftError, projectsPerPage } from './project-directory';
+import { profilePresentation, filterProjects, indexProjects, probeBatches, projectDraftError, projectsPerPage, selectionScope } from './project-directory';
 
 function sample() {
   const state = initialState();
@@ -14,6 +14,19 @@ function sample() {
 }
 
 describe('indexed project directory', () => {
+  it('keeps selected projects outside the filter separate across three pages and counts only real changes', () => {
+    const { profile } = sample();
+    profile.projects = profile.projects.slice(0, 63).map((item, index) => ({ ...item, group: index < 61 ? '订单' : '其他' }));
+    const hits = filterProjects(indexProjects(profile), '', '订单', 'all', 'manual');
+    const checked = [4, 30, 60, 61, 62].map(i => profile.projects[i]);
+    const scope = selectionScope(checked, new Set(hits.map(item => item.id)), false);
+    expect(hits.slice(2 * projectsPerPage)).toHaveLength(1);
+    expect(scope.matched.map(item => item.id)).toEqual(['4', '30', '60']);
+    expect(scope.outside.map(item => item.id)).toEqual(['61', '62']);
+    expect(scope.changed.map(item => item.id)).toEqual(['30', '60']);
+    expect(scope.allChanged).toHaveLength(4);
+    expect(selectionScope(checked, new Set(), false).changed).toHaveLength(0);
+  });
   it('shares addresses between search, cards and counters while filtering the entire profile', () => {
     const { profile } = sample();
     const index = indexProjects(profile);

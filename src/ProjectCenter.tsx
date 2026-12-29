@@ -3,14 +3,14 @@ import ProjectProfiles from './ProjectProfiles';
 import ActionPopover from './ActionPopover';
 import { ProfileImpact, ProjectInventoryPreview } from './ProjectReview';
 import { TextInput } from './TextControl';
-import { ProjectCardContents, ProjectProbe } from './ProjectCardControls';
+import { ProjectCardContents, ProjectProbe, probeOutcome } from './ProjectCardControls';
 import { useMotionList, useSkeletonMorph, MotionButton, MotionPresence } from './Motion';
 import { buttonFeedback, copyText } from './motion-primitives';
 import ProjectComparison from './ProjectComparison';
 import './features.css';
 import './project-directory.css';
 import ResultPager from './ResultPager';
-import { filterProjects, indexProjects, probeBatches, projectDraftError, projectsPerPage } from './project-directory';
+import { filterProjects, indexProjects, probeBatches, projectDraftError, projectsPerPage, selectionScope } from './project-directory';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FolderKanban,
@@ -135,6 +135,7 @@ export default function ProjectCenter({
   const [linkedProfile, linkedProject, extraLinkPart] = linked?.split(':') || [];
   const linkedExists = extraLinkPart === undefined && !!linkedProfile && !!data?.profiles.some(profile => profile.id === linkedProfile && profile.projects.some(project => project.id === linkedProject));
   const [page, setPage] = useState(0);
+  const pendingReturn = useRef<{ page: number; top: number } | null>(null);
   const [pageTarget, setPageTarget] = useState<{ profileId: string; id: string; repair?: boolean }>();
   useLayoutEffect(() => {
     if (linkedExists) {
@@ -158,8 +159,13 @@ export default function ProjectCenter({
   const [probing, setProbing] = useState(new Set<string>());
   const [probeProgress, setProbeProgress] = useState<{
     profileId: string; total: number; done: number; success: number; failed: number; skipped: number;
-    single?: string; error?: string;
+    error?: string; results: (Health & { name?: string })[];
   } | null>(null);
+  const [individual, setIndividual] = useState<{ id: string; error?: string }>();
+  const [probeDetails, setProbeDetails] = useState(false);
+  const [bulk, setBulk] = useState<'启用' | '停用' | '检测' | '核对'>();
+  const [outsideProject, setOutsideProject] = useState<string>();
+  const [originalFilter, setOriginalFilter] = useState<{ search: string; group: string; filter: string; page: number; top: number }>();
   const [selected, setSelected] = useState<string[]>([]),
     [sort, setSort] = useState("manual");
   const [view, setView] = useState<'grid' | 'list'>(() =>
@@ -192,7 +198,8 @@ export default function ProjectCenter({
               ? confirmation.title
               : "";
   const [draftTouched, setDraftTouched] = useState(false);
-  useRetainWorkspace(!!openModalKey || busy || !!restoring || comparisonOpen);
+  useRetainWorkspace(!!openModalKey || busy || !!restoring || comparisonOpen || !!bulk || !!probeProgress ||
+    !!originalFilter || !!page || !!search || !!group || filter !== 'all' || !!selected.length);
   useEffect(() => {
     setDraftTouched(false);
     if (openModalKey) {
@@ -214,6 +221,15 @@ export default function ProjectCenter({
   const projectPolicy = session?.services?.projects;
   const canProbe = owner || (session?.services ? workspaceGrantEnabled(projectPolicy, "probe") : session?.role === "editor");
   const canEdit = owner || (session?.services ? canEditSection(projectPolicy) : session?.role === "editor");
+  useLayoutEffect(() => {
+    if (!canProbe) {
+      setProbeDetails(false);
+      setProbeProgress(null);
+      setHealth({});
+      setIndividual(undefined);
+    }
+    if (bulk === '检测' ? !canProbe : (bulk === '启用' || bulk === '停用') && !canEdit) setBulk(undefined);
+  }, [canProbe, canEdit, bulk]);
   const [variableFocus, setVariableFocus] = useState<string | null>(null);
   const profile = data?.profiles.find(item => item.id === active) ?? data?.profiles[0]
     ?? (data && !scoped && canEdit ? noProfile : undefined);
@@ -238,7 +254,6 @@ export default function ProjectCenter({
   }, [profileDraft?.id, variableFocus]);
   async function action(work: () => Promise<void>) {
     if (busyRef.current) return false;
-    setProbeProgress(null);
     const feedback = buttonFeedback();
     busyRef.current = true;
     setBusy(true);
@@ -267,6 +282,8 @@ export default function ProjectCenter({
     if (auth.authenticated) {
       setData(await projectRequest<ProjectState>("get"));
       setHealth({});
+      setIndividual(undefined);
+      setProbeDetails(false);
       setProbeProgress(null);
     }
     else setData(null);
@@ -283,6 +300,11 @@ export default function ProjectCenter({
       setHealth({});
       setProbeProgress(null);
       setSelected([]);
+      setIndividual(undefined);
+      setProbeDetails(false);
+      setBulk(undefined);
+      setOriginalFilter(undefined);
+      setOutsideProject(undefined);
       setSelecting(false);
       setGroup("");
     }
@@ -301,10 +323,10 @@ export default function ProjectCenter({
     return () => window.clearTimeout(timer);
   }, [health, expiredThrough]);
   useEffect(() => {
-    if (!probeProgress || probing.size) return;
-    const timer = window.setTimeout(() => setProbeProgress(null), probeDisplayMs);
-    return () => window.clearTimeout(timer);
-  }, [probeProgress, probing.size]);
+    if (!individual || probing.size) return;
+    const timer = setTimeout(() => setIndividual(undefined), probeDisplayMs);
+    return () => clearTimeout(timer);
+  }, [individual, probing]);
   useEffect(() => {
     if (!message) return;
     const timer = window.setTimeout(() => setMessage(""), 7000);
@@ -316,7 +338,7 @@ export default function ProjectCenter({
     const remaining = new Set(saved.profiles.find(item => item.id === profile?.id)?.projects.map(item => item.id));
     setSelected(current => current.filter(id => remaining.has(id)));
     setHealth({});
-    setProbeProgress(null);
+    setIndividual(undefined);
     setMessage(`已保存 · 版本 ${saved.revision}`);
     return saved;
   }
@@ -342,12 +364,23 @@ export default function ProjectCenter({
   const projectIds = useMemo(() => new Set(projects.map(item => item.id)), [projects]);
   const selectedIds = useMemo(() => new Set(selected), [selected]);
   const selectedProjects = useMemo(() => directory.projects.filter(item => selectedIds.has(item.id)), [directory, selectedIds]);
-  const hiddenSelected = selectedProjects.filter(item => !projectIds.has(item.id)).length;
-  const matchedSelected = selectedProjects.length - hiddenSelected;
+  const scope = selectionScope(selectedProjects, projectIds, bulk === '启用');
+  const hiddenSelected = scope.outside.length;
+  const matchedSelected = scope.matched.length;
   const pages = Math.ceil(projects.length / projectsPerPage);
   const currentPage = Math.min(page, Math.max(0, pages - 1));
   const pageProjects = projects.slice(currentPage * projectsPerPage, (currentPage + 1) * projectsPerPage);
   useLayoutEffect(() => {
+    if (pendingReturn.current) {
+      const { page, top } = pendingReturn.current;
+      pendingReturn.current = null;
+      setPage(page);
+      requestAnimationFrame(() => {
+        if (grid.current) grid.current.scrollTop = top;
+        stage.current?.querySelector<HTMLInputElement>('[aria-label="搜索项目"]')?.focus({ preventScroll: true });
+      });
+      return;
+    }
     setPage(0);
     if (grid.current) grid.current.scrollTop = 0;
   }, [profile?.id, search, group, filter, sort]);
@@ -378,9 +411,10 @@ export default function ProjectCenter({
   const validationId = useId();
   const draftError = useMemo(() => data && profile ? projectDraftError(data, profile, entry, profileDraft) : '',
     [data, profile, entry, profileDraft]);
-  async function setEnabled(enabled: boolean, targets = selectedProjects) {
-    const ids = new Set(targets.map((item) => item.id));
-    if (!ids.size || !data || !profile) return;
+  async function setEnabled(enabled: boolean, targets: Project[]) {
+    const ids = new Set(targets.filter(item => item.enabled !== enabled).map((item) => item.id));
+    if (!targets.length || !data || !profile) return;
+    if (ids.size)
     await persist({
       ...data,
       profiles: data.profiles.map((item) =>
@@ -392,6 +426,27 @@ export default function ProjectCenter({
             },
       ),
     });
+    setMessage(`已${enabled ? '启用' : '停用'} ${ids.size} 个入口，${targets.length - ids.size} 个原本已${enabled ? '启用' : '停用'}。关联服务未改变。`);
+  }
+  function selectedAction(kind: '启用' | '停用' | '检测') {
+    if (hiddenSelected) { setBulk(kind); return; }
+    void action(() => kind === '检测' ? probe(selectedProjects) : setEnabled(kind === '启用', selectedProjects));
+  }
+  async function applySelection(targets: Project[]) {
+    if (!bulk || bulk === '核对' || !targets.length) return;
+    if (bulk === '检测' ? !canProbe : !canEdit) return;
+    const chosen = new Set(targets.map(item => item.id));
+    if (bulk === '检测') {
+      setBulk(undefined);
+      await action(() => probe(targets));
+    } else if (await action(() => setEnabled(bulk === '启用', targets))) {
+      setSelected(current => current.filter(id => !chosen.has(id)));
+      setBulk(undefined);
+      requestAnimationFrame(() => {
+        const button = stage.current?.querySelector<HTMLElement>('.pc-bulk [data-review], .pc-select-all input');
+        if (button) focusWhenReady(button);
+      });
+    }
   }
   async function copy(text: string) {
     try {
@@ -422,10 +477,12 @@ export default function ProjectCenter({
     const single = Array.isArray(input) ? undefined : input.id;
     const profileId = profile.id;
     const targets = items.filter(item => item.enabled).map(item => item.id);
+    const names = new Map(items.map(item => [item.id, item.name]));
     const skipped = items.length - targets.length;
     const controller = new AbortController();
     probeController.current = controller;
-    setProbeProgress({ profileId, total: targets.length, done: 0, success: 0, failed: 0, skipped, single });
+    setIndividual(single ? { id: single } : undefined);
+    if (!single) setProbeProgress({ profileId, total: targets.length, done: 0, success: 0, failed: 0, skipped, results: [] });
     setProbing(new Set(targets));
     setHealth(current => {
       const next = { ...current };
@@ -448,15 +505,16 @@ export default function ProjectCenter({
             for (const result of results) next.delete(result.id);
             return next;
           });
-          setProbeProgress(current => current && current.profileId === profileId ? {
-            ...current, done: current.done + results.length,
+          if (!single) setProbeProgress(current => current && current.profileId === profileId ? {
+            ...current, results: [...current.results, ...results.map(row => ({ ...row, name: names.get(row.id) }))], done: current.done + results.length,
             success: current.success + success, failed: current.failed + results.length - success,
           } : current);
         });
     } catch (error) {
       if (!controller.signal.aborted) {
         const reason = error instanceof Error ? error.message : '主机检测失败，请重试。';
-        setProbeProgress(current => current && { ...current, error: reason });
+        if (single) setIndividual({ id: single, error: reason });
+        else setProbeProgress(current => current && { ...current, error: reason });
       }
     } finally {
       probeController.current = null;
@@ -538,7 +596,7 @@ export default function ProjectCenter({
     !!profileDraft ||
     !!imported ||
     !!history ||
-    !!confirmation;
+    !!confirmation || !!bulk || probeDetails;
   const progress = canProbe && probeProgress?.profileId === profile.id ? probeProgress : null;
 
   const createProfile = () => {
@@ -587,7 +645,7 @@ export default function ProjectCenter({
             {scoped && <small className="pc-export-hint">导出全部已分配项目的实际入口地址，浏览器将下载 devkit-project-links.json。</small>}
             {!!projects.length && <button type="button" className="text-button"
               onClick={() => void copy(projects.map(item => `${item.name}\t${byId.get(item.id)!.url || "配置异常"}`).join("\n"))}>
-              <Copy size={14} aria-hidden="true" />复制当前清单
+              <Copy size={14} aria-hidden="true" />复制全部匹配 {projects.length} 项
             </button>}
             <button disabled={empty || busy}
               className="text-button"
@@ -644,7 +702,7 @@ export default function ProjectCenter({
               </>
             )}
 
-    <small>{owner ? '项目与档案保存到安装目录的 configs' : '数据保存在主机，档案选择只影响自己。'}</small>
+    <small>{owner && !portal ? '项目与档案保存到工作台配置目录，可在「配置文件」查看并打开实际位置。' : '数据保存在共享主机，档案选择只影响自己。'}</small>
   </ActionPopover>;
   return (
     <section
@@ -696,20 +754,9 @@ export default function ProjectCenter({
           </MotionButton>}
         </>}
         notices={<>
-        {progress && !progress.single && visible && !modalOpen && <div className="pc-probe-progress" role="status"
-          data-state={probing.size ? 'pending' : progress.error || progress.failed || progress.done !== progress.total ? 'error' : 'online'}>
-          <TaskBeam active={!!probing.size} />
-          <div>
-            <span>{progress.error || <>{probing.size ? "主机探活中" : progress.done === progress.total ? "主机探活完成" : "主机探活中断"} · {progress.done}/{progress.total} · 正常 {progress.success} · 异常 {progress.failed} · 跳过停用 {progress.skipped}</>}</span>
-            {!!probing.size && <progress aria-label="当前档案探活进度" value={progress.done} max={Math.max(1, progress.total)} />}
-          </div>
-          {probing.size ? <button type="button" className="text-button" onClick={() => probeController.current?.abort()}
-            title="取消本次检测并保留已完成批次的结果">停止检测</button> :
-            <button type="button" className="icon-button" aria-label="关闭探活结果" onClick={() => setProbeProgress(null)}><X size={15} /></button>}
-        </div>}
       {!modalOpen && errorBox}
       {linked && !linkedExists && <p className="pc-notice" role="status">{missingResourceLink('项目')}</p>}
-      {message && !progress && (
+      {message && (
         <p className="pc-message" role="status">
           {message}
         </p>
@@ -723,6 +770,23 @@ export default function ProjectCenter({
 
         </>}>
         <div className="pc-content" role="region" aria-label="当前档案项目">
+          {outsideProject && !originalFilter && <div className="pc-missing-variables" role="status">
+            已保存「{profile.projects.find(item => item.id === outsideProject)?.name}」，当前筛选未包含此项目。
+            <button type="button" className="text-button" onClick={() => {
+              setOriginalFilter({ search, group, filter, page: currentPage, top: grid.current?.scrollTop ?? 0 });
+              setSearch(''); setGroup(''); setFilter('all');
+              setPageTarget({ profileId: profile.id, id: outsideProject });
+            }}>查看刚保存的项目</button>
+            <button className="icon-button" aria-label="关闭项目提示" onClick={() => setOutsideProject(undefined)}><X size={14}/></button>
+          </div>}
+          {originalFilter && <div className="pc-missing-variables">
+            正在查看刚保存的项目。
+            <button type="button" className="text-button" onClick={() => {
+              pendingReturn.current = originalFilter;
+              setSearch(originalFilter.search); setGroup(originalFilter.group); setFilter(originalFilter.filter);
+              setOutsideProject(undefined); setOriginalFilter(undefined);
+            }}>回到原筛选</button>
+          </div>}
           {missingVariables.length > 0 && <div className="pc-missing-variables" role="status"><span>当前档案缺少变量：<strong>{missingVariables.join('、')}</strong>。{canEdit ? "请填写变量值后保存档案。" : "请联系主机管理员补齐。"}</span>{canEdit && <button className="secondary-button" onClick={() => manageVariables(missingVariables)}>补齐缺少的变量</button>}</div>}
 
           {!!profile.projects.length && !singleVisible && <div className="pc-directory-toolbar">
@@ -766,7 +830,7 @@ export default function ProjectCenter({
                 <button type="button" disabled={busy || !projects.some(item => item.enabled)}
                   onClick={() => void action(() => probe(projects))}>当前结果 · 全部分页（{projects.length}）</button>
                 <button type="button" disabled={busy || !selectedProjects.some(item => item.enabled)}
-                  onClick={() => void action(() => probe(selectedProjects))}>已选项目（{selectedProjects.length}）</button>
+                  onClick={() => selectedAction('检测')}>已选项目（{selectedProjects.length}）</button>
                 <small>由主机检测，跳过已停用的项目。</small>
               </ActionPopover>}
               <SegmentedControl label="项目显示方式" className="pc-view-toggle" value={view} onChange={setView}
@@ -808,18 +872,21 @@ export default function ProjectCenter({
               {hiddenSelected > 0 && <span className="pc-selected-hidden">（含筛选外 {hiddenSelected} 项）</span>}
             </span>
             {!!selectedProjects.length && <>
+              {!!hiddenSelected && <button type="button" data-review onClick={() => setBulk('核对')}>
+                <List size={14}/><span>核对全部 {selectedProjects.length} 项</span>
+              </button>}
               <button onClick={() => setSelected([])}><X size={14} aria-hidden="true" /><span>清除选择</span></button>
               {canEdit && (
                 <>
                   <MotionButton outcome={error ? "error" : ""} busy={busy}
                     disabled={busy}
-                    onClick={() => void action(() => setEnabled(true))}
+                    onClick={() => selectedAction('启用')}
                   >
                     <Power size={14} aria-hidden="true" />启用所选
                   </MotionButton>
                   <MotionButton outcome={error ? "error" : ""} busy={busy}
                     disabled={busy}
-                    onClick={() => void action(() => setEnabled(false))}
+                    onClick={() => selectedAction('停用')}
                   >
                     <PowerOff size={14} aria-hidden="true" />停用所选
                   </MotionButton>
@@ -858,9 +925,7 @@ export default function ProjectCenter({
               {canProbe && (
                   <MotionButton outcome={error ? "error" : ""} busy={busy}
                     disabled={busy}
-                    onClick={() =>
-                      void action(() => probe(selectedProjects))
-                    }
+                    onClick={() => selectedAction('检测')}
                   >
                     <ShieldCheck size={14} aria-hidden="true" />检测所选入口
                   </MotionButton>
@@ -949,7 +1014,7 @@ export default function ProjectCenter({
                     probe={canProbe && <ProjectProbe name={project.name} busy={busy}
                       blocked={result.error || (!project.enabled ? '项目已停用' : '')}
                       probing={probing.has(project.id)} health={probeResult} auto={probeResult?.hideAt > expiredThrough}
-                      single={progress?.single === project.id} error={progress?.error}
+                      single={individual?.id === project.id} error={individual?.error}
                       onProbe={() => void action(() => probe(project))} onStop={() => probeController.current?.abort()} />}
                     open={() => void action(async () => { await openProjectUrl(result.url); })}
                     copy={() => void copy(result.url)}
@@ -984,6 +1049,21 @@ export default function ProjectCenter({
             })}
 
           </div>
+          {progress && <div className="pc-probe-progress" role="status"
+            data-state={probing.size && !individual ? 'pending' : progress.error || progress.failed || progress.done !== progress.total ? 'error' : 'online'}>
+            <TaskBeam active={!!probing.size && !individual} />
+            <div>
+              <span>{probing.size && !individual ? "主机探活中" : progress.done === progress.total ? "主机探活完成" : "主机探活中断"} · {progress.done}/{progress.total} · 正常 {progress.success} · 异常 {progress.failed} · 跳过停用 {progress.skipped}
+                {progress.done < progress.total && ' · 未完成 ' + (progress.total - progress.done)}
+                {progress.error && ' · ' + progress.error}</span>
+              {!!probing.size && !individual && <progress aria-label="当前档案探活进度" value={progress.done} max={Math.max(1, progress.total)} />}
+            </div>
+            {probing.size && !individual ? <button type="button" className="text-button" onClick={() => probeController.current?.abort()}
+              title="取消本次检测并保留已完成批次的结果">停止检测</button> : <>
+              {progress.failed > 0 && <button type="button" className="text-button" onClick={() => setProbeDetails(true)}>查看异常</button>}
+              <button type="button" className="icon-button" aria-label="关闭探活结果" onClick={() => setProbeProgress(null)}><X size={15} /></button>
+            </>}
+          </div>}
           {!!projects.length && !singleVisible && (canEdit || pages > 1) && <footer className="pc-directory-footer" ref={pager}>
             <span role="status">当前结果　{currentPage * projectsPerPage + 1}–{currentPage * projectsPerPage + pageProjects.length} / {projects.length} 个项目</span>
             {pages > 1 ? <ResultPager page={currentPage} pages={pages} onPage={changePage}
@@ -991,6 +1071,43 @@ export default function ProjectCenter({
           </footer>}
         </div>
       </ProjectProfiles>}
+      {bulk && <Modal title={bulk === '核对' ? '核对已选项目' : bulk + '哪些项目入口？'} className="pc-bulk-review"
+        busy={busy} close={() => setBulk(undefined)} active={visible}
+        footer={<footer><ModalCancel/>
+          {bulk !== '核对' && <>
+            <button type="button" className="secondary-button" disabled={busy}
+              onClick={() => void applySelection(selectedProjects)}>{bulk}全部已选 {selectedProjects.length} 项</button>
+            <button type="button" className="run-button" disabled={busy || !matchedSelected}
+              onClick={() => void applySelection(scope.matched)}>只{bulk}匹配的 {matchedSelected} 项</button>
+          </>}
+        </footer>}>
+        {errorBox}
+        <p>{profile.name} · 第 {currentPage + 1} / {pages || 1} 页 · 本页选中 {pageProjects.filter(item => selectedIds.has(item.id)).length} 项</p>
+        <strong>已选 {selectedProjects.length} 项 · 当前匹配 {matchedSelected} 项 · 筛选外 {hiddenSelected} 项</strong>
+        {bulk === '启用' || bulk === '停用'
+          ? <p>只处理匹配项会改变 {scope.changed.length} 个入口，处理全部会改变 {scope.allChanged.length} 个。关联服务不受影响。</p>
+          : bulk === '检测' && <p>由主机发起检测，跳过停用入口。</p>}
+        <ul className="pc-delete-list" tabIndex={0}>{[...scope.outside, ...scope.matched].map(item =>
+          <li key={item.id}><strong className={projectIds.has(item.id) ? '' : 'pc-selected-hidden'}>{projectIds.has(item.id) ? '匹配' : '筛选外'}</strong>
+            {' · '}{item.name} · {item.code} · {item.enabled ? '已启用' : '已停用'}</li>)}</ul>
+      </Modal>}
+      {progress && probeDetails && <Modal title={'本次检测异常 · ' + progress.failed + ' 项'} close={() => setProbeDetails(false)}
+        className="pc-bulk-review" active={visible}>
+        <p>{profile.name} · 以下是批次完成时的结果。复查会单独检测该入口。</p>
+        <ul className="pc-delete-list" tabIndex={0}>{progress.results.filter(row => row.state !== 'online').map(row => {
+          const item = profile.projects.find(project => project.id === row.id);
+          if (!item) return <li key={row.id}>{row.name} · 入口已移除 · {probeOutcome(row)} · {new Date(row.checkedAt).toLocaleString()}</li>;
+          const latest = health[`${profile.id}:${item.id}`];
+          return <li key={row.id}>
+            <strong>{item.name}</strong> · {probeOutcome(row)} · {new Date(row.checkedAt).toLocaleString()}
+            <button className="text-button" type="button" disabled={busy || !item.enabled || !canProbe}
+              onClick={() => void action(() => probe(item))}>复查</button>
+            <div role="status">{probing.has(item.id) ? '复查中…'
+              : latest && latest.checkedAt !== row.checkedAt ? '复查 · ' + probeOutcome(latest) + ' · ' + new Date(latest.checkedAt).toLocaleString()
+              : individual?.id === item.id && individual.error}</div>
+          </li>;
+        })}</ul>
+      </Modal>}
       <MotionPresence kind="dialog" present={!!(entry)}>{entry && (
         <Modal
           feedback={message}
@@ -1026,15 +1143,13 @@ export default function ProjectCenter({
                 await persist(updated);
                 const owner = updated.profiles.find(item => item.id === profile.id);
                 const next = filterProjects(indexProjects(owner),search,group,filter,sort);
-                if (!byId.has(entry.id) || next.some(item => item.id === entry.id)) {
-                  if (!byId.has(entry.id) && !next.some(item => item.id === entry.id)) {
-                    setSearch(''); setGroup(''); setFilter('all');
-                  }
+                if (next.some(item => item.id === entry.id)) {
+                  setOutsideProject(undefined);
                   setPageTarget({ profileId: profile.id, id: entry.id });
                 } else {
                   const neighbor = next[Math.max(0,Math.min(projects.findIndex(item => item.id === entry.id), next.length - 1))];
                   if (neighbor) setPageTarget({ profileId: profile.id, id: neighbor.id });
-                  setMessage('项目已保存，当前筛选结果不含此项目。');
+                  setOutsideProject(entry.id);
                 }
                 closeEntry();
               });
@@ -1523,6 +1638,7 @@ export default function ProjectCenter({
                         }),
                       );
                       setHealth({});
+                      setIndividual(undefined);
                       setProbeProgress(null);
                       setSelected([]);
                       setRestoring(null);

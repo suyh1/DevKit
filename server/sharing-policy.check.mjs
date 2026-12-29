@@ -862,3 +862,110 @@ test('session grants follow the signed provider, never a previous occupant or an
   assert.throws(()=>declared(grant('two','second','terminal')),/内置权限/);
   assert.throws(()=>createPluginRegistry([original,other]),/重复/);
 });
+
+test('port collectors distinguish empty, complete, partial and failed samples on each supported platform', async () => {
+  const { listListeningPorts } = await import('./listening-ports.mjs');
+  const command = stdout => ({ stdout: Buffer.from(stdout), stderr: Buffer.alloc(0) });
+  const missing = async () => { throw Object.assign(new Error('fixture missing command'), { code: 'ENOENT' }); };
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    const empty = await listListeningPorts(platform, async () => command(''));
+    assert.equal(empty.sampleState, 'complete');
+    assert.deepEqual(empty.ports, []);
+    assert.equal((await listListeningPorts(platform, missing)).sampleState, 'failed');
+  }
+  const windows = await listListeningPorts('win32', async name => name === 'netstat'
+    ? command(' TCP [::]:8080 [::]:0 LISTENING 281\n UDP 0.0.0.0:8030 *:* 281') : command('"example.exe","281","Console"'));
+  assert.equal(windows.sampleState, 'complete');
+  assert.deepEqual(windows.ports.map(row => row.protocol), ['UDP', 'TCP']);
+  assert.equal(windows.ports[1].process, 'example.exe');
+  const partial = await listListeningPorts('win32', async name => name === 'netstat' ? command(' TCP [::]:8080 [::]:0 LISTENING 281') : missing());
+  assert.equal(partial.sampleState, 'partial');
+  assert.equal(partial.ports[0].process, '');
+  const linux = await listListeningPorts('linux', async () => command('Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp LISTEN 0 10 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=345,fd=4))'));
+  assert.equal(linux.sampleState, 'complete');
+  assert.equal(linux.ports[0].pid, 345);
+  const shared = await listListeningPorts('linux', async () =>
+    command('tcp LISTEN 0 10 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=345,fd=4),("node",pid=346,fd=4))'));
+  assert.deepEqual(shared.ports.map(row => row.pid), [345, 346]);
+  const unbound = await listListeningPorts('darwin', async (_, args) =>
+    command(args.includes('-iUDP') ? 'node 123 test 5u IPv4 234 0t0 UDP *:*' : ''));
+  assert.equal(unbound.sampleState, 'complete');
+  assert.equal(unbound.ports.length, 0);
+  const lsof = async (name, args) => {
+    if (name === 'ss') return missing();
+    if (args.includes('-iUDP')) throw Object.assign(new Error('timeout'), { killed: true });
+    return command('COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nnode 123 test 5u IPv4 234 0t0 TCP 127.0.0.1:3080 (LISTEN)');
+  };
+  for (const platform of ['linux', 'darwin']) {
+    const fallback = await listListeningPorts(platform, lsof);
+    assert.equal(fallback.sampleState, 'partial');
+    assert.equal(fallback.coverage, 'TCP');
+    assert.match(fallback.warning, /超时/);
+    assert.equal(fallback.ports[0].port, 3080);
+  }
+});
+
+test('port confirmation expires on a failed sample, session change or PID reuse and never signals an old process', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-port-id-'));
+  const row = { protocol: 'TCP', address: '127.0.0.1', pid: 2147483646, port: 56789, process: 'fixture' };
+  let created = 'one', unavailable = false;
+  const hub = await createOpsHub(root, {
+    readPorts: async () => { if (unavailable) throw Error('fixture'); return [row]; },
+    inspectProcess: async pid => ({ pid, created }),
+  });
+  t.after(async () => { await hub.close(); await rm(root, { recursive: true, force: true }); });
+  const kill = t.mock.method(process, 'kill', () => { throw Error('unexpected signal'); });
+  const request = (action, payload, session = 'a') => hub.request('net-diag', action, payload, { session });
+  const fresh = async () => ({ ...row, sampleId: (await request('get', { section: 'ports' })).sampleId });
+  const first = await fresh();
+  await assert.rejects(request('check-port', first, 'b'), { status: 409 });
+  const verified = { ...first, ...await request('check-port', first) };
+  created = 'two';
+  await assert.rejects(request('kill-port', verified), /进程启动身份/);
+  const second = await fresh();
+  const stale = { ...second, ...await request('check-port', second) };
+  unavailable = true;
+  const failed = await request('get', { section: 'ports' });
+  assert.equal(failed.sampleState, 'failed');
+  unavailable = false;
+  await assert.rejects(request('kill-port', stale), { status: 409 });
+  await assert.rejects(request('kill-port', await fresh()), { status: 409 });
+  assert.equal(kill.mock.callCount(), 0);
+});
+
+test('Hosts toggles do not rewrite shared drafts and stale versions cannot replace or remove newer text', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'devkit-hosts-versions-'));
+  const hostsPath = path.join(root, 'hosts');
+  let denied = false;
+  const hub = await createOpsHub(root, { hostsPath, writeHosts: async (file, text) => {
+    if (denied) throw Object.assign(new Error('fixture'), { code: 'EACCES' });
+    return writeFile(file, text);
+  } });
+  t.after(async () => { await hub.close(); await rm(root, { recursive: true, force: true }); });
+  const original = '127.0.0.1 localhost\n';
+  await writeFile(hostsPath, original);
+  const ask = (action, input) => hub.request('net-diag', action, input);
+  const stale = (await ask('save-profile', { name: 'test', enabled: true, content: '127.0.0.1 first.invalid' })).profiles[0];
+  const latest = (await ask('save-profile', { ...stale, content: '127.0.0.1 second.invalid' })).profiles[0];
+  const toggled = (await ask('toggle-profile', { ...stale, enabled: false })).profiles[0];
+  assert.equal(toggled.content, latest.content);
+  for (const action of ['save-profile', 'remove-profile']) await assert.rejects(ask(action, stale), { status: 409 });
+  for (const action of ['toggle-profile', 'preview-hosts-backup', 'restore-hosts']) {
+    await assert.rejects(hub.request('net-diag', action, {}, { access: { edit: false, control: false } }), { status: 403 });
+  }
+  await ask('toggle-profile', { id: stale.id, enabled: true });
+  const approve = preview => ({ before: preview.current, expected: preview.merged });
+  const change = await ask('preview-hosts');
+  await ask('apply-hosts', approve(change));
+  const undo = await ask('preview-hosts-backup');
+  assert.equal(undo.merged, original);
+  denied = true;
+  await assert.rejects(ask('restore-hosts', approve(undo)), { status: 403 });
+  assert.equal((await ask('preview-hosts-backup')).merged, original);
+  denied = false;
+  await writeFile(hostsPath, 'changed externally');
+  await assert.rejects(ask('restore-hosts', approve(undo)), { status: 409 });
+  await ask('restore-hosts', approve(await ask('preview-hosts-backup')));
+  assert.equal(await readFile(hostsPath, 'utf8'), original);
+  assert.equal((await ask('preview-hosts-backup')).merged, 'changed externally');
+});

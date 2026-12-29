@@ -1192,6 +1192,10 @@
   border-bottom:1px solid var(--line);
 }
 .api-regression .regression-control small { display:block; color:var(--muted); font-size:12px; }
+.api-regression .regression-control > div { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.api-regression .regression-control .regression-host { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:min(60vw,48ch); }
+.api-regression .regression-draft { color:var(--warning); white-space:normal; }
+.api-regression .regression-step { scroll-margin-block-start:110px; }
 .api-regression .regression-actions > strong { margin-right:auto; }
 .api-regression .regression-step { border:1px solid var(--line); background:var(--soft); border-radius:8px; padding:10px; margin:0; }
 .api-regression .regression-step :is(input,select) { background:var(--surface); }
@@ -1202,7 +1206,7 @@
 .api-regression .regression-pair small { overflow-wrap:anywhere; }
 .api-regression .regression-pair small + :is(.file-pick-button,.regression-compare) { margin-top:8px; }
 .api-regression .regression-compare { display:flex; flex-wrap:wrap; gap:6px; }
-.api-regression .floating-details-body { scroll-padding-block:84px 14px; }
+.api-regression .floating-details-body { scroll-padding-block:84px 14px; grid-auto-rows:max-content; grid-template-columns:minmax(0,1fr); }
 .api-regression .floating-details-body > fieldset { margin:0; }
 .api-regression .regression-retry label { padding:5px; }
 .api-regression .floating-details-body [role=status] { margin:0; }

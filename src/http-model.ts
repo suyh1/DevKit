@@ -63,6 +63,12 @@ export function readHttpCollection(text: string): HttpEntry[] {
   });
 }
 export const collectionText = (entries: HttpEntry[]) => JSON.stringify({ format: 'devkit-http-collection', version: 1, entries }, null, 2);
+export function exportHttpCollection(entries: HttpEntry[], excludeSensitive: boolean) {
+  return collectionText(excludeSensitive
+    ? entries.map(entry => ({ ...entry, sensitive: false, config: savedHttpConfig(entry.config, false),
+        ...(entry.multipart && { multipart: entry.multipart.map(part => ({ ...part, value: '' })) }) }))
+    : entries);
+}
 
 // Endpoint drafts are immutable JSON trees. Unchanged subtrees share references.
 export function equalDraft(a: unknown, b: unknown): boolean {

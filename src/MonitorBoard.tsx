@@ -109,7 +109,8 @@ export function MonitorRow({
   actions: ReactNode;
 }) {
   const from = outageStart(item) || (item.state === 'maintenance' ? item.maintenance?.start : undefined);
-  const Icon = item.source?.type === 'jar' ? Box : item.type === 'tcp' ? Network : item.source?.type === 'lan' ? Server : Globe2;
+  const Icon =
+    item.source?.type === 'jar' ? Box : item.type === 'tcp' ? Network : item.source?.type === 'lan' ? Server : Globe2;
   return (
     <article data-monitor={item.id} className={`monitor-card ${isCurrent ? 'selected' : ''}`}>
       <button className="monitor-card-select" aria-pressed={isCurrent} onClick={(e) => open(e.currentTarget)}>
@@ -136,7 +137,12 @@ export function MonitorRow({
           {elapsedSince(from, now)}
         </span>
       </button>
-      <button className="monitor-row-plot" aria-label={`查看 ${item.name} 的耗时趋势`} aria-pressed={isCurrent} onClick={focus}>
+      <button
+        className="monitor-row-plot"
+        aria-label={`查看 ${item.name} 的耗时趋势`}
+        aria-pressed={isCurrent}
+        onClick={focus}
+      >
         <Sparkline samples={monitorSamples(item.samples, minutes)} down={item.state === 'down'} />
       </button>
       <time className="monitor-checked" title={time(item.checkedAt)}>
@@ -163,16 +169,24 @@ export function MonitorEvents({
   selectedAt,
   inspect,
   all = false,
+  onVisit,
 }: {
   targets: Monitor[];
   selectedAt?: string;
   inspect: (event: MonitorEvent) => void;
   all?: boolean;
+  onVisit: (button: HTMLButtonElement, event: MonitorEvent) => void;
 }) {
-  const events = useMemo(() => targets.flatMap(monitorTimeline).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), [targets]);
-  const source = targets.map((t) => t.id).join('/');
+  const [grouped, setGrouped] = useState(false);
+  const events = useMemo(() => {
+    const order = { down: 0, maintenance: 1, up: 2, paused: 3 };
+    return targets
+      .flatMap(monitorTimeline)
+      .sort((a, b) => (grouped && order[a.state] - order[b.state]) || Date.parse(b.at) - Date.parse(a.at));
+  }, [targets, grouped]);
+  const source = JSON.stringify([grouped, targets.map((t) => t.id).sort()]);
   const pages = usePageSlice(events, source, 30);
-  const match = selectedAt && events.find((item) => Date.parse(item.at) <= Date.parse(selectedAt));
+  const match = selectedAt && events.find((item) => item.at === selectedAt);
   const pageIndex = match ? Math.floor(events.indexOf(match) / 30) : -1;
   useEffect(() => {
     if (pageIndex >= 0) pages.onPage(pageIndex);
@@ -182,45 +196,59 @@ export function MonitorEvents({
     <section className="monitor-events">
       <header>
         <h3>事件时间线 · {events.length} 条</h3>
-        <ResultPager label="监控事件分页" page={pages.page} pages={pages.pages} onPage={pages.onPage} jumpLabel="跳转到事件页" />
+        <select
+          aria-label="事件排序"
+          value={grouped ? 'state' : 'time'}
+          onChange={(e) => setGrouped(e.target.value === 'state')}
+        >
+          <option value="time">时间倒序</option>
+          <option value="state">按状态</option>
+        </select>
+        <ResultPager
+          label="监控事件分页"
+          page={pages.page}
+          pages={pages.pages}
+          onPage={pages.onPage}
+          jumpLabel="跳转到事件页"
+        />
       </header>
-      {(['down', 'maintenance', 'up', 'paused'] as const).map((state) => {
-        const section = pages.items.filter((item) => item.state === state);
-        if (!section.length) return null;
-        return (
-          <section key={state}>
-            <h4>{{ down: '故障', maintenance: '维护', up: '恢复', paused: '已结束' }[state]}</h4>
-            <ol className="monitor-incidents">
-              {section.map((item) => (
-                <li key={item.key} data-state={state} data-current={match === item}>
-                  <button className="monitor-event" type="button" onClick={() => inspect(item)}>
-                    <span>{all ? item.name : item.label}</span>
-                    <time dateTime={item.at}>{time(item.at)}</time>
-                    <small>
-                      {all ? '查看目标' : '定位趋势'}
-                      <ChevronRight size={13} />
-                    </small>
-                  </button>
-                  {item.logJar && (
-                    <RelatedLink page="logs" id={'incident:' + Date.parse(item.at) + ':' + item.logJar}>
-                      查看故障前后 5 分钟日志
-                    </RelatedLink>
-                  )}
-                  {item.detail &&
-                    (item.detail.length > 100 ? (
-                      <details>
-                        <summary>查看完整事件</summary>
-                        <p>{item.detail}</p>
-                      </details>
-                    ) : (
-                      <p>{item.detail}</p>
-                    ))}
-                </li>
+      <ol className="monitor-incidents">
+        {pages.items.map((item) => (
+          <li key={item.key} data-state={item.state} data-current={match === item}>
+            <button className="monitor-event" type="button" onClick={() => inspect(item)}>
+              <span>{all ? item.name + ' · ' + item.label : item.label}</span>
+              <time dateTime={item.at}>{time(item.at)}</time>
+              <small>
+                {all ? '查看目标' : '定位趋势'}
+                <ChevronRight size={13} />
+              </small>
+            </button>
+            {item.logJar && (
+              <RelatedLink
+                onOpen={(button) => onVisit(button, item)}
+                page="logs"
+                id={'incident:' + Date.parse(item.at) + ':' + item.logJar}
+              >
+                查看故障前后 5 分钟日志
+              </RelatedLink>
+            )}
+            {item.pairedAt && (
+              <small>
+                {item.state === 'down' ? '本次结束' : '本次开始'} · {time(item.pairedAt)}
+              </small>
+            )}
+            {item.detail &&
+              (item.detail.length > 100 ? (
+                <details>
+                  <summary>查看完整事件</summary>
+                  <p>{item.detail}</p>
+                </details>
+              ) : (
+                <p>{item.detail}</p>
               ))}
-            </ol>
-          </section>
-        );
-      })}
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

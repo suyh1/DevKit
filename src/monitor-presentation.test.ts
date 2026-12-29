@@ -62,6 +62,8 @@ describe('监控概览', () => {
     expect(monitorCause(monitor)).toBe('HTTP 503');
     const events = monitorTimeline(monitor);
     expect(events.map((e) => e.state)).toEqual(['down', 'maintenance', 'maintenance', 'up', 'down', 'paused', 'down']);
+    expect(events.find(event=>event.at===at(3))?.pairedAt).toBe(at(4));
+    expect(events.find(event=>event.at===at(4))?.pairedAt).toBe(at(3));
     expect(events.filter((e) => e.state === 'down').map((e) => e.logJar)).toEqual(['new', '', 'one']);
   });
 });

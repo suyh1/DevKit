@@ -19,7 +19,7 @@ import { builtInWorkspaces, isEntryKey } from '../shared/workspace-plugins.mjs';
 import { portalPluginReads, sharedPluginSnapshot, workspacePluginFor, protocolOperation } from './workspace-plugins.mjs';
 import { officialPlugins } from './official-plugins.mjs';
 
-const auditActions = new Set(['command', 'replace-begin', 'replace-finish', 'replace-restore', 'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored', 'save-files', 'config-save', 'create', 'upsert', 'remove', 'start', 'stop', 'send', 'save-library', 'restore-library', 'startup-install', 'startup-remove', 'console-claim', 'toggle', 'export']);
+const auditActions = new Set(['command', 'replace-begin', 'replace-stage', 'replace-start', 'replace-finish', 'replace-restore', 'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored', 'save-files', 'config-save', 'create', 'upsert', 'remove', 'start', 'stop', 'send', 'save-library', 'restore-library', 'startup-install', 'startup-remove', 'console-claim', 'toggle', 'export']);
 const lanAuditActions = new Set(['save', 'remove', 'import-connections', 'test', 'diagnose', 'reset-trust', 'terminal-open', 'file-open', 'file-rename', 'file-remove', 'file-mkdir', 'scan-start', 'wake', 'file-upload', 'file-download']);
 const sessionCookie = (token, maxAge, secure) => `devkit_project_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 const visitorsFor = settings => settings.visitors || [];

@@ -104,7 +104,7 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
           for (const key of ['jar', 'nginx', 'export', 'raw']) access[key] &&= payload.logAccess[key] === true;
         }
         return manage(token, session => {
-          if (payload?.history) access.ensureCurrent = () => {
+          if (payload?.history || payload?.authorizeDisplay) access.ensureCurrent = () => {
             if (session.closed) fail(401, '日志共享会话已结束。');
             ensureCurrentSession();
           };

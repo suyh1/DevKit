@@ -63,8 +63,9 @@ module.exports = async function httpSmoke(window, output) {
     await wait(element + '?.checkVisibility()');
     await js(element + '.scrollIntoView({block:"nearest"});' + element + '.focus()');
     await wait('document.activeElement === ' + element);
-    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers: ['control'] });
-    window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers: ['control'] });
+    const modifiers = [process.platform === 'darwin' ? 'meta' : 'control'];
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers });
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers });
     await wait(`getSelection().toString().replace(/[\\r\\n]/g, '') === ${element}.textContent.replace(/[\\r\\n]/g, '')`);
     await window.webContents.insertText(text);
     await wait(`${element}.textContent.replace(/[\\r\\n]/g, '') === ${JSON.stringify(text.replace(/[\r\n]/g, ''))}`);
@@ -73,7 +74,7 @@ module.exports = async function httpSmoke(window, output) {
     await click('保存请求', '.http-quick-actions');
     await wait('!!document.querySelector(".http-save-dialog[open]")');
     if (name) await fill('请求名称', name);
-    await click('保存到集合', '.http-save-dialog');
+    await js('document.querySelector(".http-save-dialog footer .run-button").click()');
     await wait('!document.querySelector(".http-save-dialog[open]")');
   }
   async function history() {

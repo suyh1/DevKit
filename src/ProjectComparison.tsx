@@ -64,7 +64,10 @@ export default function ProjectComparison({
     if (!report) return;
     const row = table.current?.querySelector<HTMLTableRowElement>('tbody tr[aria-current="true"]');
     try {
-      const result = await saveText(JSON.stringify(report, null, 2), "devkit-scheme-comparison.json");
+      const ordered = columns.map(column => column.profile.id);
+      const result = await saveText(JSON.stringify({
+        ...compareProfiles(data, ordered), baseline: base, comparison: other,
+      }, null, 2), "devkit-scheme-comparison.json");
       setError("");
       setMessage(result);
     } catch (error) {
@@ -76,8 +79,7 @@ export default function ProjectComparison({
       row.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
-  // The saved report keeps the selected order. Only the visual comparison
-  // moves the baseline and its peer to the first two columns.
+  // Rebuild all aligned value arrays in this same order for export.
   const columns = (report?.profiles ?? []).map((profile, index) => ({
     profile, index, order: profile.id === base ? -2 : profile.id === other ? -1 : index,
   })).sort((a,b) => a.order - b.order);
@@ -92,6 +94,7 @@ export default function ProjectComparison({
   }} />;
   const actions = (
     <footer>
+      {report && <small>完整报告按当前列序导出，含未显示的相同项。</small>}
       <button className="text-button" onClick={close}>
         关闭
       </button>
@@ -150,7 +153,7 @@ export default function ProjectComparison({
       {!report && <p role="status">请选择至少两个方案。</p>}
       {report && (
         <div className="pc-comparison" id="project-comparison-result">
-          {index && <p className="pc-muted">项目差异 {index.changed} · 部分档案缺少 {index.missing} · 地址变化 {index.addresses} · 变量差异 {index.variables}</p>}
+          {index && <p className="pc-muted">基准「{columns[0].profile.name}」 · {onlyChanged ? '只看差异' : '显示全部'} · 项目差异 {index.changed} · 部分档案缺少 {index.missing} · 地址变化 {index.addresses} · 变量差异 {index.variables}</p>}
           <div className="feature-toolbar">
             <label>查找项目或变量<input type="search" placeholder="编码、名称、地址或字段" value={search} onChange={e => setSearch(e.target.value)} /></label>
             <span role="status">匹配 {rows.length} 项</span>

@@ -171,6 +171,8 @@ export function createLogCenter({ jar, nginx, lan }) {
         const result=await history.request(source,payload.history,session,access.ensureCurrent,action==='export');
         return {history:result};
       }
+      const authorizeDisplay = action === 'export' && payload.authorizeDisplay === true;
+      if (authorizeDisplay && payload.raw && access.raw !== true) fail('原始日志权限已变更，请重新加载。');
       const raw = access.raw === true && payload.raw === true;
       // A fixed bound protects the host even when several visitors track the same files.
       const batches = new Map();
@@ -183,17 +185,22 @@ export function createLogCenter({ jar, nginx, lan }) {
               const sources = requested.filter(row => row.id.startsWith(hostId + ':')).map(row => ({
                 id: row.id.slice(hostId.length + 1), cursor: row.cursor,
               }));
-              batches.set(hostId, coordinator.logs(hostId, action, { raw, incidentAt: payload.incidentAt, sources }, access, session));
+              batches.set(hostId, coordinator.logs(hostId, action, { raw, ...(authorizeDisplay ? { authorizeDisplay: true } : {}), incidentAt: payload.incidentAt, sources }, access, session));
             }
             const result = await batches.get(hostId);
             const row = result.results.find(item => item.id === id);
             if (!row) fail('目标主机未返回当前来源。');
+            if (authorizeDisplay && !row.displayAllowed) fail(row.error || '目标主机未确认显示内容的导出权限。');
             return { ...row, id: value.id };
           } catch (error) { return { id: value.id, error: error.message }; }
         }
         const source = catalog.sources.find(item => item.id === value.id);
         if (!source) return { id: value.id, error: '来源已移除、变更或未授权，请刷新来源列表。' };
         try {
+          if (authorizeDisplay) {
+            await access.ensureCurrent?.();
+            return { id: source.id, displayAllowed: true };
+          }
           if (payload.incidentAt !== undefined) {
             if (action !== 'read' || source.kind !== 'jar' || source.mode !== 'file' || typeof payload.incidentAt !== 'string' || !Number.isFinite(Date.parse(payload.incidentAt))) fail('请选择有效的应用服务文件日志与故障时间。');
             const tail = await readLogFile(source.path, null, { initial: 4 * 1024 * 1024 });

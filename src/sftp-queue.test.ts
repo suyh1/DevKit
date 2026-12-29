@@ -29,6 +29,24 @@ function setup() {
   return { queue, sites };
 }
 describe('SFTP 传输队列', () => {
+  it('保留驱动的逐文件备份回执，结果不确定时禁止重试并暂停队列', async () => {
+    const { queue } = setup();
+    const receipt = { message: '请核对', destination: '/dest/two', backupPath: '/old/two' };
+    const sent: string[] = [];
+    vi.mocked(lanRequest).mockImplementation(async (_action, input) => {
+      sent.push((input as { name: string }).name);
+      return sent.length === 1
+        ? { ...receipt, destination: '/dest/one', backupPath: '/old/one', outcome: 'completed-with-warning' }
+        : { ...receipt, outcome: 'needs-review' };
+    });
+    queue.add('local', [folder, children[1]], '/local', '/dest', false);
+    await vi.waitFor(() => expect(queue.jobs[0].state).toBe('review'));
+    expect(queue.jobs[0].notices?.map((row) => row.backupPath)).toEqual(['/old/one', '/old/two']);
+    expect(queue.paused).toBe(true);
+    queue.retry(queue.jobs[0]);
+    expect(sent).toEqual(['one', 'two']);
+    expect(queue.jobs[1].state).toBe('waiting');
+  });
   it('仅重试失败项，不自动开始其他等待和暂存任务，继续时按范围处理', async () => {
     const { queue } = setup();
     const sent: string[] = [];
@@ -44,7 +62,7 @@ describe('SFTP 传输队列', () => {
     });
     queue.add('local', children, folder.path, '/remote', false);
     queue.add('local', [{ ...children[0], name: 'three' }], folder.path, '/remote', true);
-    const states = () => queue.jobs.map(j => j.state);
+    const states = () => queue.jobs.map((j) => j.state);
     await vi.waitFor(() => expect(states()).toEqual(['failed', 'waiting', 'held']));
     queue.retry(queue.jobs[0]);
     await vi.waitFor(() => expect(states()).toEqual(['done', 'waiting', 'held']));
@@ -74,7 +92,7 @@ describe('SFTP 传输队列', () => {
       return {};
     });
     queue.add('local', [{ ...children[0], name: 'other' }, folder], '/local', '/remote', false);
-    const states = () => queue.jobs.map(j => j.state);
+    const states = () => queue.jobs.map((j) => j.state);
     await vi.waitFor(() => expect(states()).toEqual(['failed', 'waiting']));
     queue.retry(queue.jobs[0]);
     await vi.waitFor(() => expect(states()).toEqual(['done', 'waiting']));
@@ -85,29 +103,42 @@ describe('SFTP 传输队列', () => {
     expect(sent).toEqual(['other', 'one', 'other', 'two']);
     queue.dispose();
   });
-  it('预演任务等待手动启动，失败后只替换该项且再次等待确认',async()=>{
-    const { queue }=setup();
-    const calls: unknown[]=[];
-    vi.mocked(lanRequest).mockImplementation(async(action,value)=>{
-      if(action==='sftp-upload'){
+  it('预演任务等待手动启动，失败后只替换该项且再次等待确认', async () => {
+    const { queue } = setup();
+    const calls: unknown[] = [];
+    vi.mocked(lanRequest).mockImplementation(async (action, value) => {
+      if (action === 'sftp-upload') {
         calls.push(value);
-        if(calls.length===1)throw Error('预演后目录或文件已变化');
+        if (calls.length === 1) throw Error('预演后目录或文件已变化');
       }
       return {};
     });
-    const preview={plan:'old',item:'selected',relative:'sub/one',from:'/local/sub',to:'/remote/sub',local:'/local',remote:'/remote'};
-    const file={...children[0],preview};
-    queue.add('local',[file],'/local','/remote',true);
+    const preview = {
+      plan: 'old',
+      item: 'selected',
+      relative: 'sub/one',
+      from: '/local/sub',
+      to: '/remote/sub',
+      local: '/local',
+      remote: '/remote',
+    };
+    const file = { ...children[0], preview };
+    queue.add('local', [file], '/local', '/remote', true);
     expect(calls).toHaveLength(0);
     queue.process();
-    await vi.waitFor(()=>expect(queue.jobs[0].state).toBe('failed'));
-    expect(calls[0]).toMatchObject({path:'/remote/sub',localDirectory:'/local/sub',overwrite:false,preview:{plan:'old',item:'selected'}});
-    queue.replacePreview(queue.jobs[0],{...file,preview:{...preview,plan:'fresh'}});
+    await vi.waitFor(() => expect(queue.jobs[0].state).toBe('failed'));
+    expect(calls[0]).toMatchObject({
+      path: '/remote/sub',
+      localDirectory: '/local/sub',
+      overwrite: false,
+      preview: { plan: 'old', item: 'selected' },
+    });
+    queue.replacePreview(queue.jobs[0], { ...file, preview: { ...preview, plan: 'fresh' } });
     expect(queue.jobs[0].state).toBe('held');
     expect(calls).toHaveLength(1);
     queue.process();
-    await vi.waitFor(()=>expect(queue.jobs[0].state).toBe('done'));
-    expect(calls[1]).toMatchObject({preview:{plan:'fresh',item:'selected'}});
+    await vi.waitFor(() => expect(queue.jobs[0].state).toBe('done'));
+    expect(calls[1]).toMatchObject({ preview: { plan: 'fresh', item: 'selected' } });
     queue.dispose();
   });
   it('选择文件夹后直接打开，随后选择的独立文件在选区根目录显示', async () => {
@@ -120,7 +151,7 @@ describe('SFTP 传输队列', () => {
     expect((await site.list(path)).entries[0].name).toBe('说明.txt');
     const next = site.add([new File(['a'], '补充.txt')]);
     expect(next).toBe('/');
-    expect((await site.list(next)).entries.map(e => e.name)).toEqual(['资料', '补充.txt']);
+    expect((await site.list(next)).entries.map((e) => e.name)).toEqual(['资料', '补充.txt']);
     expect(await site.file('/资料', '说明.txt')).toBe(file);
   });
   it('排队后切换来源，上传仍使用原共享位置，整个文件夹只发送相对路径', async () => {
@@ -139,13 +170,16 @@ describe('SFTP 传输队列', () => {
       queue.add('local', [{ ...children[0], path: '/one' }], '/', '/remote', true, site('second'));
       expect(calls).toEqual([]);
       queue.process();
-      await vi.waitFor(() => expect(queue.jobs.map(j => j.state)).toEqual(['done', 'done']));
+      await vi.waitFor(() => expect(queue.jobs.map((j) => j.state)).toEqual(['done', 'done']));
       expect(calls).toEqual([
         { route: '/api/file-shares/sftp-list', root: 'first', source: '/folder' },
         { route: '/api/file-shares/sftp-upload', root: 'first', source: '/folder/说明.txt' },
         { route: '/api/file-shares/sftp-upload', root: 'second', source: '/one' },
       ]);
-    } finally { queue.dispose(); vi.unstubAllGlobals(); }
+    } finally {
+      queue.dispose();
+      vi.unstubAllGlobals();
+    }
   });
   it('加入队列等待启动，断线后在新会话中只重试未完成的文件', async () => {
     const { queue, sites } = setup();

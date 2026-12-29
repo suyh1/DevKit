@@ -59,6 +59,16 @@ export function parseCases(raw: string, format: 'csv' | 'json'): CaseRow[] {
 export const outcome = { pass: '通过', fail: '失败', skip: '跳过', pending: '未运行', cancelled: '已取消' };
 export type ResultRow = { caseKey: string; step: string; rule: string; status: keyof typeof outcome; http?: number; ms: number };
 export type Summary = { schema: 'devkit-regression-v1'; project: string; collection: string; environment: string; at: string; rows: ResultRow[] };
+export function regressionTotals(rows: ResultRow[]) {
+  const counts = { pass: 0, fail: 0, skip: 0, cancelled: 0, pending: 0 };
+  for (const row of rows) counts[row.status]++;
+  return counts;
+}
+export function regressionReceipt(rows: ResultRow[], sent: number, stopped: boolean) {
+  const count = regressionTotals(rows);
+  return (stopped ? '已停止。' : '运行完成。') +
+    `${rows.length} 步中已请求 ${sent} 步 · 通过 ${count.pass} · 失败 ${count.fail} · 跳过 ${count.skip} · 已停止 ${count.cancelled} · 未运行步骤 ${count.pending} 个`;
+}
 export function summary(project: string, environment: string, rows: ResultRow[]): Summary {
   return { schema: 'devkit-regression-v1', project: fingerprint(project), collection: fingerprint('regression/' + project),
     environment: fingerprint(environment), at: new Date().toISOString(), rows };

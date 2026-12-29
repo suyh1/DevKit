@@ -33,6 +33,30 @@
 .network-primary {
   margin-left: auto;
 }
+.network-sample {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 4px 14px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.network-sample[role=alert], .network-conflict {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--warning);
+}
+.network-conflict { min-width: 0; }
+.network-conflict summary { cursor: pointer; }
+.network-conflict pre {
+  color: var(--text);
+  max-height: 18dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
+}
 .network-profiles > button {
   max-width: min(208px, 100%);
 }

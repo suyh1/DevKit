@@ -47,7 +47,7 @@ import {
 } from "./api-formats";
 import ApiEndpointEditor from "./ApiEndpointEditor";
 import ApiDocumentation from "./ApiDocumentation";
-import ApiRegression from './ApiRegression';
+import ApiRegression, { type RegressionSession } from './ApiRegression';
 import ApiDebug from "./ApiDebug";
 import type { ApiHistory } from "./ApiDebug";
 import ApiProjectSettings from "./ApiProjectSettings";
@@ -143,6 +143,7 @@ export default function ApiWorkspace({
   const requestDirty = useRef(false);
   const onRequestDirty = useCallback((dirty: boolean) => { requestDirty.current = dirty; }, []);
   const [historyRequest, setHistoryRequest] = useState<ApiHistory | null>(null);
+  const [regression, setRegression] = useState<RegressionSession>();
   const [requestReset, setRequestReset] = useState(0);
   const linked = useWorkspaceResource('http'), handledLink = useRef('');
   function changeDraft(value: ApiEndpoint | null) { setDraft(value); setHistoryRequest(null); onNotice(''); }
@@ -209,9 +210,10 @@ export default function ApiWorkspace({
     handledLink.current = linked;
     if (!target || (endpointId && !endpoint)) { onNotice('接口已移除或不可访问。'); return; }
     if (draft?.id === endpoint?.id && project?.id === target.id) return;
-    void allowChange().then(allowed => {
+    const nextEnvironment = readPreference(`devkit:api-env:${target.id}`) || '';
+    void allowChange(target, nextEnvironment).then(allowed => {
       if (!allowed) return;
-      setProjectId(target.id); setEnvironmentId(readPreference(`devkit:api-env:${target.id}`) || '');
+      setProjectId(target.id); setEnvironmentId(nextEnvironment);
       changeDraft(endpoint ? structuredClone(endpoint) : null); setSearch('');
     });
   }, [linked, library, busy, sending]);
@@ -262,11 +264,12 @@ export default function ApiWorkspace({
       setBusy(false);
     }
   }
-  async function allowChange() {
+  async function allowChange(target?: ApiProject, nextEnvironment = '') {
     if (sendRef.current || lock.current) {
       onNotice("请先取消或等待当前操作完成。");
       return false;
     }
+    if (target && !(await allowRegressionChange(target, nextEnvironment))) return false;
     const allowed = (
       (!dirty && !requestDirty.current) ||
       (await confirm({
@@ -299,11 +302,12 @@ export default function ApiWorkspace({
     onNotice(`API工作区已保存 · 版本${result.state.revision}`, 'success');
   }
   function selectProject(item: ApiProject) {
-    void allowChange().then((allowed) => {
+    const nextEnvironment = readPreference(`devkit:api-env:${item.id}`) || "";
+    void allowChange(item, nextEnvironment).then((allowed) => {
       if (allowed) {
         setProjectId(item.id);
         changeDraft(item.endpoints[0] ? structuredClone(item.endpoints[0]) : null);
-        setEnvironmentId(readPreference(`devkit:api-env:${item.id}`) || "");
+        setEnvironmentId(nextEnvironment);
         setSearch("");
         setError("");
       }
@@ -422,12 +426,38 @@ export default function ApiWorkspace({
   const emptyLibrary = !!library && !state.projects.length;
   const importPage = usePageSlice(imported?.project.endpoints ?? [], imported?.project.id ?? '', 25);
   const canManage = canWriteWorkspace('http') && !!(window.devkitHttp || remoteAccess());
+  async function allowRegressionChange(target: ApiProject, id: string) {
+    const changingProject = project?.id !== target.id;
+    const next = target.environments.find(item => item.id === id);
+    if (!changingProject && next?.id === environment?.id) return true;
+    if (!regression || !(regression.cases || regression.report || regression.comparison || regression.reading)) return true;
+    return confirm({
+      title: changingProject ? '切换接口项目？' : '切换接口环境？',
+      detail: <>
+        {changingProject && <p>{project?.name} → {target.name}</p>}
+        <p>{environment?.name || '项目默认'} → {next?.name || '项目默认'}</p>
+        <p>将清除 {regression.cases} 个回归用例、失败重试选择{regression.comparison ? '和对比基线' : ''}。
+          {regression.reading && '正在读取的文件将不再载入。'}{changingProject ? '未保存的回归步骤也会清除。' : '步骤和接口定义会保留。'}</p>
+        {regression.report && <p>{changingProject ? '当前回归结果将被清除。需要留存时请先导出报告。'
+          : '将在集合回归中保留最近一次运行的只读摘要，可单独导出。'}</p>}
+      </>, confirm: changingProject ? '切换项目' : '切换环境', cancel: changingProject ? '留在当前项目' : '留在当前环境', primary: true,
+    });
+  }
+  async function switchEnvironment(id: string) {
+    if (project && !sendRef.current && await allowRegressionChange(project, id) && !sendRef.current) setEnvironmentId(id);
+  }
   const unsaved = !!draft && !saved;
   const adjacent = project && draft ? project.endpoints.findIndex(item => item.id === draft.id) : -1;
   const actions = (
       <div className="api-topline" data-empty={emptyLibrary || undefined}>
         <div className="api-actions">
-          {project && <ApiRegression key={project.id} project={project} environment={environment} sending={sending || busy} onBusy={onSending} />}
+          {project && <ApiRegression key={project.id} project={project} environment={environment} sending={sending || busy}
+            draftId={dirty ? draft?.id : undefined} onSession={setRegression} onBusy={onSending}
+            onDraft={canManage ? () => {
+              setView('design');
+              if (narrow) setDirectoryOpen(false);
+              requestAnimationFrame(() => viewTabs.current?.querySelector<HTMLButtonElement>('[data-view=design]')?.focus());
+            } : undefined} />}
           {project && <button className="secondary-button" ref={directoryToggle} aria-expanded={showDirectory} onClick={() => toggleDirectory(!showDirectory)}>接口目录</button>}
           {!emptyLibrary && canManage && <><button
             className="secondary-button"
@@ -498,7 +528,9 @@ export default function ApiWorkspace({
         <div className="api-blank">
           <BookOpen size={32} />
           <h2>{error ? "API工作区尚未加载" : "正在读取接口项目…"}</h2>
-          <p>项目、环境、接口和上次保存备份位于安装目录 configs/http。</p>
+          <p>{remoteAccess() ? '正在访问共享主机 ' + location.host : '项目、环境和备份保存在本机工作台配置目录。'}</p>
+          {error && <button type="button" className="secondary-button" disabled={busy}
+            onClick={() => void action(async () => adopt(await apiLibrary('get-library')))}>重新读取接口项目</button>}
         </div>
       )}
       {library && (
@@ -621,6 +653,7 @@ export default function ApiWorkspace({
                   <summary>导出与项目管理</summary>
                 <div className="api-sidebar-actions">
                   <small>{project.name} · api-documentation.md</small>
+                  {dirty && <small>接口「{draft?.name}」尚未保存。导出与备份只包含已保存版本，调试值不会写入。</small>}
                   <button
                     className="text-button"
                     disabled={busy || sending}
@@ -735,29 +768,28 @@ export default function ApiWorkspace({
                 <button
                   key={row.id}
                   disabled={busy || sending}
-                  onClick={() =>
-                    void allowChange().then((allowed) => {
+                  onClick={() => {
+                    const target = state.projects.find(item => item.id === row.projectId);
+                    if (!target) { onNotice("此历史所属项目已删除。"); return; }
+                    const nextEnvironment = target.environments.find(item => item.id === row.environmentId)?.id ?? '';
+                    void allowChange(target, nextEnvironment).then((allowed) => {
                       if (!allowed) return;
-                      const target = state.projects.find(
-                        (item) => item.id === row.projectId,
-                      );
-                      if (!target) {
-                        onNotice("此历史所属项目已删除。");
-                        return;
-                      }
                       setProjectId(target.id);
                       changeDraft(structuredClone(target.endpoints.find(item => item.id === row.endpoint.id) || row.endpoint));
                       if (narrow) setDirectoryOpen(false);
                       setHistoryRequest(row);
-                      setEnvironmentId(row.environmentId);
+                      setEnvironmentId(nextEnvironment);
                       setView("debug");
-                    })
-                  }
+                    });
+                  }}
                 >
                   <strong>
                     {row.endpoint.method} · {row.status}
                   </strong>
                   <span>{row.endpoint.name}</span>
+                  <small>{row.environmentId
+                    ? state.projects.find(item => item.id === row.projectId)?.environments.find(item => item.id === row.environmentId)?.name || '原环境已删除，将使用项目默认环境'
+                    : '项目默认环境'} · 仅载入，不发送请求</small>
                   <small>{row.time}</small>
                   <code>{row.url}</code>
                 </button>
@@ -778,8 +810,8 @@ export default function ApiWorkspace({
                       await confirm({
                         title: "恢复上次保存前的整个 API 工作区？",
                         detail: <>
-                          <p>所有项目、接口与环境将回到上次保存前的版本。</p>
-                          <p>当前接口草稿和调试值将被替换。</p>
+                          <p>当前共 {state.projects.length} 个项目 · 版本 {state.revision}。全部接口与环境将回到上次保存前的版本。</p>
+                          <p>{dirty ? '未保存的接口「' + draft?.name + '」和' : '当前'}调试值将被替换。</p>
                           <small>恢复前的数据会保留为新备份。</small>
                         </>,
                         confirm: "恢复上次保存",
@@ -959,9 +991,7 @@ export default function ApiWorkspace({
                         aria-label="API当前环境"
                         value={environment?.id || ""}
                         disabled={sending}
-                        onChange={(event) =>
-                          setEnvironmentId(event.target.value)
-                        }
+                        onChange={(event) => void switchEnvironment(event.target.value)}
                       >
                         <option value="">项目默认</option>
                         {project.environments.map((item) => (

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { File, Files, Folder, FolderOpen, X } from 'lucide-react';
 import { TextInput } from './TextControl';
+import { useConfirmation } from './Confirmation';
 import { Modal, ModalCancel, ModalForm } from './project-components';
 import { fileShareRequest, type FileShare } from './planning-share-api';
 import { extendRoots } from './share-presentation';
@@ -19,6 +20,8 @@ export default function FileShareEditor({
   close: () => void;
   save: (value: unknown) => Promise<void>;
 }) {
+  const confirm = useConfirmation();
+  const [reviewing, setReviewing] = useState(false);
   const [draft, setDraft] = useState(editor.draft);
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +36,85 @@ export default function FileShareEditor({
   const remaining = 32 - roots.length;
   const port = Number(draft.port);
   const invalidPort = !Number.isInteger(port) || port < 1 || port > 65535;
-  const locked = choosing || busy;
+  const locked = choosing || busy || reviewing;
+  async function submit() {
+    const { roots: selected, ...settings } = draft;
+    const input = {
+      id: editor.id,
+      revision: editor.revision,
+      value: { ...settings, port, paths: selected.map((root) => root.path) },
+    };
+    setError('');
+    setReviewing(true);
+    try {
+      const impact = await fileShareRequest<{
+        roots: Draft['roots'];
+        added: Draft['roots'];
+        removed: Draft['roots'];
+        rotates: boolean;
+        portChanged: boolean;
+        running: boolean;
+        publishedChanged: boolean;
+      }>('preview', input);
+      const changesEntry = impact.rotates || impact.portChanged;
+      const changesAccess = changesEntry || impact.publishedChanged || enabled !== impact.running;
+      if (
+        ((editor.id && changesAccess) || (!editor.id && enabled && (lan || published))) &&
+        !(await confirm({
+          title: '核对共享范围与访问入口',
+          context: draft.name,
+          detail: (
+            <>
+              <p>
+                {impact.added.length || impact.removed.length
+                  ? '新增 ' + impact.added.length + ' 项 · 移除 ' + impact.removed.length + ' 项'
+                  : '共享项目未增删'}{' '}
+                · 共 {impact.roots.length} 项
+              </p>
+              {(impact.added.length > 0 || impact.removed.length > 0) && (
+                <details>
+                  <summary>核对变更路径</summary>
+                  <div className="disclosure-scroll" style={{ overflowWrap: 'anywhere' }}>
+                    {impact.added.map((row) => (
+                      <p key={'add' + row.path}>新增 {row.path}</p>
+                    ))}
+                    {impact.removed.map((row) => (
+                      <p key={'drop' + row.path}>移除 {row.path}</p>
+                    ))}
+                  </div>
+                </details>
+              )}
+              <p>
+                {enabled
+                  ? (lan ? '持有完整链接的局域网用户可直接下载' : '独立链接仅此设备可用') + ' · 端口 ' + port
+                  : '仅保存配置，停止直连及访客访问。'}
+              </p>
+              {editor.id && (
+                <p>
+                  {impact.rotates
+                    ? '共享范围或直连权限已变化，旧直连链接将失效。'
+                    : impact.portChanged
+                      ? '端口改变，需重新分发直连地址。'
+                      : enabled
+                        ? '原直连地址不变。'
+                        : '再次启动后原直连地址仍可使用。'}
+                </p>
+              )}
+              <p>{published ? '启动并开放工作台栏目后，获准访客可以下载。' : '不发布到访客工作台。'}</p>
+              {impact.running && changesAccess && <p>进行中的下载可能中断，请通知使用者从有效入口重试。</p>}
+            </>
+          ),
+          confirm: enabled ? '保存并启用' : '仅保存配置',
+        }))
+      )
+        return;
+      await save({ ...input, reviewedRoots: impact.roots });
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setReviewing(false);
+    }
+  }
 
   // The native picker disables the fieldset, so the browser drops its focus.
   // Restore it after React has re-enabled the buttons and rendered any new roots.
@@ -98,13 +179,7 @@ export default function FileShareEditor({
         onSubmit={(event) => {
           event.preventDefault();
           if (locked || !roots.length) return;
-          const { roots: selected, ...settings } = draft;
-          setError('');
-          void save({
-            id: editor.id,
-            revision: editor.revision,
-            value: { ...settings, port: Number(settings.port), paths: selected.map((root) => root.path) },
-          }).catch((failure) => setError(failure.message));
+          void submit();
         }}
       >
         <div className="planning-form-grid">
@@ -137,11 +212,22 @@ export default function FileShareEditor({
         <fieldset className="pl-field-group" disabled={locked}>
           <legend>共享范围 · {roots.length} / 32</legend>
           <div className="planning-actions">
-            <button ref={add} type="button" className="pl-button" disabled={!remaining} onClick={(event) => void choose(false, event.currentTarget)}>
+            <button
+              ref={add}
+              type="button"
+              className="pl-button"
+              disabled={!remaining}
+              onClick={(event) => void choose(false, event.currentTarget)}
+            >
               <Files size={16} />
               添加文件
             </button>
-            <button type="button" className="pl-button" disabled={!remaining} onClick={(event) => void choose(true, event.currentTarget)}>
+            <button
+              type="button"
+              className="pl-button"
+              disabled={!remaining}
+              onClick={(event) => void choose(true, event.currentTarget)}
+            >
               <FolderOpen size={16} />
               添加文件夹
             </button>
@@ -188,7 +274,7 @@ export default function FileShareEditor({
               checked={lan}
               onChange={(event) => change({ lan: event.target.checked })}
             />
-            允许局域网通过独立端口访问
+            允许持有完整链接的局域网用户直接下载
           </label>
           {lan && <p className="pl-meta">持有完整 HTTP 链接的人可以直接下载。</p>}
         </fieldset>
@@ -202,7 +288,7 @@ export default function FileShareEditor({
               checked={published}
               onChange={(event) => change({ published: event.target.checked })}
             />
-            发布到共享工作台，供获准访客下载
+            同时开放工作台栏目后，允许获准访客下载
           </label>
         </fieldset>
         {error && (

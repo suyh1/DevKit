@@ -89,13 +89,13 @@ export function ProjectReturn({ page }: { page: string }) {
   }}>返回项目 · {visit.name}</button>;
 }
 
-export function RelatedLink({ page, id, children, onOpen, project }: { project?: ProjectOrigin; page: WorkspaceModuleId; id?: string; children: ReactNode; onOpen?: () => void }) {
+export function RelatedLink({ page, id, children, onOpen, project }: { project?: ProjectOrigin; page: WorkspaceModuleId; id?: string; children: ReactNode; onOpen?: (button: HTMLButtonElement) => void }) {
   const guard = useWorkspaceGuard();
   if (!useActiveCatalog().hasWorkspace(page) && !builtInWorkspaces.has(page)) return null;
   return <button type="button" className="text-button" onClick={event => {
     if (!guard(page)) return;
     const opener = project?.opener ?? event.currentTarget;
-    onOpen?.();
+    onOpen?.(event.currentTarget);
     openWorkspaceLink(page, id);
     if (project) window.dispatchEvent(new CustomEvent<ProjectVisit>('devkit-project-visit', {
       detail: { ...project, opener, destination: location.hash },

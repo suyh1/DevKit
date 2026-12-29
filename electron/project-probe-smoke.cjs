@@ -107,6 +107,11 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     for (const type of ['keyDown', 'keyUp']) window.webContents.sendInputEvent({ type, keyCode: 'Escape' });
     await wait(`!document.querySelector('.pc-probe-result')`);
     assert.equal(calls.length, 1, 'Reviewing a result must not send another request');
+    await js(`document.querySelector('[data-motion-key=p0] .pc-probe').click()`);
+    await wait(`!!document.querySelector('.pc-probe-result[data-pinned=true] button')`);
+    assert.equal(calls.length, 1, 'Touching an existing result only opens details');
+    await js(`document.querySelector('[data-motion-key=p0] .pc-probe').click()`);
+    await wait(`!document.querySelector('.pc-probe-result')`);
     assert.deepEqual(await layout(), initial);
     await js(`document.querySelector('.pc-refresh').click()`);
     await wait(`!document.querySelector('.pc-probe[data-state],.pc-busy')`);
@@ -158,6 +163,13 @@ module.exports = async function checkManualProbes(window, fixture, output) {
     await layout();
     await checkTips(25);
     await fs.writeFile(path.join(output, 'project-probe-narrow.png'), (await window.webContents.capturePage()).toPNG());
+    await js(`document.querySelector('.pc-probe-progress .text-button').click()`);
+    await wait(`document.querySelector('.pc-bulk-review[open]')?.textContent.includes('HTTP 503')`);
+    await js(`document.querySelector('.pc-bulk-review li button').click()`);
+    await wait(`document.querySelector('.pc-bulk-review[open] li [role=status]')?.textContent.includes('复查 · 异常 · HTTP 503')`);
+    assert.equal(calls.length, 50, 'Recheck sends exactly one request');
+    await js(`document.querySelector('.pc-bulk-review[open] > header button').click()`);
+    await wait(`!document.querySelector('.pc-bulk-review[open]')`);
     await js(`document.querySelector('.pc-profile-switch').click()`);
     await wait('!!document.querySelector(".pc-profile-dialog[open] .pc-profile")');
     await js(`[...document.querySelectorAll('.pc-profile-dialog[open] .pc-profile')].find(e=>e.textContent.includes('探活配置 B')).click()`);

@@ -209,7 +209,7 @@ function JarForm({ active, instance, seed, state, close, saved, initialHost }: {
   }
   return <dialog ref={dialog} className="jar-dialog jar-instance-editor" aria-labelledby={heading} onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); void cancel(); }} onKeyDown={event => { if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('dialog') === event.currentTarget && !(event.target instanceof HTMLOptionElement)) { event.preventDefault(); event.stopPropagation(); void cancel(); } }}>
     <header><div><h2 id={heading}>{instance ? '编辑服务' : '添加服务'}</h2>
-      {instance && <small>{host} · {instance.name}</small>}</div><button className="icon-button" aria-label="关闭服务设置" disabled={busy} onClick={() => void cancel()}><X size={18} /></button></header>
+      <small>目标主机 · {host}{instance && ' · ' + instance.name}</small></div><button className="icon-button" aria-label="关闭服务设置" disabled={busy} onClick={() => void cancel()}><X size={18} /></button></header>
     <form onFocusCapture={event => {
       if (event.target.matches('input, textarea, select') && event.target.closest('dialog') === dialog.current) lastField.current = event.target;
     }} onClickCapture={event => {
@@ -251,6 +251,7 @@ function JarForm({ active, instance, seed, state, close, saved, initialHost }: {
         {draft.kind === 'npm' && checksAvailable && <RuntimeProbe key={JSON.stringify([hostId, searchPath, draft.nodePath])} label="检测 Node.js 和 npm" disabled={!allowControl} check={() => jarRequest<ProbeLine[]>('detect-npm', { hostId, searchPath, nodePath: supportsNodePath ? draft.nodePath : undefined })} />}
         {draft.kind !== 'jar' && !checksAvailable && <p className="jar-help">升级目标主机的 DevKit 后即可在此表单检测。</p>}
         {draft.kind === 'npm' && <label>npm 启动脚本<span className="jar-path-input"><select required value={draft.script} onChange={e => patch({ script: e.target.value })}><option value="">选择脚本</option>{scripts.map(name => <option key={name}>{name}</option>)}</select><button type="button" className="secondary-button" disabled={!draft.workDir} onClick={() => void task(() => readScripts(draft.workDir))}>读取脚本</button></span></label>}
+        {draft.kind === 'npm' && draft.workDir && !draft.script && <p className="jar-help">{scripts.length ? '请选择此项目的启动脚本。' : '项目目录已更改，请点击「读取脚本」核对可用的启动命令。'}</p>}
         {draft.kind === 'npm' && draft.script && <p className="jar-help">启动命令 <code>{draft.script === 'start' ? 'npm start' : 'npm run ' + draft.script}</code></p>}
         <details className="jar-setting-section jar-parameters">
           <summary>启动参数<small>{parameters ? parameters + ' 项' : '未设置'}</small></summary>
@@ -482,8 +483,9 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
       return;
     }
     if (linkedRow.current) {
-      const target = linkedRow.current.querySelector('[data-service-output]') ?? linkedRow.current;
+      const target = linkedRow.current.querySelector<HTMLElement>('[data-service-output]:enabled') ?? linkedRow.current;
       target.scrollIntoView({ block: 'center', inline: 'nearest' });
+      if (!document.querySelector('dialog[open]')) target.focus({ preventScroll: true });
       handledLink.current = linked;
     }
   }, [active, linked, linkStatus, state, query, listHost, page, stateFilter, folded, kind]);
@@ -695,8 +697,13 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
 
     {form && state && <JarForm active={active} seed={formSeed} instance={form === 'new' ? undefined : form} state={state} close={closeForm} saved={saved} initialHost={selectedListHost || ''} />}
     {projectService && <ServiceProjects service={projectService} close={() => setProjectService(null)} />}
-    {configService && canEdit(configService) && <ConfigFilesDialog item={{ ...configService, path: serviceLocation(configService) }} editable close={() => setConfigService(null)} />}
-    {replacement && <JarReplaceDialog item={replacement} canRestore={!!(replacement.hostId ? targetGroup(state?.groups, replacement.hostId)?.backupRestore : state?.backupRestore)} host={targetGroup(state?.groups, replacement.hostId)?.name || (remoteAccess() ? '共享主机' : '本机')} close={() => { setReplacement(null); void task(refresh); }} />}
+    {configService && canEdit(configService) && <ConfigFilesDialog item={{ ...configService, path: serviceLocation(configService) }} editable
+      runtime={statusById.get(configService.id)} close={() => setConfigService(null)} />}
+    {replacement && canEdit(replacement) && canControl(replacement) && <JarReplaceDialog item={replacement}
+      status={statusById.get(replacement.id)}
+      supported={!!(replacement.hostId ? targetGroup(state?.groups, replacement.hostId)?.stagedReplacement : state?.stagedReplacement)}
+      logs={!readLogs || replacement.logMode === 'silent' ? undefined : () => { setReplacement(null); openViewer(replacement.id); void task(refresh); }}
+      canRestore={!!(replacement.hostId ? targetGroup(state?.groups, replacement.hostId)?.backupRestore : state?.backupRestore)} host={targetGroup(state?.groups, replacement.hostId)?.name || (remoteAccess() ? '共享主机' : '本机')} close={() => { setReplacement(null); void task(refresh); }} />}
     {startup && <JarStartupDialog item={startup} control={canControl(startup)} platform={targetGroup(state?.groups, startup.hostId)?.platform ?? state?.platform ?? ''} close={() => setStartup(null)} />}
   </section>;
 }

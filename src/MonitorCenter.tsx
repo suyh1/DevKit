@@ -40,6 +40,14 @@ const empty = (): MonitorConfig => ({
   maintenance: null,
 });
 
+import { rememberVisit, incidentReturn, type IncidentVisit } from './incident-visit';
+function notificationHost(value: string) {
+  try {
+    return new URL(value).host;
+  } catch {
+    return '请检查地址';
+  }
+}
 export default function MonitorCenter({ active = true, focus }: { active?: boolean; focus?: { id: string } }) {
   const statusSeconds = usePerformanceMode() ? 15 : 5;
   const [data, setData] = useState<MonitorState | null>(null),
@@ -94,6 +102,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
   const [details, setDetails] = useState(false);
   const restoreCard = useRef<HTMLButtonElement | null>(null);
   function selectMonitor(id: string, trigger?: HTMLButtonElement, at?: string) {
+    setFilter(filter);
     restoreOffset.current = listRef.current?.scrollTop ?? 0;
     restoreCard.current =
       trigger ??
@@ -109,6 +118,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     });
   }
   function returnToCard() {
+    if (!visible.some((row) => row.id === selected)) setLeftList(selected);
     setDetails(false);
     requestAnimationFrame(() => {
       const card = restoreCard.current?.isConnected
@@ -124,11 +134,48 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     operate = canOperateMonitor();
   const reading = useRef<Promise<void> | undefined>(undefined);
   const known = useRef<string | undefined>(undefined);
-  const linked = useWorkspaceResource('monitor');
+  const resource = useWorkspaceResource('monitor');
+  const lastLink = useRef(resource);
+  if (active) lastLink.current = resource;
+  const linked = active ? resource : lastLink.current;
+  const [away, setAway] = useState(false);
+  const visiting = useRef<IncidentVisit | undefined>(undefined);
+  function onVisit(button: HTMLButtonElement, item: { at: string; logJar?: string; name: string; id: string }) {
+    visiting.current = rememberVisit({
+      target: new WeakRef(button),
+      source: linked,
+      resource: 'incident:' + Date.parse(item.at) + ':' + item.logJar,
+      name: item.name,
+      id: item.id,
+    });
+  }
+  useEffect(() => {
+    if (!active && visiting.current) setAway(true);
+  }, [active]);
+  const [leftList, setLeftList] = useState('');
+
   const tcpLink = linked === 'tcp-check' || linked?.startsWith('tcp-check/');
   const sourceFilter = linked?.startsWith('source:') ? linked : undefined;
   const guard = useWorkspaceGuard();
   useEffect(() => {
+    if (active && away) {
+      setAway(false);
+      const origin = visiting.current;
+      visiting.current = undefined;
+      if (incidentReturn(origin?.resource) === origin) rememberVisit();
+      if (origin && origin.source === linked) {
+        requestAnimationFrame(() => {
+          const target = origin.target.deref();
+          if (!target?.isConnected) {
+            setLeftList(origin.id);
+            return;
+          }
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'nearest' });
+        });
+        return;
+      }
+    }
     const id = linked || focus?.id;
     if (active && id && !tcpLink) {
       setCategory('all');
@@ -257,7 +304,9 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
     }
     const frame = requestAnimationFrame(() => {
       const button =
-        listRef.current?.querySelector<HTMLButtonElement>(`[data-monitor="${CSS.escape(keepSelection)}"] .monitor-card-select`) ??
+        listRef.current?.querySelector<HTMLButtonElement>(
+          `[data-monitor="${CSS.escape(keepSelection)}"] .monitor-card-select`,
+        ) ??
         listRef.current?.querySelector<HTMLButtonElement>('.monitor-card-select') ??
         addRef.current;
       button?.focus({ preventScroll: true });
@@ -325,6 +374,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
       aria-label="趋势时间范围"
       value={minutes}
       onChange={(e) => {
+        setFilter(filter);
         setMinutes(Number(e.target.value));
         setChoice(undefined);
       }}
@@ -343,6 +393,17 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
         triggerClassName="icon-button"
         trigger={<Ellipsis size={16} />}
       >
+        {operate && (
+          <button
+            type="button"
+            className="text-button"
+            disabled={busy || item.checking || !item.enabled || item.state === 'maintenance' || !!item.runRestriction}
+            onClick={() => void action('check', { id: item.id })}
+          >
+            <RefreshCw size={15} />
+            <span style={{ overflowWrap: 'anywhere' }}>检测 {item.name}</span>
+          </button>
+        )}
         {operate && (
           <button
             className="text-button"
@@ -380,7 +441,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
       </ActionPopover>
     );
   }
-  const checkButton = operate && current && (
+  const checkButton = operate && inspected && (
     <MotionButton
       type="button"
       className="secondary-button"
@@ -469,7 +530,13 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
         </div>
         <div className="monitor-actions">
           {!inspected && !!related?.length && (
-            <button className="secondary-button" onClick={() => setAllEvents(true)}>
+            <button
+              className="secondary-button"
+              onClick={() => {
+                setFilter(filter);
+                setAllEvents(true);
+              }}
+            >
               <History size={15} />
               事件与记录
             </button>
@@ -496,6 +563,25 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
         <p className="pc-error" role="alert">
           {error}
         </p>
+      )}
+      {leftList && (
+        <div role="status" className="monitor-note">
+          {related?.find((item) => item.id === leftList)?.name || '原监控'} 已离开当前列表或事件页。
+          {related?.some((item) => item.id === leftList) && (
+            <button
+              className="text-button"
+              onClick={() => {
+                reveal(related.find((item) => item.id === leftList));
+                setLeftList('');
+              }}
+            >
+              查看该监控
+            </button>
+          )}
+          <button className="text-button" onClick={() => setLeftList('')}>
+            关闭提示
+          </button>
+        </div>
       )}
       {sourceFilter && (
         <div className="monitor-note">
@@ -530,7 +616,10 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
             visible={visible}
             current={current}
             minutes={minutes}
-            events={() => setAllEvents(true)}
+            events={() => {
+              setFilter(filter);
+              setAllEvents(true);
+            }}
             inspect={(item, at) => selectMonitor(item.id, undefined, at)}
             selectedAt={selectedAt}
             select={selectSample}
@@ -543,7 +632,14 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
                 </button>
               ))}
             </div>
-            <select aria-label="目标排序" value={sort} onChange={(e) => setSort(e.target.value)}>
+            <select
+              aria-label="目标排序"
+              value={sort}
+              onChange={(e) => {
+                setFilter(filter);
+                setSort(e.target.value);
+              }}
+            >
               <option value="recent">{filter === 'down' ? '最近发生' : '默认顺序'}</option>
               <option value="duration">持续最久</option>
               <option value="name">名称排序</option>
@@ -555,7 +651,10 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
                 aria-label="搜索监控"
                 placeholder="查找监控目标"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setFilter(filter);
+                  setSearch(e.target.value);
+                }}
               />
             </label>
             <ActionPopover
@@ -573,7 +672,14 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
               <label>趋势时间范围{range}</label>
               <label>
                 检测类型
-                <select aria-label="筛选检测类型" value={category} onChange={(e) => setCategory(e.target.value)}>
+                <select
+                  aria-label="筛选检测类型"
+                  value={category}
+                  onChange={(e) => {
+                    setFilter(filter);
+                    setCategory(e.target.value);
+                  }}
+                >
                   <option value="all">所有类型</option>
                   <option value="http">HTTP / HTTPS</option>
                   <option value="tcp">TCP 端口</option>
@@ -583,6 +689,9 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
               <button
                 className="text-button"
                 onClick={() => {
+                  changeFilter('all');
+                  setSort('recent');
+                  setChoice(undefined);
                   setMinutes(35);
                   setCategory('all');
                   setSearch('');
@@ -598,6 +707,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
             page={cards.page}
             pages={cards.pages}
             onPage={(number) => {
+              setFilter(filter);
               cards.onPage(number);
               setSelected('');
               if (listRef.current) listRef.current.scrollTop = 0;
@@ -628,6 +738,11 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
                     ? '调整关键词或状态筛选。'
                     : '添加 HTTP 或 TCP 检测，也可关联已有项目入口和服务健康地址。'}
           </p>
+          {filter !== 'all' && !!related?.length && (
+            <button className="secondary-button" onClick={() => changeFilter('all')}>
+              在全部状态中查找
+            </button>
+          )}
           {edit && !related?.length && (
             <button ref={addRef} className="run-button" onClick={addMonitor}>
               <Plus size={15} />
@@ -716,6 +831,11 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
                   {selectedAt && !samples.some((s) => s.at === selectedAt) && (
                     <p role="status">
                       所选事件在 {time(selectedAt)}，当前区间没有对应采样。
+                      {samples.length > 0 && (
+                        <>
+                          当前采样从 {time(samples[0].at)} 到 {time(samples.at(-1)!.at)}。
+                        </>
+                      )}
                       {minutes !== 0 && (
                         <button className="text-button" onClick={() => setMinutes(0)}>
                           展开最近 60 次
@@ -724,10 +844,16 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
                     </p>
                   )}
                   <Latency key={current.id} samples={samples} selectedAt={selectedAt} select={selectSample} />
-                  <SampleBars key={current.id + '-' + minutes} samples={samples} selectedAt={selectedAt} select={selectSample} />
+                  <SampleBars
+                    key={current.id + '-' + minutes}
+                    samples={samples}
+                    selectedAt={selectedAt}
+                    select={selectSample}
+                  />
                 </div>
                 <div className="monitor-dossier">
                   <MonitorEvents
+                    onVisit={onVisit}
                     targets={[current]}
                     selectedAt={selectedAt}
                     inspect={(event) => {
@@ -775,7 +901,12 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
         {allEvents && (
           <Modal active={active} title="事件与记录" close={() => setAllEvents(false)}>
             <p>当前筛选 · {visible.length} 个目标</p>
-            <MonitorEvents targets={visible} all inspect={(event) => selectMonitor(event.id, undefined, event.at)} />
+            <MonitorEvents
+              onVisit={onVisit}
+              targets={visible}
+              all
+              inspect={(event) => selectMonitor(event.id, undefined, event.at)}
+            />
           </Modal>
         )}
       </MotionPresence>
@@ -804,7 +935,7 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
                   </span>
                   <ModalCancel />
                   <MotionButton className="run-button" busy={busy} disabled={busy || frozen}>
-                    {draft.enabled ? '保存并启用' : '仅保存'}
+                    {draft.enabled ? '保存并启用' : '保存为暂停'}
                   </MotionButton>
                 </footer>
               }
@@ -903,9 +1034,10 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
                     }
                   >
                     <option value="">自定义地址</option>
-                    {draft.source && !sources.some((item) => JSON.stringify(item.source) === JSON.stringify(draft.source)) && (
-                      <option value={JSON.stringify(draft.source)}>当前关联（来源未开放或已删除）</option>
-                    )}
+                    {draft.source &&
+                      !sources.some((item) => JSON.stringify(item.source) === JSON.stringify(draft.source)) && (
+                        <option value={JSON.stringify(draft.source)}>当前关联（来源未开放或已删除）</option>
+                      )}
                     {sources.map((item) => (
                       <option key={JSON.stringify(item.source)} value={JSON.stringify(item.source)}>
                         {item.label}
@@ -1093,7 +1225,9 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
                           required
                           type="url"
                           value={draft.webhook.url}
-                          onChange={(event) => setDraft({ ...draft, webhook: { ...draft.webhook!, url: event.target.value } })}
+                          onChange={(event) =>
+                            setDraft({ ...draft, webhook: { ...draft.webhook!, url: event.target.value } })
+                          }
                           placeholder="https://example.com/webhook"
                         />
                       </Field>
@@ -1134,7 +1268,21 @@ export default function MonitorCenter({ active = true, focus }: { active?: boole
                 />
                 保存后启用定时检测
               </label>
-              <p className="monitor-form-hint">检测在主机上运行。暂停和维护期间不产生样本。</p>
+              <p className="monitor-form-hint">
+                {draft.name || '未命名监控'} ·{' '}
+                {draft.source
+                  ? editName || '关联来源待核对'
+                  : draft.type === 'tcp'
+                    ? draft.host + ':' + draft.port
+                    : notificationHost(draft.url)}{' '}
+                · 由主机每 {draft.interval} 秒检测。
+                {acceptsContent
+                  ? '预期 HTTP ' + draft.status + (draft.contentRule ? ' 并核对内容' : '')
+                  : '按目标连接状态判断'}
+                。连续失败 {draft.failures} 次判定故障。
+                {start && end ? '维护 ' + start + ' 至 ' + end : '未设置维护期'} ·{' '}
+                {draft.webhook ? '通知 ' + notificationHost(draft.webhook.url) : '不发送通知'}。暂停和维护期间不产生样本。
+              </p>
             </ModalForm>
           </Modal>
         )}

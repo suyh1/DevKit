@@ -87,7 +87,7 @@ export default function LogPane({
   regex: boolean;
   level: string;
   redact: boolean;
-  exportLog?: () => void;
+  exportLog?: (snapshot?: string) => void;
   close: () => void;
   visible: boolean;
   maximize?: () => void;
@@ -180,8 +180,9 @@ export default function LogPane({
   function clear() {
     previousView.current.clear();
     setBaseline(stream?.received || 0);
+    setFiltered('');
     setNotice('');
-    setStream((old) => ({ id: source.id, ...old, text: '', notice: '仅清空本页显示，接收游标保留。' }));
+    setStream((old) => ({ id: source.id, ...old, text: '', notice: '仅清空此窗显示，接收游标保留。' }));
   }
   useEffect(() => {
     const text = stream?.text || '';
@@ -329,7 +330,8 @@ export default function LogPane({
     }
   }
   const label = redact ? '已脱敏' : '原始内容';
-  const title = holding ? '继续跟随' : '暂停跟随';
+  const title = holding ? '继续跟随此窗' : '暂停此窗滚动，仍接收日志';
+  const lines = filtered ? filtered.split('\n').length - Number(filtered.endsWith('\n')) : 0;
   return (
     <section
       className="log-pane"
@@ -342,7 +344,7 @@ export default function LogPane({
       <header>
         <div className="log-pane-title" title={[source.hostName, source.name, source.path].filter(Boolean).join(' · ')}>
           <Radio size={15} data-live={tracking && !holding && !stream?.error} />
-          <strong>{logStem(source.name)}</strong>
+          <strong>{source.hostName && source.hostName + ' · '}{logStem(source.name)}</strong>
           <small>{file || (source.mode === 'console' ? '控制台' : '来源不可用')}</small>
         </div>
         <button
@@ -374,7 +376,7 @@ export default function LogPane({
         >
           <strong>{source.name}</strong>
           <small>
-            {source.hostName}
+            {source.hostName || (window.devkitLogs ? '本机' : '共享主机')} · {stream?.checkedAt ? new Date(stream.checkedAt).toLocaleString() : '尚未读取'}
             {source.path && <code>{source.path}</code>}
           </small>
           {canHistory && (
@@ -397,9 +399,9 @@ export default function LogPane({
             <ArrowDown size={14} />
             回到底部
           </button>
-          <button className="text-button" title="清空本页显示" onClick={clear}>
+          <button className="text-button" title="清空此窗显示" onClick={clear}>
             <Eraser size={14} />
-            清空本页显示
+            清空此窗显示
           </button>
           <button
             className="text-button"
@@ -416,15 +418,33 @@ export default function LogPane({
             复制筛选结果 · {label}
           </button>
           {exportLog && canExportLogs() && (
-            <button
-              className="text-button"
-              title="导出近期内容（不应用筛选）"
-              aria-label={`导出近期内容 ${source.name}（不应用筛选，${label}）`}
-              onClick={exportLog}
-            >
-              <Download size={14} />
-              另存近期日志内容<small>不应用筛选 · {label}</small>
-            </button>
+            <>
+              <button
+                type="button"
+                className="text-button"
+                aria-label={'另存当前筛选结果 ' + source.name + ' ' + lines + ' 行 ' + label}
+                disabled={updating || !!filterError || !filtered}
+                onClick={() => exportLog(filtered)}
+              >
+                <Download size={14} />
+                另存当前筛选结果
+                <small>
+                  {updating ? '正在更新筛选…' : lines + ' 行'} · {label}
+                </small>
+              </button>
+              <button
+                className="text-button"
+                title="导出近期内容（不应用筛选）"
+                aria-label={`导出近期内容 ${source.name}（不应用筛选，${label}）`}
+                onClick={() => exportLog()}
+              >
+                <Download size={14} />
+                重新读取近期日志
+                <small>
+                  不应用筛选 · {source.mode === 'file' ? '最多 1 MiB' : '控制台近期输出'} · {label}
+                </small>
+              </button>
+            </>
           )}
           {!detached && (
             <>
@@ -474,7 +494,14 @@ export default function LogPane({
         }}
         tabIndex={0}
       >
-        <LogText text={filterError ? '' : filtered || (stream ? '暂无匹配的日志行。' : '正在连接来源…')} />
+        <LogText
+          text={
+            filterError
+              ? ''
+              : filtered ||
+                (stream ? '暂无匹配的日志行。' : !source.instanceId ? '来源不可用，请重新选择。' : !tracking ? '接收已暂停，继续接收后重新读取。' : '正在连接来源…')
+          }
+        />
       </pre>
       <footer>
         <span className="log-pane-status" role="status" title={notice || stream?.notice}>

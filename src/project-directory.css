@@ -219,7 +219,16 @@
 .pc-delete-list li { margin:4px 0; overflow-wrap:anywhere; }
 .pc-confirmation-description { font-size:14px; line-height:1.65; overflow-wrap:anywhere; }
 .pc-confirmation-description small { color:var(--muted); font-size:13px; }
-.project-directory .pc-probe-progress { top:60px; left:16px; }
+.project-directory .pc-content > .pc-probe-progress {
+  position:relative; inset:auto; max-width:100%; flex:none; box-shadow:none; z-index:auto;
+  padding:5px 10px; gap:6px; width:100%;
+}
+.project-directory .pc-probe-progress > div:not(.task-beam) { flex:1; }
+.project-directory .pc-probe-result[data-pinned=true] { pointer-events:auto; flex-wrap:wrap; }
+.project-directory .pc-probe-result[data-pinned=true] > span { overflow:auto; }
+.pc-bulk-review footer { flex-wrap:wrap; }
+.pc-bulk-review .pc-delete-list { overscroll-behavior:contain; }
+.pc-bulk-review .pc-delete-list li { padding-block:4px; }
 .project-directory .pc-content > :is(.pc-directory-toolbar,.pc-selection,.pc-missing-variables,.pc-empty) { flex:none; }
 .project-directory .pc-content > .pc-missing-variables { margin:0; max-height:24cqb; overflow:auto; }
 .project-directory .pc-content > .pc-empty { margin:0; padding:clamp(22px,4cqi,65px) 14px; }

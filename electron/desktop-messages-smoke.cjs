@@ -273,8 +273,10 @@ async function verifyRemote(window, output) {
     await run(remote, 'document.querySelector("a").click()');
     const navigationPrompt = await note();
     await wait(() => navigationPrompt.isVisible());
+    await wait(() => navigationPrompt.webContents.isFocused());
     app.quit();
     assert.equal(await run(navigationPrompt, 'document.querySelector(".confirm-dialog h2").textContent'), '离开远程工作台？');
+    await wait(() => navigationPrompt.webContents.isFocused() && run(navigationPrompt, 'document.hasFocus()'));
     navigationPrompt.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     await wait(() => navigationPrompt.isDestroyed());
     assert.equal(remote.webContents.getURL(), originalUrl);

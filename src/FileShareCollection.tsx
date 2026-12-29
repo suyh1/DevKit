@@ -66,12 +66,15 @@ function State({ item }: { item: FileShare }) {
         <i />
         {shareStatus(item)}
       </span>
-      <span title="发布由访客访问权限控制，服务运行时可用">{item.published ? '已发布' : '未发布'}</span>
+      <span title="发布由访客访问权限控制，服务运行时可用">
+        {item.published ? (item.running ? '已发布 · 需授权' : '已设为发布 · 待启动') : '未发布'}
+      </span>
     </span>
   );
 }
 function ShareDetail({ item, actions, close }: { item: FileShare; actions: Actions; close: () => void }) {
   const launch = item.running && item.links[0];
+  const lanAddress = item.lan && item.links.find((link) => !localLink(link));
   return (
     <section className="pl-surface pl-share-detail">
       <header>
@@ -107,7 +110,13 @@ function ShareDetail({ item, actions, close }: { item: FileShare; actions: Actio
           <h2>{item.name}</h2>
           <code>{launch ? new URL(launch).host : `端口 ${item.port}`}</code>
           {launch && (
-            <button className="pl-button" type="button" disabled={actions.busy} title={launch} onClick={() => actions.open(item)}>
+            <button
+              className="pl-button"
+              type="button"
+              disabled={actions.busy}
+              title={launch}
+              onClick={() => actions.open(item)}
+            >
               <ArrowUpRight size={16} />
               打开网页
             </button>
@@ -122,6 +131,18 @@ function ShareDetail({ item, actions, close }: { item: FileShare; actions: Actio
             {item.lan ? '局域网直连' : '仅本机直连'} · {item.running ? '只读下载' : '启动后才可访问'}
           </small>
         </div>
+        {item.running &&
+          (lanAddress ? (
+            <button type="button" className="pl-button" onClick={() => actions.copy(lanAddress)}>
+              复制局域网链接 · {new URL(lanAddress).host}
+            </button>
+          ) : (
+            <p className="pl-meta">
+              {item.lan
+                ? '暂未获取局域网地址，请检查网络后刷新。'
+                : '独立链接仅此设备可用。如需其他设备直连，请编辑共享并允许局域网访问。'}
+            </p>
+          ))}
         {item.error && (
           <p className="pc-error" role="alert">
             {item.error}
@@ -335,7 +356,12 @@ export default function FileShareCollection({
       className="fs-browser"
       data-split={!!separate}
       onKeyDown={(event) => {
-        if (picked && event.key === 'Escape' && !event.defaultPrevented && !event.currentTarget.querySelector(':popover-open')) {
+        if (
+          picked &&
+          event.key === 'Escape' &&
+          !event.defaultPrevented &&
+          !event.currentTarget.querySelector(':popover-open')
+        ) {
           event.preventDefault();
           event.stopPropagation();
           close();

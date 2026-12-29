@@ -81,6 +81,13 @@ function simple(value: unknown) {
           .join(",")
       : scalar(value);
 }
+export function apiServer(endpoint: Pick<ApiEndpoint, 'server'>, values: Map<string, string>) {
+  const base = fillApiVariables(endpoint.server || values.get('baseUrl') || '', values).replace(/\/+$/, '');
+  if (!base) throw new Error("请在项目或当前环境中填写服务地址。");
+  const parsedBase = new URL(base);
+  if (parsedBase.search || parsedBase.hash) throw new Error("服务地址不能包含Query或锚点。");
+  return base;
+}
 export function buildApiRequest(
   project: ApiProject,
   endpoint: ApiEndpoint,
@@ -93,14 +100,7 @@ export function buildApiRequest(
   });
   const values = apiVariables(project, environment),
     fill = (value: string) => fillApiVariables(value, values);
-  let base = fill(endpoint.server || values.get("baseUrl") || "").replace(
-    /\/+$/,
-    "",
-  );
-  if (!base) throw new Error("请在项目或当前环境中填写服务地址。");
-  const parsedBase = new URL(base);
-  if (parsedBase.search || parsedBase.hash)
-    throw new Error("服务地址不能包含Query或锚点。");
+  const base = apiServer(endpoint, values);
   let pathname = endpoint.path;
   const query = new URLSearchParams(),
     headers: Record<string, string> = Object.create(null),
