@@ -353,6 +353,8 @@ test('signed updates are independent, atomic, process-visible, compatible and ve
   assert.deepEqual(record.proof, receipt(next.item));
   assert.deepEqual(record.rollback.proof, receipt(first.item));
   assert.match(await runPluginCommand(cli,['rollback','sketch']),/回退至 v1.1.0.*跳过 v1.1.1/);
+  await cli.importFile(first.archive,await cli.previewImport(first.archive));
+  assert.equal(host.list()[0].skipVersion,'1.1.1');
   assert.match(await runPluginCommand(host,['update']),/跳过 sketch v1.1.1/);
   assert.equal(host.current('sketch').version,'1.1.0');
   assert.match(await runPluginCommand(cli,['update','sketch']),/1.1.1/);

@@ -526,7 +526,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     // A signed marker can describe an inactive provider, but must never
     // supply an installed revision or grant execution before file checks.
     if (deferDisabled && data?.status === 'disabled' && marked) return {
-      marked, metadata: {status:'disabled', preference:'disabled', verificationPending:true,
+      marked, metadata: {status:'disabled', preference:'disabled', verificationPending:true, installedConsent:marked.service?.consent,
         recordedSha256:data.sha256, recordedVersion:marked.version},
     };
     const installed = usable(marked, data?.files);
@@ -534,7 +534,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const rollback = retained && installed && retained.publisher === installed.publisher &&
       retained.logicalId === installed.logicalId && compareVersion(retained.version,installed.version)<0 ? usable(retained,data.rollback.files) : undefined;
     const status = !data ? 'available' : installed ? data.status : 'incompatible';
-    const metadata = { status, ...(rollback && { rollbackVersion:rollback.version, rollbackPermissions:rollback.permissions }),
+    const metadata = { status, installedConsent:installed?.service?.consent, ...(rollback && { rollbackVersion:rollback.version, rollbackPermissions:rollback.permissions }),
       ...(installed && data.rollback && !rollback && {rollbackProblem:'上一版文件缺失或已损坏，当前版本仍可用。'}),
       ...(data && !recordedEntry({id:plugin.id},data) && {recordOnly:true}),
       ...(installed && typeof data.skipVersion==='string' && {skipVersion:data.skipVersion}), preference: data?.status === 'incompatible' ? undefined : data?.status,
@@ -1084,9 +1084,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       await ensureIdle(control);
       // Repair, update and reimport never override an explicit disable. CLI installs
       // without a confirmation keep any dormant schedules paused until 'enable'.
-      const disabled = previous?.status === 'disabled' || (!!plugin.service?.consent &&
-        metadata.status !== 'enabled' && expected && expected.confirmSchedule !== true);
+      const newService=!!plugin.service?.consent && !installed?.service?.consent;
+      const disabled = previous?.status === 'disabled' ||
+        (newService && (expected || previous) && expected?.confirmSchedule !== true);
       if (!disabled) checkDependencies(plugin.id,plugin);
+      else if (metadata.status==='enabled') checkDependencies(plugin.id);
       const temp = await mkdtemp(path.join(control, '.install-'));
       const backup = path.join(control, '.previous-' + randomUUID());
       let moved = false, replaced = false;
@@ -1100,6 +1102,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         await move(temp, dest);
         replaced = true;
         const record = { sha256: plugin.sha256, proof, files, status: disabled ? 'disabled' : 'enabled' };
+        if (previous?.sha256===plugin.sha256 && typeof previous.skipVersion==='string') record.skipVersion=previous.skipVersion;
         if (installed && previous.sha256 !== plugin.sha256)
           record.rollback = {sha256:previous.sha256,proof:previous.proof,files:previous.files};
         if (previous?.rollback && previous.sha256===plugin.sha256 && signedEntry(plugin,previous.rollback)) record.rollback=previous.rollback;
@@ -1232,7 +1235,12 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       } else {
         const active = usable(signedEntry(plugin, previous), previous.files);
         if (!active) throw new Error('请安装与当前 DevKit 匹配的插件版本。');
-        if (action === 'enable') { checkSlots(active); checkDependencies(id,active); }
+        if (action === 'enable') {
+          if (active.service?.consent && expected && expected.confirmSchedule!==true)
+            throw Error('请先确认本机已安装版本的后台任务影响。');
+          checkSlots(active);
+          checkDependencies(id,active);
+        }
         await atomicFile(marker(id), JSON.stringify({ ...previous, status: action === 'enable' ? 'enabled' : 'disabled' }));
       }
       notify();

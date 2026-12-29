@@ -64,8 +64,9 @@ export default function ConfigPluginReview({ snapshot, onOpen }: {
   const notices = new Map<string, string>();
   for (const plugin of plugins) {
     if (!affected.has(plugin.id)) continue;
-    const guide = plugin.installedGuide ?? plugin.configGuide;
-    const notice = [plugin.service?.consent?.enable, ...(guide ?? []).map(entry => entry.restoreNotice)].filter(Boolean).join(' ');
+    const guide = plugin.installedVersion ? plugin.installedGuide : plugin.configGuide;
+    const consent = plugin.installedVersion ? plugin.installedConsent : plugin.service?.consent;
+    const notice = [consent?.enable, ...(guide ?? []).map(entry => entry.restoreNotice)].filter(Boolean).join(' ');
     if (notice) notices.set(plugin.id, plugin.name + ' · ' + notice);
   }
   return <span className="config-plugin-review" role="group" aria-label={title}>

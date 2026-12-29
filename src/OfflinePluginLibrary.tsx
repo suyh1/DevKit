@@ -61,7 +61,7 @@ export function useLibraryPackages(packages: OfflinePackage[], registered: Offic
         continue;
       }
       const { status = 'available', installedVersion, installedSha256, preference, recordedSha256, recordedVersion,
-        skipVersion, recordOnly, listing } = installed.get(plugin.id) || {};
+        skipVersion, recordOnly, listing, installedConsent } = installed.get(plugin.id) || {};
       const different = installedSha256 && installedSha256 !== plugin.sha256;
       if (different && installedVersion && installedVersion.localeCompare(plugin.version, 'en', { numeric: true }) >= 0) {
         problems.push({ filename, problem: '本机已有相同或更高版本，请重新扫描。' });
@@ -70,7 +70,7 @@ export function useLibraryPackages(packages: OfflinePackage[], registered: Offic
       plugins.push({ ...plugin, filename, status, installedVersion, installedSha256, preference, recordedSha256, recordedVersion,
         // A verified mounted library can be newer than the host's online cache.
         listing: plugin.listing ?? listing,
-        skipVersion, recordOnly, updateAvailable: !!different, linkedUpdates: different ? plugin.linkedUpdates : undefined });
+        skipVersion, recordOnly, installedConsent, updateAvailable: !!different, linkedUpdates: different ? plugin.linkedUpdates : undefined });
     }
     return { plugins, problems };
   }, [packages, registered]);

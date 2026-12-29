@@ -71,4 +71,3 @@ export function planChanges(live,candidates,rollback=false) {
   }
   return plan;
 }
-

@@ -73,4 +73,3 @@ test('ten thousand linked packages avoid recursion and duplicated member arrays'
   assert.deepEqual(group.map(p=>p.id),updates.map(p=>p.id).sort());
   assert.equal(group[0],updates.at(-1));
 });
-

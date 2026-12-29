@@ -374,3 +374,31 @@ test('disconnect cancels an unfinished catalog read and drops the connection', {
   await assert.rejects(scan, /取消/);
   await closed.promise;
 });
+
+test('new background work requires consent and enable always uses the installed revision',async t=>{
+  const id='timer-sample';
+  const plain=await pack('1.0.0',{id},undefined,true);
+  const service=await pack('1.1.0',{id},undefined,true);
+  const later=await pack('1.2.0',{id},undefined,true);
+  const {store,put}=await fixture(t,plain.item);
+  const install=async(row,confirmSchedule)=>{
+    const file=await put(row.item.filename,row.bytes);
+    await put(libraryName,signedCatalog(row.item));
+    await store.importFile(file,{...await store.previewImport(file),confirmSchedule});
+  };
+  await install(plain);
+  assert.equal(store.has(id),true);
+  await install(service);
+  assert.equal(store.has(id),false);
+  await put(later.item.filename,later.bytes);
+  await put(libraryName,signedCatalog(later.item));
+  const row=(await store.scanOffline()).packages.find(p=>p.plugin?.version===later.item.version).plugin;
+  assert.equal(row.service,undefined);
+  assert.deepEqual(row.installedConsent,service.item.service.consent);
+  await assert.rejects(store.change(id,'enable',row),/后台任务/);
+  await store.change(id,'enable',{...row,confirmSchedule:true});
+  assert.equal(store.current(id).version,service.item.version);
+  await store.change(id,'rollback');
+  await install(service,true);
+  assert.equal(store.current(id).version,service.item.version);
+});

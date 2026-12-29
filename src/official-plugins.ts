@@ -22,6 +22,7 @@ export type LinkedPluginChange = {
 };
 export type OfficialPlugin = {
   listing?: PluginListing;
+  installedConsent?: NonNullable<OfficialPlugin['service']>['consent'];
   permissions?: PluginPermission[]; rollbackPermissions?: PluginPermission[];
   linkedUpdates?: LinkedPluginChange[]; linkedRollbacks?: LinkedPluginChange[];
   rollbackProblem?: string; skipVersion?: string; recordOnly?: boolean;

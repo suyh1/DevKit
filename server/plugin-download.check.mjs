@@ -5,6 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import http from 'node:http';
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -683,6 +685,128 @@ test('incremental updates replace only the verified upgrade and reuse unchanged 
   assert.deepEqual(requests, [catalogUrl]);
 });
 
+test('repeated upgrades retain one previous receipt and stable sync does not read history',async t=>{
+  const { store, root, config, latest, driver, pack } = await fixture(t);
+  const { folder } = await store.downloadAll(root);
+  const history = path.join(folder,'.catalogs');
+  const rounds = 32;
+  let prior = latest, maxBytes = 0;
+  let reads = 0;
+  const open = fs.open;
+  const spy = t.mock.method(fs,'open',(...args)=>{
+    if (String(args[0]).startsWith(history+path.sep) && path.basename(args[0]) === libraryName) reads++;
+    return open(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    for (let n = 1; n <= rounds; n++) {
+      const item = await pack(latest.id,latest.categoryName,'2.0.'+n);
+      config.publish(item,driver);
+      const result = await store.downloadAll(root);
+      assert.deepEqual(result.cleanupErrors,[]);
+      assert.equal(result.removed,1);
+      const dirs = await readdir(history);
+      assert.equal(dirs.length,1);
+      const bytes = await readFile(path.join(history,dirs[0],libraryName));
+      maxBytes = Math.max(maxBytes,bytes.length);
+      assert.deepEqual(hashes(catalogInventory(JSON.parse(bytes),publicKey).plugins),[prior.sha256]);
+      assert.deepEqual(await readdir(path.dirname(packagePath(folder,item))),[item.filename]);
+      prior = item;
+    }
+    assert.ok(reads > 0 && reads <= 3 * rounds);
+    const upgradeReads = reads;
+    reads = 0;
+    for (let n = 0; n < 3; n++) assert.equal((await store.downloadAll(root)).skipped,2);
+    assert.equal(reads,0);
+    assert.deepEqual(await readdir(path.join(folder,stagingName)),[]);
+    t.diagnostic(JSON.stringify({rounds,historyFiles:(await readdir(history)).length,maxBytes,upgradeReads,stableReads:reads}));
+  } finally { spy.mock.restore(); syncBuiltinESMExports(); }
+});
+
+test('superseded retries only reclaim verified owned staged files outside the active group',async t=>{
+  const { store, root, config, pack, files } = await fixture(t);
+  const drivers = version=>Promise.all(['win32-x64','linux-arm64'].map(platform=>
+    pack('socket-driver-'+platform,'驱动',version,{description:version})));
+  const old = await drivers('1.0.0');
+  config.publish(...old);
+  const { folder } = await store.downloadAll(root);
+  const staging = path.join(folder,stagingName);
+  const rounds = 16;
+  let last, maxBytes = 0;
+  for (let n = 1; n <= rounds; n++) {
+    const next = await drivers('2.0.'+n);
+    config.publish(...next);
+    config.respond = async url=>url.endsWith(next[1].filename) && new Response(null,{status:503});
+    const result = await store.downloadAll(root);
+    assert.equal(result.groups.retained,1);
+    assert.deepEqual(result.cleanupErrors,[]);
+    assert.deepEqual(await readdir(staging),[next[0].sha256+'.part']);
+    last = path.join(staging,next[0].sha256+'.part');
+    const bytes = await readFile(last);
+    assert.deepEqual(bytes,files.get(next[0].filename));
+    maxBytes = Math.max(maxBytes,bytes.length);
+  }
+  t.diagnostic(JSON.stringify({failedVersions:rounds,stagedFiles:(await readdir(staging)).length,maxBytes}));
+  const damaged = Buffer.alloc((await lstat(last)).size);
+  await writeFile(last,damaged);
+  const unknown = path.join(staging,old[0].sha256+'.part');
+  await writeFile(unknown,files.get(old[0].filename));
+  config.publish(...await drivers('3.0.0'));
+  config.respond = undefined;
+  assert.equal((await store.downloadAll(root)).groups.updated,1);
+  assert.deepEqual(await readFile(last),damaged);
+  assert.deepEqual(await readFile(unknown),files.get(old[0].filename));
+});
+
+test('a long sharing lease defers history cleanup, which drains in bounded batches after release',async t=>{
+  const { store, root, config, latest, driver, pack, files } = await fixture(t);
+  const { folder } = await store.downloadAll(root);
+  const history = path.join(folder,'.catalogs');
+  const address = await share(t,store,folder);
+  const index = await fetchLibraryIndex(address,undefined,publicKey);
+  const rounds = 12;
+  for (let n = 1; n <= rounds; n++) {
+    config.publish(await pack(latest.id,latest.categoryName,'2.0.'+n),driver);
+    const result = await store.downloadAll(root);
+    assert.equal(result.deferred,1);
+    assert.equal(result.removed,0);
+    if (n === 1) assert.deepEqual(await fetchLibraryPackage(address,latest.sha256,latest.size,index.snapshot),files.get(latest.filename));
+  }
+  assert.equal((await readdir(history)).length,rounds);
+  assert.deepEqual(await readFile(packagePath(folder,latest)),files.get(latest.filename));
+  await assert.rejects(fetchLibraryPackage(address,latest.sha256,latest.size,index.snapshot),/刷新/);
+  await store.library.stop();
+  const first = await store.downloadAll(root), second = await store.downloadAll(root);
+  assert.deepEqual([first.removed,second.removed],[8,4]);
+  assert.equal((await readdir(history)).length,1);
+  t.diagnostic(JSON.stringify({leasedHistory:rounds,cleanupBatches:[first.removed,second.removed],historyFiles:1}));
+});
+
+test('existing V3 libraries need no cleanup metadata, and edited or untracked history survives upgrades',async t=>{
+  const { store, root, config, latest, driver, pack } = await fixture(t);
+  const { folder } = await store.downloadAll(root);
+  const history = path.join(folder,'.catalogs'), marker = path.join(folder,managedLibraryMarker);
+  const upgrade = async n=>{
+    config.publish(await pack(latest.id,latest.categoryName,'2.0.'+n),driver);
+    assert.equal((await store.downloadAll(root)).removed,1);
+    return path.join(history,JSON.parse(await readFile(marker)).current.cleanup.previous);
+  };
+  const legacy = await upgrade(1);
+  const legacyData = await readFile(path.join(legacy,libraryName));
+  const current = JSON.parse(await readFile(marker));
+  delete current.current.cleanup;
+  await writeFile(marker,JSON.stringify(current));
+  const edited = await upgrade(2);
+  await writeFile(path.join(edited,libraryName),'changed');
+  const mixed = await upgrade(3);
+  await writeFile(path.join(mixed,'notes.txt'),'notes');
+  await upgrade(4);
+  assert.deepEqual(await readFile(path.join(legacy,libraryName)),legacyData);
+  assert.equal(await readFile(path.join(edited,libraryName),'utf8'),'changed');
+  assert.equal(await readFile(path.join(mixed,'notes.txt'),'utf8'),'notes');
+  assert.equal((await readdir(mixed)).length,2);
+});
+
 test('cleanup requires a signed snapshot and matching old bytes even for exact plugin filenames', async t => {
   const {store, root, config, latest, files, pack} = await fixture(t);
   const other = await pack('cleaner', latest.categoryName);
@@ -699,6 +823,12 @@ test('cleanup requires a signed snapshot and matching old bytes even for exact p
   const history = path.join(folder, '.catalogs', createHash('sha256').update(bytes).digest('hex'));
   await mkdir(history, {recursive:true});
   await writeFile(path.join(history, libraryName), bytes);
+  // An untrusted local hint cannot turn an unsigned catalog into permission
+  // to delete an archive, even when the filename and content hash match.
+  const marker = path.join(folder,managedLibraryMarker);
+  const state = JSON.parse(await readFile(marker));
+  state.current.cleanup.jobs.push({hash:path.basename(history)});
+  await writeFile(marker,JSON.stringify(state));
   const next = await pack(latest.id, latest.categoryName, '1.2.0');
   const upgrade = await pack(other.id, other.categoryName, '1.2.0');
   config.publish(next, upgrade);

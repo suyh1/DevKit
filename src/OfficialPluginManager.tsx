@@ -51,7 +51,41 @@ type InstallBatch = NonNullable<ReturnType<typeof installQueue.snapshot>>;
 const eligible = (p: OfficialPlugin) => p.status === 'available' ? !withdrawnUpdate(p) : needsUpdate(p);
 const onlinePackage = (p: OfficialPlugin) => p.online && p.listing !== 'withdrawn';
 const recordsPerPage = 20;
+const installStatus = (previous: OfficialPlugin, current?: OfficialPlugin) => current?.status !== 'disabled'
+  ? '。' : previous.preference === 'disabled' || previous.status === 'disabled' ? '，仍为停用状态。' : '，目前已停用。';
 const localVersion = (p: OfficialPlugin) => p.recordOnly ? undefined : p.installedVersion || p.recordedVersion;
+
+// An online, folder or LAN candidate can describe a different service from
+// the one on disk. Toggling the installed revision must use its own notice.
+export function servicePrompts(rows: OfficialPlugin[], installing: boolean) {
+  return rows.flatMap(p => {
+    const consent = installing ? p.service?.consent : p.installedConsent;
+    if (!consent || (installing && (p.preference === 'disabled' || p.status === 'disabled' || p.installedConsent))) return [];
+    return [{ id: p.id, name: p.name, version: installing ? p.version : p.installedVersion, text: consent.enable }];
+  });
+}
+
+function ServiceReview({ prompts }: { prompts: ReturnType<typeof servicePrompts> }) {
+  const [page, setPage] = useState(0);
+  return <div className="plugin-review">
+    <ResultPager page={page} pages={Math.ceil(prompts.length / recordsPerPage)} onPage={setPage}
+      label="后台服务授权分页" jumpLabel="跳转到后台服务授权页" />
+    {prompts.slice(page * recordsPerPage, (page + 1) * recordsPerPage).map(p =>
+      <span key={p.id}><strong>{p.name}{p.version && ' v' + p.version}</strong>{p.text}</span>)}
+  </div>;
+}
+
+export async function confirmServices(confirm: ReturnType<typeof useConfirmation>, rows: OfficialPlugin[], installing: boolean) {
+  const prompts = servicePrompts(rows, installing);
+  if (!prompts.length) return new Set<string>();
+  let paused = false;
+  const accepted = await confirm({
+    title: prompts.length === 1 ? '启用' + prompts[0].name + '？' : '启用这 ' + prompts.length + ' 个插件的后台服务？',
+    detail: <ServiceReview prompts={prompts} />, primary: true, confirm: '继续并启用', cancel: '取消',
+    alternative: installing ? { label: '安装后停用', choose: () => { paused = true; } } : undefined,
+  });
+  if (accepted) return new Set(paused ? [] : prompts.map(p => p.id));
+}
 
 export function listingNotice(p: OfficialPlugin, view: PluginView) {
   if (p.listing === 'withdrawn') {
@@ -468,9 +502,6 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
     } catch (failure) { if (started === visit.current) setOnlineError((failure as Error).message); }
     finally { if (request === checkId.current) setChecking(false); }
   }
-  function startsSchedule(p: OfficialPlugin) {
-    return !!p.service?.consent && p.status !== 'enabled' && p.preference !== 'disabled';
-  }
   function reviewPlugin(plugin: OfficialPlugin) {
     const { entries, permissions } = pluginSummary(plugin);
     void confirm({
@@ -489,6 +520,8 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
         {plugin.themePreviews?.map(preview => <ThemeSamples key={preview.id} preview={preview} />)}
         <span><strong>权限说明</strong>{permissions.length ? permissions.map(grant => <span key={grant}>{grant}</span>) :
           '当前目录没有提供逐项权限。请核对插件说明与授权范围。'}</span>
+        {plugin.installedConsent && <span><strong>本机后台服务 · v{plugin.installedVersion}</strong>
+          {plugin.status === 'enabled' ? plugin.installedConsent.disable : plugin.installedConsent.enable}</span>}
         <span><strong>使用影响</strong>{plugin.dependencyError || (plugin.listing === 'withdrawn'
           ? '已下架的插件不能通过在线库、局域网或批量安装。已有安装仍可在本机管理。'
           : plugin.service?.consent?.enable) ||
@@ -499,12 +532,6 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       </div>,
       confirm: '返回列表', dismissOnly: true,
     });
-  }
-  function confirmSchedule(p: OfficialPlugin) {
-    return confirm({ title: '启用' + p.name + '？', detail: <div className="plugin-review">
-      <strong>{p.name} v{p.installedVersion && p.status === 'disabled' ? p.installedVersion : p.version}</strong>
-      <span>{p.service?.consent?.enable}</span>
-    </div>, primary: true, confirm: '继续并启用', cancel: '取消' });
   }
   function affectedTasks(ids: string[]) {
     const impact = { text: 0, files: 0, running: 0, names: [] as string[] };
@@ -550,8 +577,8 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
     }
     const changes = historical ? [] : linkedChanges(rows);
     if (changes.length && !await confirmUpdates(changes)) return;
-    const schedule = rows.find(startsSchedule);
-    if (schedule && !await confirmSchedule(schedule)) return;
+    const approved = await confirmServices(confirm, rows, true);
+    if (!approved) return;
     if (started !== visit.current) return;
     setMessage('');
     try {
@@ -560,7 +587,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
         if (!p.sha256) throw new Error('缺少校验信息，请重新扫描。');
         const group = [p, ...(p.linkedUpdates ?? [])];
         if (!await canReplace(group.map(item => item.id))) throw new Error('已取消变更，请先处理该插件中未保存的编辑。');
-        const selection = { ...p, confirmSchedule: p.id === schedule?.id };
+        const selection = { ...p, confirmSchedule: approved.has(p.id) };
         if (lan) await bridge.request('lan-install', { ...selection, address: location });
         else await bridge.request('offline-install', selection);
         if (started === visit.current) setPicked(previous => {
@@ -590,7 +617,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       }
       if (rows.length === 1) setSelected(rows[0].id);
       setMessage(errors ? '成功 ' + completed.length + ' 项，失败 ' + errors + ' 项。' + outcome.message + '请查看插件提示后重试。'
-        : single ? outcome.message || single.name + ' 已安装 v' + single.installedVersion + (single.status === 'disabled' ? '，仍为停用状态。' : '。')
+        : single ? outcome.message || single.name + ' 已安装 v' + single.installedVersion + installStatus(rows[0], single)
         : '已完成所选 ' + rows.length + ' 项安装或更新。' + outcome.message);
     } catch (failure) { if (started === visit.current) setMessage((failure as Error).message); }
   }
@@ -624,14 +651,14 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       }
       if (!plugin || started !== visit.current) return;
       const installing = ['install', 'update', 'import'].includes(action);
-      const confirmScheduleChange = !!plugin.service?.consent && (action === 'enable' || (installing && startsSchedule(plugin)));
-      if (confirmScheduleChange && !await confirmSchedule(plugin)) return;
+      const approved = installing || action === 'enable' ? await confirmServices(confirm, [plugin], installing) : new Set<string>();
+      if (!approved) return;
       const changes = (installing && action !== 'import') || action === 'rollback' ? linkedChanges([plugin], action === 'rollback') : [];
       if (installing && changes.length && !await confirmUpdates(changes)) return;
       const affected = changes.length ? changes.map(item => item.id) : [plugin.id];
       const impact = affectedTasks(affected);
-      if ((plugin.service?.consent || impact) && action === 'disable' && !await confirm({
-        title: '停用' + plugin.name + '？', detail: <div className="plugin-review"><span>{plugin.service?.consent?.disable || '停用后入口会隐藏，重新启用后可以继续。'}</span>
+      if ((plugin.installedConsent || impact) && action === 'disable' && !await confirm({
+        title: '停用' + plugin.name + '？', detail: <div className="plugin-review"><span>{plugin.installedConsent?.disable || '停用后入口会隐藏，重新启用后可以继续。'}</span>
           {impact}<strong>停用范围 · {plugin.name} v{plugin.installedVersion || plugin.version}</strong></div>, confirm: '暂停并停用', cancel:'取消',
       })) return;
       if (action === 'rollback' && !await confirm({
@@ -648,7 +675,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
           {plugin.recordOnly ? <>
             <span>无法核验旧安装。将仅移除安装记录，可能仍有文件留在本机插件目录。请核对后再自行清理。</span>
             <RevealPlugins />
-          </> : <span><strong>将移除</strong>{plugin.service?.consent?.disable}本机的插件文件。</span>}
+          </> : <span><strong>将移除</strong>{plugin.installedConsent?.disable}本机的插件文件。</span>}
           <span><strong>将保留</strong>已保存的工作数据。{plugin.listing === 'withdrawn'
             ? '插件已下架，卸载后无法从当前在线库重新安装。请先确认是否需要保留本机安装。'
             : '可重新安装后继续使用。'}</span>{impact}
@@ -657,7 +684,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
         setMessage('已取消变更，请先处理该插件中未保存的编辑。'); return;
       }
       if (started !== visit.current) return;
-      const changed = await bridge.request(action, { ...plugin, confirmSchedule: confirmScheduleChange });
+      const changed = await bridge.request(action, { ...plugin, confirmSchedule: approved.has(plugin.id) });
       await refreshOfficialPlugins();
       if (changed && started === visit.current) {
         const refreshed = officialPluginStore.getSnapshot();
@@ -687,7 +714,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
           else { pendingFocus.current = changed; requestAnimationFrame(focusTarget); }
         }
         setSelected(changed);
-        const status = item?.status === 'disabled' ? '，仍为停用状态。' : '。';
+        const status = installStatus(plugin, item);
         setMessage(outcome.message || name + (installing ? (plugin.status === 'incompatible' ? '已修复至' : action === 'update' ? '已更新到' : action === 'import' ? '已导入' : '已安装') + ' v' + item?.installedVersion + status
           : action === 'rollback' ? '已回退到 v' + item?.installedVersion + status : action === 'disable' ? '已停用。' : action === 'uninstall' ? '已卸载。' : '已启用，可以使用。'));
       }

@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, realpath, rename, unlink } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath, rename, rmdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
 import { catalogLimit, catalogInventory, compareVersion, fetchBytes, orderCatalog, receiptFor } from './plugin-catalog.mjs';
 import { libraryGroups, libraryInUse, libraryPath, managedLibraryMarker, readManagedLibrary, readSourceFile, stagingName } from './offline-plugins.mjs';
-import { libraryName } from '../shared/plugin-catalog-v3.mjs';
+import { libraryName, limits } from '../shared/plugin-catalog-v3.mjs';
 
 async function checkFolder(folder) {
   if (!(await lstat(folder)).isDirectory() || await realpath(folder) !== folder)
@@ -82,10 +82,16 @@ async function saveHistory(folder, previous, inventory) {
   if (!retired.size) return;
   const history = await subfolder(folder, '.catalogs');
   const bytes = encode([...retired]);
-  const snapshot = await subfolder(history, digest(bytes));
+  const hash = digest(bytes);
+  const snapshot = await subfolder(history, hash);
   const saved = path.join(snapshot, libraryName);
-  await regularFile(saved);
+  if (await regularFile(saved)) {
+    if (!(await readSourceFile(saved,catalogLimit)).equals(bytes))
+      throw new Error('旧版插件清单已被修改，已保留原文件。请选择其他下载位置。');
+    return; // A matching pre-existing copy need not belong to this run.
+  }
   await atomicFile(saved, bytes, 0o600, { beforeReplace: () => checkFolder(snapshot) });
+  return hash;
 }
 
 async function writeMarker(folder, current, pending) {
@@ -95,7 +101,7 @@ async function writeMarker(folder, current, pending) {
   await atomicFile(marker, data, 0o600, { beforeReplace: () => checkFolder(folder) });
 }
 
-async function commit(folder, previous, target, chosen, publicKey) {
+async function commit(folder, previous, target, chosen, publicKey, cleanup) {
   // Keep the same category order as the host even when a retry retains
   // successful groups from a partial download. Dependencies still come first.
   const items = [...chosen.keys()].sort((a,b)=>target.rank.get(a.id)-target.rank.get(b.id));
@@ -104,10 +110,17 @@ async function commit(folder, previous, target, chosen, publicKey) {
   if (bytes && bytes.length > catalogLimit) throw new Error('离线插件清单过大。');
   if (bytes) catalogInventory(JSON.parse(bytes), publicKey, { complete: true });
   const current = previous.state;
-  const next = { digest: bytes && digest(bytes), snapshot: target.source };
+  const next = { digest: bytes && digest(bytes), snapshot: target.source, cleanup };
   const changed = next.digest !== current.digest;
   if (changed) {
-    await saveHistory(folder, previous.active, items);
+    const hash = await saveHistory(folder, previous.active, items);
+    if (hash) {
+      cleanup.previous = hash;
+      cleanup.jobs.unshift({hash});
+      // Even a lease held across thousands of upgrades cannot grow the
+      // marker indefinitely. Losing a hint leaves the files untouched.
+      cleanup.jobs.length = Math.min(cleanup.jobs.length, limits.objects);
+    }
     await writeMarker(folder, current, next);
     const manifest = path.join(folder, libraryName);
     const saved = await regularFile(manifest) && await readSourceFile(manifest, catalogLimit);
@@ -115,65 +128,110 @@ async function commit(folder, previous, target, chosen, publicKey) {
     if (bytes) await atomicFile(manifest, bytes, 0o600, { beforeReplace: () => checkFolder(folder) });
     else if (saved) await unlink(manifest);
   }
-  if (changed || previous.pending || !previous.key || current.snapshot.head.signature !== next.snapshot.head.signature)
-    await writeMarker(folder, next);
-  return changed;
+  // After the rename, the pending branch already represents the complete
+  // current state. Compact it with the cleanup results in one final write.
+  return { changed, next };
 }
 
-// Only consider canonical download paths from authenticated snapshots. Never
-// infer ownership from a filename prefix or from a user-provided archive.
-async function previousPackages(folder, plugins, publicKey, errors) {
-  const history = path.join(folder, '.catalogs');
-  const current = new Map(plugins.map(item => [item.id, item]));
-  const older = new Map();
-  let entries;
-  try {
-    await checkFolder(history);
-    entries = await readdir(history, { withFileTypes: true });
-  } catch (error) {
-    if (error.code !== 'ENOENT') errors.push({ name: '旧版清单', message: error.message });
-    return older;
+// Cleanup hints are local bookkeeping, never a signature or a grant to delete
+// arbitrary paths. A library from before the hints were introduced simply
+// starts tracking newly displaced receipts. Unknown history is left alone.
+const isDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const historyBudget = 8;
+function cleanupHints(state) {
+  const data = state?.cleanup;
+  const previous = isDigest(data?.previous) ? data.previous : null;
+  const staged = new Set(Array.isArray(data?.staged) ? data.staged.slice(0,limits.count).filter(isDigest) : []);
+  const jobs = [];
+  if (Array.isArray(data?.jobs)) for (const row of data.jobs.slice(0,limits.objects)) {
+    if (isDigest(row?.hash)) jobs.push(row.done === true ? {hash:row.hash,done:true} : {hash:row.hash});
   }
-  for (const entry of entries) {
-    if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name)) continue;
-    const snapshot = path.join(history, entry.name);
+  return { previous, staged, jobs };
+}
+
+function replacement(old, next) {
+  return next && next.logicalId === old.logicalId && next.publisher === old.publisher &&
+    compareVersion(old.version,next.version) < 0 && old.platforms.length === next.platforms.length &&
+    next.platforms.every(platform => old.platforms.includes(platform));
+}
+
+async function removeVerified(file, size, hash) {
+  const directory = path.dirname(file);
+  await checkFolder(directory);
+  const before = await regularFile(file);
+  if (before?.size !== size || before.nlink !== 1 || digest(await readSourceFile(file,size)) !== hash) return false;
+  await checkFolder(directory);
+  const after = await regularFile(file);
+  if (!after || before.dev !== after.dev || before.ino !== after.ino ||
+      before.ctimeMs !== after.ctimeMs || before.size !== after.size || after.nlink !== 1) return false;
+  await unlink(file);
+  return true;
+}
+
+async function processHistory(folder, job, current, publicKey, result, keep) {
+  const directory = path.join(folder,'.catalogs',job.hash);
+  await checkFolder(directory);
+  const file = path.join(directory,libraryName);
+  const bytes = await readSourceFile(file,catalogLimit);
+  if (digest(bytes) !== job.hash) return;
+  const old = verifiedCatalog(bytes,publicKey);
+  if (old?.source.type !== 'library' || !encode(old.receipts).equals(bytes)) return;
+  let disposable = true, retry = false;
+  for (const item of old.plugins) {
+    const source = packageFile(folder,item);
     try {
-      await checkFolder(snapshot);
-      const bytes = await readSourceFile(path.join(snapshot, libraryName), catalogLimit);
-      if (digest(bytes) !== entry.name) continue;
-      const source = verifiedCatalog(bytes, publicKey);
-      for (const old of source?.plugins ?? []) {
-        const next = current.get(old.id);
-        if (!next || old.logicalId !== next.logicalId || old.publisher !== next.publisher ||
-            compareVersion(old.version, next.version) >= 0 ||
-            !Array.isArray(old.platforms) || old.platforms.length !== next.platforms.length ||
-            !next.platforms.every(platform => old.platforms.includes(platform))) continue;
-        const file = packageFile(folder, old);
-        if (!older.has(old.id)) older.set(old.id, new Map());
-        older.get(old.id).set(file, old);
-      }
+      if (!replacement(item,current.get(item.id))) { disposable = false; continue; }
+      if (job.done) {
+        await checkFolder(path.dirname(source));
+        if (await regularFile(source)) disposable = false;
+      } else if (await removeVerified(source,item.size,item.sha256)) result.removed++;
+      else disposable = false;
     } catch (error) {
-      if (error.code !== 'ENOENT') errors.push({ name: '旧版清单', message: error.message });
+      disposable = false;
+      if (error.code !== 'ENOENT') {
+        retry = true;
+        result.cleanupErrors.push({ name:item.name, message:error.message });
+      }
     }
   }
-  return older;
+  if (retry) return job;
+  // Archives with withdrawn, moved, damaged or otherwise unaccounted-for
+  // members stay in place and do not have to be revisited on every update.
+  if (!disposable) return;
+  if (keep) return { hash:job.hash, done:true };
+  const entries = await readdir(directory);
+  if (entries.length !== 1 || entries[0] !== libraryName) return;
+  if (await removeVerified(file,bytes.length,job.hash)) await rmdir(directory);
 }
 
-async function removePrevious(files, item, result) {
-  for (const [file, old] of files) {
+async function reclaimHistory(folder, cleanup, current, publicKey, result) {
+  const pending = [], retry = [];
+  let budget = historyBudget;
+  for (const job of cleanup.jobs) {
+    const keep = job.hash === cleanup.previous;
+    if (keep && job.done || budget <= 0) { pending.push(job); continue; }
+    budget--;
     try {
-      const category = path.dirname(file);
-      await checkFolder(category);
-      const before = await regularFile(file);
-      if (before?.size !== old.size || !valid(await readSourceFile(file, old.size), old)) continue;
-      await checkFolder(category);
-      const after = await regularFile(file);
-      if (!after || before.dev !== after.dev || before.ino !== after.ino ||
-          before.ctimeMs !== after.ctimeMs || before.size !== after.size) continue;
-      await unlink(file);
-      result.removed++;
+      const remaining = await processHistory(folder,job,current,publicKey,result,keep);
+      if (remaining) retry.push(remaining);
     } catch (error) {
-      if (error.code !== 'ENOENT') result.cleanupErrors.push({ name: item.name, message: error.message });
+      if (error.code === 'ENOENT') continue;
+      result.cleanupErrors.push({ name:'旧版清单',message:error.message });
+      retry.push(job);
+    }
+  }
+  cleanup.jobs = pending.concat(retry);
+}
+
+async function reclaimStaging(staging, previous, staged, protectedHashes, result) {
+  if (!previous.target || !staged.size) return;
+  // Every hint must also be covered by the preceding signed online snapshot.
+  for (const item of previous.target.plugins) {
+    if (!staged.has(item.sha256) || protectedHashes.has(item.sha256)) continue;
+    const file = path.join(staging,item.sha256+'.part');
+    try { await removeVerified(file,item.size,item.sha256); }
+    catch (error) {
+      if (error.code !== 'ENOENT') result.cleanupErrors.push({name:item.name,message:error.message});
     }
   }
 }
@@ -185,14 +243,16 @@ async function prepare(folder, staging, item, fetchPackage) {
   const category = await subfolder(folder, path.dirname(libraryPath(item)));
   if (await matches(target, item)) return { target, category };
   const file = path.join(staging, item.sha256 + '.part');
-  if (!await matches(file, item)) {
+  const created = !await matches(file, item);
+  if (created) {
+    if (await regularFile(file)) throw new Error('暂存位置有无法核验的文件，已保留原文件。请移走该文件后重试。');
     const bytes = await fetchBytes(fetchPackage, item.url, item.size, 180000);
     if (!valid(bytes, item)) throw new Error('下载内容与官方清单不符。');
     await checkFolder(staging);
     await atomicFile(file, bytes, 0o600, { beforeReplace: () => checkFolder(staging) });
     if (!await matches(file, item)) throw new Error('暂存插件包校验失败，请重试。');
   }
-  return { target, category, file };
+  return { target, category, file, created };
 }
 
 async function selectGroup(folder, group, prepared, previous, target, next, chosen, result) {
@@ -207,6 +267,7 @@ async function selectGroup(folder, group, prepared, previous, target, next, chos
       await checkFolder(path.dirname(info.file));
       await regularFile(info.target);
       await rename(info.file, info.target);
+      info.promoted = true;
       if (!await matches(info.target, item)) throw new Error('新版保存后校验失败，已保留旧包。');
     } catch (error) {
       info.error = error;
@@ -266,19 +327,27 @@ async function syncLibrary(folder, target, fetchPackage, progress, publicKey) {
   }
   await Promise.all([worker(), worker(), worker()]);
   for (const group of groups) await selectGroup(folder, group, prepared, previous.active, target, next, chosen, result);
-  const changed = await commit(folder, previous, target, chosen, publicKey);
+  const hints = cleanupHints(previous.state);
+  const cleanup = { previous:hints.previous, jobs:hints.jobs, staged:[] };
+  for (const item of target.plugins) {
+    const info = prepared.get(item);
+    if (info.file && !info.promoted && (info.created || hints.staged.has(item.sha256)))
+      cleanup.staged.push(item.sha256);
+  }
+  const { changed, next:state } = await commit(folder, previous, target, chosen, publicKey, cleanup);
   // An existing listener must not revive a withdrawn file if the plugin
   // returns at a higher version before that listener's next request.
   const retired = before.filter(item => !next.has(item.id)).map(item => item.id);
   const inUse = await libraryInUse(folder, changed, retired);
-  const older = await previousPackages(folder, [...chosen.keys()], publicKey, result.cleanupErrors);
-  for (const item of chosen.keys()) if (older.has(item.id)) {
-    if (inUse) {
-      for (const [file] of older.get(item.id)) {
-        if (await regularFile(file).catch(() => null)) result.deferred = (result.deferred ?? 0) + 1;
-      }
-    } else await removePrevious(older.get(item.id), item, result);
-  }
+  const current = new Map([...chosen.keys()].map(item => [item.id,item]));
+  if (inUse) {
+    const deferred = before.filter(item => replacement(item,current.get(item.id))).length;
+    if (deferred) result.deferred = deferred;
+  } else await reclaimHistory(folder,cleanup,current,publicKey,result);
+  if (changed || previous.pending || !previous.key || previous.state.snapshot.head.signature !== state.snapshot.head.signature ||
+      JSON.stringify(previous.state.cleanup) !== JSON.stringify(cleanup)) await writeMarker(folder,state);
+  const protectedHashes = new Set([...target.plugins,...chosen.keys(),...before].map(item => item.sha256));
+  await reclaimStaging(staging,previous,hints.staged,protectedHashes,result);
   return result;
 }
 

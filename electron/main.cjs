@@ -940,6 +940,11 @@ app.whenReady().then(async () => {
         if (!selection || selection.preview.sha256 !== id.sha256) throw new Error('请重新选择离线插件包。');
         return { data: await plugins.importFile(selection.file, { ...selection.preview, confirmSchedule: id.confirmSchedule }) };
       }
+      if (action==='enable' && typeof id==='string') {
+        const selected=plugins.list().find(item=>item.id===id);
+        if (!selected) throw new Error('请重新选择已安装的插件。');
+        return { data:await plugins.change(id,action,selected) };
+      }
       return { data: typeof id === 'string' ? await plugins.change(id, action) : await plugins.change(id?.id, action, id) };
     } catch (error) { return { error: error.message }; }
   });

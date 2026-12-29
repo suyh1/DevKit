@@ -75,7 +75,9 @@ function libraryStamp(folder) {
 // marker can identify either generation, even after an interrupted rename.
 export async function readManagedLibrary(folder, publicKey, cached) {
   if (!await marked(folder)) return;
-  const data = await readSourceFile(path.join(folder, managedLibraryMarker), 2 * catalogLimit + 4096);
+  // Two signed snapshots can coexist during a switch, each with bounded
+  // local hints for stale staged payloads and deferred cleanup.
+  const data = await readSourceFile(path.join(folder, managedLibraryMarker), 2 * catalogLimit + 4 * 1024 * 1024);
   const bytes = await readSourceFile(path.join(folder, libraryName), catalogLimit).catch(error => {
     if (error.code !== 'ENOENT') throw error;
     return null;
@@ -250,7 +252,7 @@ async function checkPath(folder, filename) {
 // Local and network libraries apply the same installation and version policy.
 function offer(best, installed, filename, plugin, proof, listing) {
   const current = installed.get(plugin.id);
-  const { installedVersion, installedSha256, preference, recordedSha256, status = 'available' } = current || {};
+  const { installedVersion, installedSha256, installedConsent, preference, recordedSha256, status = 'available' } = current || {};
   if (installedVersion && compareVersion(plugin.version, installedVersion) < 0)
     throw new Error('已安装更高版本 v' + installedVersion + '，无法降级。');
   if (installedVersion === plugin.version && installedSha256 !== plugin.sha256)
@@ -258,7 +260,7 @@ function offer(best, installed, filename, plugin, proof, listing) {
   const previous = best.get(plugin.id)?.plugin;
   if (!previous || compareVersion(plugin.version, previous.version) > 0 ||
       (plugin.version === previous.version && filename === plugin.filename)) {
-    best.set(plugin.id, { filename, proof, plugin, display: { ...structuredClone(plugin), listing, status, installedVersion, installedSha256, preference, recordedSha256,
+    best.set(plugin.id, { filename, proof, plugin, display: { ...structuredClone(plugin), listing, status, installedVersion, installedSha256, installedConsent, preference, recordedSha256,
       updateAvailable: !!installedVersion && compareVersion(plugin.version, installedVersion) > 0 } });
   }
 }

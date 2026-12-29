@@ -7,7 +7,9 @@ vi.mock('./official-plugins', () => ({
     ready: true, error: '',
     plugins: [
       { id: 'sample-clock', name: '自动提醒', status: 'available', service: { consent: { enable: '恢复计划后将自动提醒' } } },
-      { id: 'sample-route', name: '样例传输', status: 'disabled', installedGuide: [{restoreNotice:'请确认传输地址'}], installedVersion: '1.0.0' },
+      { id: 'sample-route', name: '样例传输', status: 'disabled',
+        service: { consent: { enable:'候选版本的服务提示' } }, installedConsent: { enable:'本机版本的服务提示' },
+        installedGuide: [{restoreNotice:'请确认传输地址'}], installedVersion: '1.0.0' },
       { id: 'sample-files', name: '文档', status: 'enabled', installedVersion: '1.0.1' },
       { id: 'sample-table', name: '表格', status: 'incompatible', installedVersion: '1.0.0' },
       { id: 'sample-chart', name: '图表', status: 'enabled', installedVersion: '1.0.0' },
@@ -57,5 +59,7 @@ it('explains old and incomplete backups and flags activation effects only when a
   expect(review(['sample-clock'])).toMatch(/立即启用.*自动提醒.*恢复计划后将自动提醒/);
   expect(review(['sample-clock'])).not.toContain('请确认传输地址');
   expect(review(['sample-route'])).toContain('请确认传输地址');
+  expect(review(['sample-route'])).toContain('本机版本的服务提示');
+  expect(review(['sample-route'])).not.toContain('候选版本的服务提示');
   expect(open).not.toHaveBeenCalled();
 });

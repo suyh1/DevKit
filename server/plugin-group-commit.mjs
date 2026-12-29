@@ -173,4 +173,3 @@ export function createGroupCommit(directory) {
   }
   return {commit,recover,read};
 }
-

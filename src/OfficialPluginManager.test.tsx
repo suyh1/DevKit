@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { ChangeReview, ImportReview, InstallRecords, listingNotice, PluginVersions, installationReport, linkedChanges, switchResult } from './OfficialPluginManager';
+import { ChangeReview, confirmServices, servicePrompts, ImportReview, InstallRecords, listingNotice, PluginVersions, installationReport, linkedChanges, switchResult } from './OfficialPluginManager';
 import { officialPluginStore, snapshotKey, type OfficialPlugin } from './official-plugins';
 import { createInstallQueue } from './plugin-install-queue';
 import { skippedUpdate } from './plugin-directory';
@@ -163,4 +163,43 @@ it('excludes withdrawn selections and their linked updates from retries while al
     { ...plugins[2], listing: 'unknown' as const }, { ...plugins[3], listing: 'listed' as const }];
   expect([...installationReport(batch, rows, true).retryable.keys()]).toEqual(['demo-2', 'demo-3']);
   expect(listingNotice(rows[0], 'local')).toContain('关联插件已下架');
+});
+
+it('confirms the installed version when enabling even if a newer online or offline candidate dropped its notice', async () => {
+  const p = { ...records(1, 0).plugins[0], status: 'disabled' as const, preference: 'disabled' as const, installedVersion: '0.8.0',
+    installedConsent: { enable: '恢复本机示例提醒', disable: '暂停本机示例提醒' } };
+  const next = { ...p, service: { consent: { enable: '开始候选包提醒', disable: '暂停候选包提醒' } } };
+  for (const item of [p, next]) {
+    const approved = await confirmServices(async options => {
+      const html = renderToStaticMarkup(<>{options.detail}</>);
+      expect(html).toContain('v0.8.0');
+      expect(html).toContain('恢复本机示例提醒');
+      expect(html).not.toContain('候选包');
+      expect(options.alternative).toBeUndefined();
+      return true;
+    }, [item], false);
+    expect(approved?.has(p.id)).toBe(true);
+    expect(servicePrompts([item], true)).toHaveLength(0);
+  }
+  expect(servicePrompts([{ ...next, installedConsent: undefined }], false)).toHaveLength(0);
+});
+
+it('distinguishes cancelling, installing paused, and explicit consent when updates introduce background services', async () => {
+  const consent = { enable: '订阅示例消息', disable: '取消订阅示例消息' };
+  const [a, b, existing] = records(3, 0).plugins.map(item => ({ ...item, status: 'enabled' as const,
+    installedVersion: '0.7.0', preference: 'enabled' as const, service: { consent } }));
+  const rows = [a, b, { ...existing, installedConsent: consent }];
+  expect(await confirmServices(async () => false, rows, true)).toBeUndefined();
+  const paused = await confirmServices(async options => {
+    const html = renderToStaticMarkup(<>{options.detail}</>);
+    expect(html).toContain(a.name + ' v1.0.0');
+    expect(html).toContain(b.name + ' v1.0.0');
+    expect(html).not.toContain(existing.name);
+    expect(options.alternative?.label).toBe('安装后停用');
+    options.alternative?.choose();
+    return true;
+  }, rows, true);
+  expect(paused?.size).toBe(0);
+  const approved = await confirmServices(async () => true, rows, true);
+  expect([...approved!]).toEqual([a.id, b.id]);
 });

@@ -159,4 +159,3 @@ test('revalidate a normal read if a writer rolls back while the callback is runn
   assert.deepEqual(record,previous);
   assert.equal(calls,2);
 });
-
