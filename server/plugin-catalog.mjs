@@ -203,7 +203,7 @@ function checkInventory({source:proof,plugins,receipts}) {
         for (const platform of platforms) {
           const matches = candidates.filter(([row,v])=>v>=rule.min && v<=rule.max &&
             (row.platforms.includes('all') || row.platforms.includes(platform)));
-          if (matches.length!==1) throw Error('插件依赖缺失或有冲突：'+rule.id);
+          if (matches.length!==1) throw Error(`插件依赖缺失或有冲突：${rule.id}（${item.id}，${platform}，匹配数 ${matches.length}）`);
           const [provider] = matches[0];
           if (visiting.has(provider)) throw Error('插件目录存在循环依赖。');
           if (!sorted.has(provider)) dependencies.add(provider);

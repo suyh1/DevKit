@@ -1,8 +1,8 @@
 import { fixtureCatalog, pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
 import { onlineFixture } from '../scripts/sign-fixture.mjs';
-import { libraryName } from '../shared/plugin-catalog-v3.mjs';
+import { libraryName, sealCatalog } from '../shared/plugin-catalog-v3.mjs';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -132,6 +132,58 @@ test('an offline library or receipt cannot masquerade as a cached snapshot or on
     await assert.rejects(store.check(), /目录|清单/);
     await assert.rejects(store.install(first.item.id), /未收录/);
     assert.deepEqual(store.snapshot().revisions, {});
+  }
+});
+
+test('old catalogs signed by the same key cannot authorize discovery or installation even when relabelled', async t => {
+  const { folder, directory, first, proof } = await offlineFixture(t);
+  const keys = generateKeyPairSync('ed25519');
+  const plugins = [{...first.item, url:pluginBase+first.item.filename}];
+  await writeFile(first.archive, first.bytes);
+  let body;
+  const open = () => createOfficialPluginStore({ directory, publicKey:keys.publicKey, fetchPackage:async url=>{
+    assert.equal(url,catalogUrl);
+    return new Response(body);
+  } });
+  const store = open();
+  await store.setOfflineFolder(folder);
+  const legacy = [];
+  for (const schema of [1,2]) {
+    const old = {schema, plugins};
+    old.signature = sign(null, Buffer.from(JSON.stringify(old)), keys.privateKey).toString('base64');
+    legacy.push(old);
+    await writeFile(path.join(folder, 'official-plugins.json'), JSON.stringify(old));
+    await writeFile(path.join(directory, 'catalog.json'), JSON.stringify(old));
+    await rm(proof, {force:true});
+    await assert.rejects(store.previewImport(first.archive), /校验失败/);
+    for (const disguised of [old, {...old, schema:3, type:'receipt'}, {schema:3, type:'library', receipts:[old]}]) {
+      body = JSON.stringify(disguised);
+      await writeFile(proof, body);
+      await writeFile(path.join(directory,'catalog-v3.json'), body);
+      assert.deepEqual(store.list(), []);
+      await assert.rejects(store.check(), /目录|清单/);
+      await assert.rejects(runPluginCommand(store, ['import',first.archive]), /目录|清单/);
+      const scan = await store.scanOffline();
+      assert.match(scan.warning, /无法验证/);
+      assert.equal(scan.packages.length, 1);
+      assert.ok(scan.packages[0].problem);
+      await assert.rejects(runPluginCommand(store, ['install',first.item.id,'--offline']), /没有找到/);
+      assert.deepEqual(open().snapshot().revisions, {});
+    }
+  }
+  const [valid] = sealCatalog(plugins, keys.privateKey).receipts;
+  await writeFile(proof, JSON.stringify(valid));
+  await runPluginCommand(store, ['install',first.item.id,'--offline']);
+  assert.equal(open().current(first.item.id).sha256, first.item.sha256);
+  // Keep the real extracted files and digest. A pre-V3 marker must not enable them.
+  const marker = path.join(directory, first.item.id+'.json');
+  const record = JSON.parse(await readFile(marker));
+  for (const old of legacy) {
+    await writeFile(marker, JSON.stringify({...record,proof:old}));
+    const reopened = open();
+    assert.equal(reopened.current(first.item.id), undefined);
+    assert.equal(reopened.list()[0].status, 'incompatible');
+    await assert.rejects(reopened.change(first.item.id,'enable'), /未收录|请安装/);
   }
 });
 
