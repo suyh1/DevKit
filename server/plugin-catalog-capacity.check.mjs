@@ -183,3 +183,22 @@ test('a four-platform logical group fits the receipt budget exactly and fails on
   assert.equal(digest(await cache()), saved);
   t.diagnostic('capacity ' + JSON.stringify({ visible, receiptLimit: limits.receipt, attempted: encode(oversized).length, accepted, rejected }));
 });
+
+test('ordinary UTF-8 pages keep the exact 128 KiB split boundary and stable prefix reuse',()=>{
+  const rows = [record(0),record(1)];
+  const proof = item => signed({schema:3,type:'receipt',plugins:[item]});
+  const page = () => ({schema:3,type:'page',receipts:rows.map(proof)});
+  const room = limits.page/2 - encode(page()).length;
+  rows[0].description += '字'.repeat(Math.floor(room/3)) + 'x'.repeat(room%3);
+  const initial = buildSnapshot(rows,privateKey);
+  assert.equal(initial.head.root.type,'page');
+  assert.equal(initial.head.root.size,limits.page/2);
+  rows[0] = {...rows[0],description:rows[0].description+'x'};
+  const split = buildSnapshot(rows,privateKey,2,initial);
+  assert.equal(split.head.root.type,'index');
+  const pages = snapshotRefs(split).filter(ref=>ref.type==='page');
+  assert.equal(pages.length,2);
+  assert.equal(pages.reduce((sum,ref)=>sum+ref.count,0),rows.length);
+  const unchanged = buildSnapshot(rows.toReversed(),privateKey,3,split);
+  assert.deepEqual(unchanged.head.root,split.head.root);
+});

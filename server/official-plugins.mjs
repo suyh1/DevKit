@@ -310,30 +310,33 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   // install. Tombstones survive uninstall and a restart between releases.
   const withdrawalPath=path.join(directory,'.catalog-withdrawals.json');
   let withdrawals;
+  const emptyHistory={rows:new Map(),groups:new Map()};
   function history() {
     const info=lstatSync(withdrawalPath,{bigint:true,throwIfNoEntry:false});
-    if (!info) return new Map();
+    if (!info) return emptyHistory;
     if (!info.isFile() || info.size>BigInt(catalogLimit)) throw Error('本机插件下架历史已损坏。');
     const key=fileIdentity(info);
-    if (withdrawals?.key===key) return withdrawals.rows;
+    if (withdrawals?.key===key) return withdrawals;
     const data=JSON.parse(readFileSync(withdrawalPath,'utf8'));
     if (data?.schema!==3 || !Array.isArray(data.withdrawn)) throw Error('本机插件下架历史无效。');
-    const rows=new Map();
+    const rows=new Map(), groups=new Map();
     for (const item of data.withdrawn) {
       if (!item?.id || !item.publisher || !item.logicalId || rows.has(item.id) ||
           !/^\d+\.\d+\.\d+$/.test(item.version) || !Number.isSafeInteger(item.sequence))
         throw Error('本机插件下架记录无效。');
       rows.set(item.id,item);
+      const group=item.publisher+'/'+item.logicalId;
+      if (!groups.has(group)) groups.set(group,[]);
+      groups.get(group).push(item);
     }
-    withdrawals={key,rows};
-    return rows;
+    return withdrawals={key,rows,groups};
   }
   function listing(plugin,cache=readCache()) {
     if (!cache) return 'unknown';
     const current=lookup(cache,plugin.id);
     if (current?.sha256===plugin.sha256) return 'listed';
     try {
-      const old=history().get(plugin.id);
+      const old=history().rows.get(plugin.id);
       if (old?.sequence<=cache.source.head.sequence && old.publisher===plugin.publisher && old.logicalId===plugin.logicalId &&
           (!current || compareVersion(plugin.version,old.version)<=0)) return 'withdrawn';
       if (current && current.publisher===plugin.publisher && current.logicalId===plugin.logicalId) return 'listed';
@@ -341,27 +344,26 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     return 'unknown';
   }
   async function checkReappearances(current,next,sequence) {
-    const rows=new Map(history());
-    const byKey=new Map();
-    for (const old of rows.values()) {
-      if (old.sequence>(current?.source.head.sequence ?? sequence)) continue;
-      const item=next.get(old.id);
-      if (item && (old.publisher!==item.publisher || old.logicalId!==item.logicalId ||
-          compareVersion(item.version,old.version)<=0)) throw Error('重新上架必须使用原插件身份和更高版本。');
-      byKey.set(old.publisher+'/'+old.logicalId,old);
-    }
+    // A normal upgrade touches only the active inventory. Rebuild the two
+    // indexes when the ledger changes, including edits by a second process.
+    // A row staged before a failed head switch is not committed yet.
+    const {rows,groups}=history(), cutoff=current?.source.head.sequence ?? sequence;
     for (const item of next.values()) {
-      const old=byKey.get(item.publisher+'/'+item.logicalId);
-      if (old && compareVersion(item.version,old.version)<=0) throw Error('重上架版本不得低于或等于下架前版本。');
+      const old=rows.get(item.id);
+      if (old?.sequence<=cutoff && (old.publisher!==item.publisher || old.logicalId!==item.logicalId ||
+          compareVersion(item.version,old.version)<=0)) throw Error('重新上架必须使用原插件身份和更高版本。');
+      const variants=groups.get(item.publisher+'/'+item.logicalId);
+      if (variants?.some(row=>row.sequence<=cutoff && compareVersion(item.version,row.version)<=0))
+        throw Error('重上架版本不得低于或等于下架前版本。');
     }
-    let changed=false;
+    let changed;
     for (const old of current?.plugins ?? []) if (!next.has(old.id)) {
       const {id,publisher,logicalId,version}=old;
-      rows.set(id,{id,publisher,logicalId,version,sequence});
-      changed=true;
+      changed ??= new Map(rows);
+      changed.set(id,{id,publisher,logicalId,version,sequence});
     }
     if (changed) {
-      const bytes=Buffer.from(JSON.stringify({schema:3,withdrawn:[...rows.values()]}));
+      const bytes=Buffer.from(JSON.stringify({schema:3,withdrawn:[...changed.values()]}));
       if (bytes.length>catalogLimit) throw Error('本机插件下架历史过大，已保留原有目录。');
       await atomicFile(withdrawalPath,bytes);
     }

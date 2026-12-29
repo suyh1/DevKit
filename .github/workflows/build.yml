@@ -47,6 +47,8 @@ jobs:
       - run: npm test
       - run: npm run test:projects
       - run: node --test server/official-plugins.check.mjs server/plugin-files.check.mjs server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/plugin-download.check.mjs server/plugin-delivery.check.mjs server/desktop-plugin-directory.check.mjs server/desktop-plugin-cli.check.mjs electron/macos-cli-registration.check.cjs
+      - name: Check V3 capacity, reuse and failure boundaries
+        run: node --test server/catalog-v3.check.mjs server/plugin-catalog-capacity.check.mjs
       - name: Check backend process groups
         run: node --test server/backend.check.mjs
       - run: npm run test:http
@@ -92,7 +94,7 @@ jobs:
           path: dist/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ github.ref_type == 'tag' && 3 || 14 }}
 
   package:
     if: needs.frontend.outputs.build == 'true'
@@ -340,7 +342,7 @@ jobs:
             artifacts/${{ matrix.artifact }}/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: ${{ github.ref_type == 'tag' && 3 || 14 }}
 
   project-server:
     if: needs.frontend.outputs.build == 'true'
@@ -383,7 +385,7 @@ jobs:
             ${{ steps.release-directory.outputs.path }}/docs/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: ${{ github.ref_type == 'tag' && 3 || 14 }}
 
   publish:
     needs: [checks, frontend, package, project-server]
@@ -439,24 +441,8 @@ jobs:
       - name: Generate release notes
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/releases" -f per_page=100 \
-            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/published-tags.txt"
-          node scripts/generate-release-notes.mjs "$GITHUB_REF_NAME" "$RUNNER_TEMP/published-tags.txt" > "$RUNNER_TEMP/release-notes.md"
-      - name: Publish GitHub Release
+        run: node scripts/generate-release-notes.mjs "$GITHUB_REF_NAME" --github > "$RUNNER_TEMP/release-notes.md"
+      - name: Verify all ten draft assets, publish and read back the release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.value }}
-        run: |
-          cd "artifacts/release-$VERSION"
-          assets=(*.exe *.deb *.dmg *.zip SHA256SUMS PROJECT-SERVER-SHA256SUMS release.json project-server.json project-server-verification.json)
-          if is_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
-            if [[ "$is_draft" != true ]]; then
-              echo "Release $GITHUB_REF_NAME is already published" >&2
-              exit 1
-            fi
-            gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
-            gh release edit "$GITHUB_REF_NAME" --draft=false --latest --notes-file "$RUNNER_TEMP/release-notes.md"
-          else
-            gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "DevKit $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" "${assets[@]}"
-          fi
+        run: node scripts/publish-release.mjs "$RUNNER_TEMP/release-notes.md"

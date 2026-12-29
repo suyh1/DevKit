@@ -1,10 +1,8 @@
-import { createReadStream } from 'node:fs';
 import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './desktop-files.mjs';
-import { isPluginData } from './release-integrity.mjs';
+import { fileDigest as digest, isPluginData } from './release-integrity.mjs';
 import { libraryName } from '../shared/plugin-catalog-v3.mjs';
 import { catalogLimit, validateCatalog } from '../server/plugin-catalog.mjs';
 
@@ -59,7 +57,7 @@ function isReleaseOutput(entry, version) {
 }
 
 function isReleaseMetadata(entry, version) {
-  if (releaseMetadata.has(entry.name)) return !entry.isSymbolicLink();
+  if (releaseMetadata.has(entry.name)) return entry.name === 'docs' ? entry.isDirectory() : entry.isFile();
   return entry.isFile() && entry.name.replace(/\.(build\.json|blockmap)$/, '').match(packagePattern)?.[1] === version;
 }
 
@@ -68,10 +66,30 @@ async function maybeRead(filename) {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
 
-async function digest(filename) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(filename)) hash.update(chunk);
-  return hash.digest('hex');
+// A retained version may have several timestamped backups. Remove a backup
+// only if every managed file (including build receipts) has an identical
+// counterpart in its canonical release. Never traverse links or portable apps.
+async function duplicateBackup(source, destination, files, version) {
+  const names = new Set(files.filter(file => file.isFile()).map(file => file.name));
+  const packages = files.filter(file => file.isFile() && isReleaseOutput(file, version));
+  if (!packages.length || files.some(file => !packages.includes(file) && !isReleaseMetadata(file, version))) return false;
+  for (const file of packages) {
+    const receipt = file.name.endsWith('.zip') ? 'project-server.json' : file.name + '.build.json';
+    if (!names.has(receipt)) return false;
+  }
+  async function compare(left, right, entries) {
+    for (const entry of entries) {
+      const original = path.join(left, entry.name), copy = path.join(right, entry.name);
+      const info = await lstat(copy).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (!info || (!entry.isFile() && !entry.isDirectory())) return false;
+      if (entry.isDirectory()) {
+        if (!info.isDirectory() || !await compare(original, copy, await readdir(original, { withFileTypes:true }))) return false;
+      } else if (!info.isFile() || !info.size || (await lstat(original)).size !== info.size ||
+          await digest(original) !== await digest(copy)) return false;
+    }
+    return true;
+  }
+  return compare(source, destination, files);
 }
 
 // Historical catalogs are user files. Only a verified V3 inventory can identify
@@ -176,6 +194,12 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
   const kept = [...versions].sort((left, right) => compareVersions(right, left)).slice(0, 2);
   for (const [name, { version, files, packages }] of releases) {
     if (kept.includes(version)) {
+      if (deduplicate && backupPattern.test(name)) {
+        const source = path.join(base, name), target = 'release-' + version;
+        if (releases.has(target) && await duplicateBackup(source, path.join(base, target), files, version)) await remove(source, true);
+        else protectedPaths.push(path.relative(project, source));
+        continue;
+      }
       for (const filename of await supersededPlugins(path.join(base, name), files, publicKey)) await remove(filename);
       continue;
     }
@@ -213,7 +237,8 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
     }
     const remaining = target.packages.filter(file => !deleted.has(file.name));
     if (!remaining.length) {
-      for (const file of target.files.filter(item => targetMetadata.has(item.name))) await remove(path.join(target.filename, file.name));
+      for (const file of target.files.filter(item => targetMetadata.has(item.name) && isReleaseMetadata(item)))
+        await remove(path.join(target.filename, file.name), true);
       if (!dryRun && !(await readdir(target.filename)).length) {
         await inside(target.filename);
         await rmdir(target.filename);

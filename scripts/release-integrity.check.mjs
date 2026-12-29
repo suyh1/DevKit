@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { stageXcap } from './xcap.mjs';
 import { createPackage, createPackageWithOptions } from '@electron/asar';
-import { buildFingerprint, desktopCommand, desktopSources, releaseTargets, sha256, validateIdentity, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { publishRelease } from './publish-release.mjs';
+import { buildFingerprint, desktopCommand, desktopSources, releaseAssets, releaseTargets, sha256, validateIdentity, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { fileURLToPath } from 'node:url';
 import { desktopLocales } from './desktop-locales.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
@@ -270,6 +271,16 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const offlineCopy = await put('release-1.1.0/DevKit-linux-x64/library/' + libraryName, signed);
     const offlineHistory = await put('release-1.0.0/DevKit-darwin-arm64/.catalogs/old/receipt.json');
     await put('release-1.10.0/DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
+    const backup = 'previous-release-1.10.0-20261117-130001/';
+    const copied = await put(backup + 'DevKit_1.10.0_x64-setup.exe', 'current binary');
+    await put(backup + 'DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
+    const altered = await put('previous-release-1.10.0-20261117-130002/DevKit_1.10.0_x64-setup.exe', 'current binary');
+    await put('previous-release-1.10.0-20261117-130002/DevKit_1.10.0_x64-setup.exe.build.json', 'altered receipt');
+    const missingProof = await put('previous-release-1.10.0-20261117-130003/DevKit_1.10.0_x64-setup.exe', 'current binary');
+    const privatePath = 'previous-release-1.10.0-20261117-130004/';
+    await put(privatePath + 'DevKit_1.10.0_x64-setup.exe', 'current binary');
+    await put(privatePath + 'DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
+    const privateCopy = await put(privatePath + 'notes.txt');
     const previous = await put('linux-arm64/DevKit_1.9.0-1_arm64.deb');
     const oldMac = await put('macos-arm64/DevKit_1.9.0_arm64.dmg');
     const recentMac = await put('macos-arm64/DevKit_1.10.0_arm64.dmg', 'current dmg');
@@ -304,16 +315,17 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const preview = await cleanArtifacts({ ...options, dryRun: true });
     assert.deepEqual(preview.kept, ['1.10.0', '1.10.0-rc.1']);
     await readFile(old);
+    await readFile(copied);
     const result = await cleanArtifacts(options);
     await assert.rejects(readFile(commandWork), { code: 'ENOENT' });
     await readFile(customCommand);
     assert.deepEqual(result, preview);
     for (const item of [nsis7z, nsisZip]) await assert.rejects(readFile(item), { code: 'ENOENT' });
     await readFile(unrelatedZip);
-    for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, echoPackage, formatterPackage]) {
+    for (const filename of [copied, previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, echoPackage, formatterPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
-    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, installedData, portableData, unrecognizedVersion, currentPlugin, currentCatalog, changedPlugin, userPackage, userFile, editedFixture, historical, offlineCopy, offlineHistory]) await readFile(filename);
+    for (const filename of [altered, missingProof, privateCopy, recent, recentMac, prerelease, unrelated, unknownReleaseFile, installedData, portableData, unrecognizedVersion, currentPlugin, currentCatalog, changedPlugin, userPackage, userFile, editedFixture, historical, offlineCopy, offlineHistory]) await readFile(filename);
     assert.deepEqual((await cleanArtifacts(options)).removed, []);
 
     const linked = path.join(fixture, 'linked-project');
@@ -326,4 +338,89 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     assert.ok(path.basename(resolved).startsWith('devkit-artifact-check-'));
     await rm(fixture, { recursive: true, force: true });
   }
+});
+
+test('only verified installers, standalone ZIP and their five proofs enter the public release', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'devkit-public-assets-'));
+  t.after(() => rm(directory, { recursive:true, force:true }));
+  const put = async (name, value) => writeFile(path.join(directory, name), typeof value === 'string' ? value : JSON.stringify(value));
+  const version = '5.0.1', buildSha256 = sha256('source'), files = [];
+  for (const {name, folder} of releaseTargets(version)) {
+    await put(name, name);
+    files.push({ name, target:folder, bytes:name.length, sha256:sha256(name), buildSha256 });
+  }
+  await put('release.json', { version, buildSha256, files });
+  await put('SHA256SUMS', files.map(file => file.sha256 + '  ' + file.name).join('\n') + '\n');
+  const zip = 'DevKit_ProjectCenter_' + version + '_node24.zip';
+  const server = { version, name:zip, bytes:zip.length, sha256:sha256(zip) };
+  const proof = { version, zip, sha256:server.sha256, actualExtractedNodeServer:true };
+  await put(zip, zip);
+  await put('project-server.json', server);
+  await put('project-server-verification.json', proof);
+  await put('PROJECT-SERVER-SHA256SUMS', server.sha256 + '  ' + zip + '\n');
+  await put('unrelated.zip', 'must never be uploaded');
+  await put('scratch.exe', 'scratch');
+  const assets = await releaseAssets(directory, version);
+  assert.equal(assets.length, 10);
+  assert.deepEqual(assets.slice(0,5).map(file => file.name), [...files.map(file => file.name), zip]);
+  assert.ok(assets.every(item => item.size > 0 && /^sha256:[0-9a-f]{64}$/.test(item.digest)));
+  await put('project-server-verification.json', { ...proof, sha256:sha256('other build') });
+  await assert.rejects(releaseAssets(directory, version), /Standalone server/);
+  await put('project-server-verification.json', proof);
+  await put('PROJECT-SERVER-SHA256SUMS', server.sha256 + '  unwanted.zip');
+  await assert.rejects(releaseAssets(directory, version), /checksums/);
+  await put(files[1].name, 'changed');
+  await assert.rejects(releaseAssets(directory, version), /Desktop release mismatch/);
+});
+
+test('draft recovery uploads only missing or changed assets and never edits a public release', () => {
+  const tag = '5.0.1', notes = 'Release notes', notesFile = '/tmp/notes.md', repository = 'example/DevKit';
+  const assets = Array.from({length:10}, (_, i) => ({ name:'asset-' + i, size:i + 1, digest:'sha256:' + sha256(String(i)) }));
+  let remote;
+  const writes = [];
+  let damaged = false;
+  const gh = (...args) => {
+    if (args[0] === 'api') {
+      assert.equal(args[1], 'repos/example/DevKit/releases/99');
+      return JSON.stringify(remote);
+    }
+    assert.equal(args[0], 'release');
+    assert.equal(args[2], tag);
+    if (args[1] === 'view') {
+      if (!remote) throw Object.assign(Error('Missing'), { stderr:'release not found\n' });
+      return String(remote.id) + '\n';
+    }
+    writes.push(args[1]);
+    if (args[1] === 'create') {
+      assert.ok(args.includes('--verify-tag') && args.includes('--draft'));
+      remote = { id:99, tag_name:tag, draft:true, prerelease:false, assets:[] };
+    } else if (args[1] === 'upload') {
+      assert.equal(remote.draft, true);
+      for (const name of args.slice(4)) {
+        const item = assets.find(file => file.name === name);
+        remote.assets = remote.assets.filter(file => file.name !== name);
+        remote.assets.push({ ...item, state:'uploaded' });
+      }
+      if (damaged) remote.assets.at(-1).digest = 'changed';
+    } else {
+      assert.equal(args[1], 'edit');
+      assert.ok(args.includes('--draft=false') && args.includes('--latest'));
+      Object.assign(remote, { draft:false, name:'DevKit ' + tag, body:notes });
+    }
+  };
+  const run = () => publishRelease({ tag, assets, repository, notes, notesFile, gh });
+  damaged = true;
+  assert.throws(run, /Draft failed/);
+  assert.deepEqual(writes.splice(0), ['create', 'upload']);
+  remote.assets.shift();
+  damaged = false;
+  assert.deepEqual(run(), { assets:10, bytes:55, uploaded:2 });
+  assert.deepEqual(writes.splice(0), ['upload', 'edit']);
+  assert.equal(run().uploaded, 0);
+  remote.assets[0].size++;
+  assert.throws(run, /Published release differs/);
+  remote.draft = true;
+  remote.assets.push({ name:'user.zip' });
+  assert.throws(run, /Unexpected or duplicate/);
+  assert.deepEqual(writes, []);
 });

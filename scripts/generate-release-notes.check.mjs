@@ -39,6 +39,24 @@ function fixture(t) {
         env: { ...process.env, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: repository },
       });
     },
+    onlineNotes(tag, responses) {
+      const mock = path.join(cwd, 'github.mjs');
+      writeFileSync(mock, `
+        const expected = ${JSON.stringify(responses)};
+        globalThis.fetch = async (url, options) => {
+          const [name, status, patch] = expected.shift() ?? [];
+          if (url !== 'https://api.github.com/repos/${repository}/releases/tags/' + name ||
+              options.headers.Authorization !== 'Bearer fake') throw Error('Unexpected release lookup ' + url);
+          return Response.json({ tag_name:name, draft:false, prerelease:false, published_at:'2026-01-01T12:00:00Z', ...patch }, { status });
+        };
+        process.on('exit', code => { if (code === 0 && expected.length) throw Error('Skipped a release lookup'); });
+      `);
+      return execFileSync(process.execPath, ['--import', './github.mjs', script, tag, '--github'], {
+        cwd, encoding: 'utf8', stdio: 'pipe',
+        env: { ...process.env, GH_TOKEN: 'fake', GITHUB_API_URL: 'https://api.github.com',
+          GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: repository },
+      });
+    },
   };
 }
 
@@ -64,6 +82,28 @@ test('publishes the tagged Chinese notes and links to the latest reachable publi
   const body = notes('v1.12.0', ['1.9.0', '1.11.9', '1.12.0-rc.1', 'v1.10.0']);
   assert.equal(body, `## 本次更新\n\n${summary}\n\n[查看完整变更 v1.10.0...v1.12.0](https://github.com/${repository}/compare/v1.10.0...v1.12.0)\n`);
   assert.equal(notes('v1.12.0', []), `## 本次更新\n\n${summary}\n`);
+});
+
+test('GitHub notes probe reachable stable tags in order and stop at the first public release', t => {
+  const { git, commit, onlineNotes, writeNotes } = fixture(t);
+  commit('Initial');
+  git('tag', '3.0.0');
+  git('switch', '--quiet', '--detach', '3.0.0');
+  commit('Maintenance branch');
+  git('tag', '4.1.8');
+  git('switch', '--quiet', '--detach', '3.0.0');
+  commit('Main branch');
+  for (const tag of ['v4.0.9', '4.1.0', '4.1.1', '4.1.2', '4.1.9-rc.1', '5.0.0']) git('tag', tag);
+  writeNotes('4.2.0', '## English\nA new tool.\n## 简体中文\n发布新工具。');
+  commit('New version');
+  git('tag', '-a', '4.2.0', '-m', 'Release');
+  assert.match(onlineNotes('4.2.0', [['4.1.2', 200]]), /4\.1\.2\.\.\.4\.2\.0/);
+  assert.match(onlineNotes('4.2.0', [
+    ['4.1.2', 404], ['4.1.1', 200, { draft:true }], ['4.1.0', 200, { prerelease:true }], ['v4.0.9', 200],
+  ]), /v4\.0\.9\.\.\.4\.2\.0/);
+  for (const status of [403, 429, 502]) assert.throws(() => onlineNotes('4.2.0', [['4.1.2', status]]), /Cannot verify release/);
+  assert.throws(() => onlineNotes('4.2.0', [['4.1.2', 200, { tag_name:'wrong' }]]), /Invalid GitHub release/);
+  assert.throws(() => onlineNotes('4.2.0', [['4.1.2', 200, { published_at:null }]]), /Missing publication date/);
 });
 
 test('missing, empty and English-only release descriptions stop publication', t => {

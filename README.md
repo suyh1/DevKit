@@ -444,6 +444,12 @@ After `npm run build`, run `node scripts/smoke-desktop.mjs --interaction-only` t
 
 </details>
 
+### Release retention and rollback
+
+Published installers, standalone servers and verification files remain on their version pages. All ten files are checked in the draft and again after publication. Main builds last 14 days, tag rebuilds three days and screenshots seven days. Expired builds can be rebuilt from the same commit. See the [release checks](docs/developer-tools.md).
+
+Keep offline plugin packages with their matching signature file. Managed downloads reclaim verified superseded files in batches and preserve files present before the first managed sync. The installed version and its rollback copy are independent of that folder. See [plugin retention](docs/plugin-development.md).
+
 ### Contributing and releases
 
 The desktop packages retain Electron, Chromium and Node.js for offline use. Chromium includes Simplified Chinese, Traditional Chinese and English resources. Some built-in prompts may appear in English on other systems. User guides and licenses ship with the app. Design files and review screenshots stay in the repository.

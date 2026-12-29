@@ -57,6 +57,10 @@ Windows NSIS 使用内置 7z（默认等级 5）。Linux DEB 的控制归档保�
 
 GitHub 提交旁的检查状态来自 `.github/workflows/build.yml`。公共检查在单个运行器执行一轮。版本变更推送到 main 时即准备全部平台产物。需要完整的 Electron 窗口和平台回归时，手动运行工作流并启用 `full_regression`。Windows runner 的临时目录可能使用 `RUNNER~1` 等 8.3 别名，Nginx 测试夹具通过 `realpath` 与管理器的规范路径保持一致。未配置测试用 nginx 时，桌面回归仍覆盖编辑与无运行结果的操作区；设置 `DEVKIT_NGINX_TEST_EXECUTABLE` 可进一步验证真实运行及执行反馈。
 
+准备构建保留 14 天，标签工作流重新制作的临时件保留 3 天，界面检查截图保留 7 天。已公开的稳定版本和 Git 标签长期保留。生成说明时按版本倒序定向验证更早的可达标签。草稿、未发布和预发布标签跳过，限流或网络异常时停止。校验草稿中的五个包与 SHA256SUMS、PROJECT-SERVER-SHA256SUMS、release.json、project-server.json、project-server-verification.json 的名称、长度和摘要，再公开并回读。重试仅补齐或修复本标签草稿，遇到未知文件或已公开内容不符则停止。构建过期时在相同提交重新构建并完成同样的校验。
+
+本机先用 `npm run clean:artifacts -- --dry-run` 检查回收清单。同版本备份的安装包、独立服务、配套构建凭据及文档都与汇总目录一致时方可去重。旧版系统没有自动恢复远端已回收插件包的能力，需要离线长期保存时请备份完整签名介质。
+
 正式发行由 GitHub Actions 完成。推送与 `package.json` 一致的附注版本标签后，工作流汇总四份桌面安装包和 Node.js 24 独立服务 ZIP，核对构建凭据和 SHA-256，再上传并公开 [GitHub Release](https://github.com/suyh1/DevKit/releases)。Windows NSIS 构建继续使用 `publish: 'never'`，发布凭据仅提供给 Actions 的发布任务。
 
 **发行耗时目标为 5 分钟以内**，从标签工作流的 `created_at` 计到 Release 的 `published_at`。升版提交准备产物的耗时另计。等升版提交的 **Build and release DevKit** 成功，再将附注版本标签推送到同一提交。若版本号已经更新、发布前又追加了修改，可以在最终的 main 提交上手动运行一次工作流来准备产物。

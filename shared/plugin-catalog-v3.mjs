@@ -64,22 +64,69 @@ export function sealCatalog(plugins, privateKey) {
 
 // Stable prefix splitting keeps unrelated pages unchanged on insertion.
 // Never split variants of one logical plugin between receipts or pages.
-function partition(rows, put, depth = 0) {
-  const page = {schema:3, type:'page', receipts:rows.map(r=>r.receipt)};
-  if (rows.length === 1 || size(page) <= limits.page / 2) return [put(page, rows.reduce((n,r)=>n+r.receipt.plugins.length,0))];
+// Each row's width includes one comma. The last row needs no separator.
+const pageBase = size({schema:3,type:'page',receipts:[]}) - 1;
+const width = (sum,row) => sum + row.width;
+function partition(rows, depth = 0) {
+  if (rows.length === 1 || rows.reduce(width,pageBase) <= limits.page / 2) return [rows];
   check(depth < 64);
   const buckets = Map.groupBy(rows, row => row.key[depth]);
-  return Array.from(buckets.values()).flatMap(group=>partition(group,put,depth+1));
+  return Array.from(buckets.values()).flatMap(group=>partition(group,depth+1));
+}
+
+// Near a reader budget, pack whole receipts in the same hash order. Keep
+// boundaries between the 256 prefixes so an insertion stays local.
+function pack(rows, prefix) {
+  const pages = [];
+  let bucket, page, bytes = pageBase;
+  for (const row of rows) {
+    const key = row.key.slice(0,prefix);
+    if (key!==bucket || bytes+row.width>limits.page) {
+      bucket = key;
+      bytes = pageBase;
+      page = [];
+      pages.push(page);
+    }
+    page.push(row);
+    bytes+=row.width;
+  }
+  return pages;
 }
 
 export function buildSnapshot(plugins, privateKey, sequence = 1, previous = null) {
   check(positive(sequence));
   const {receipts} = sealCatalog(plugins,privateKey);
-  const old = new Map(), objects = Object.create(null);
+  const old = new Map();
+  let packed = false;
   if (previous) {
     check(previous.head.sequence < sequence);
-    for (const ref of snapshotRefs(previous)) old.set(ref.sha256,ref);
+    for (const ref of snapshotRefs(previous)) {
+      old.set(ref.sha256,ref);
+      // The original splitter never makes multi-receipt pages this large.
+      if (ref.type==='page' && ref.size>limits.page/2 && previous.objects[ref.sha256].receipts.length>1)
+        packed = true;
+    }
   }
+  const rows = receipts.map(receipt=>({receipt,key:sha(logical(receipt.plugins[0])),width:size(receipt)+1}));
+  rows.sort((a,b)=>a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  let pages = partition(rows);
+  // Separate entry and exit thresholds prevent small edits from alternating
+  // between layouts. Neither layout adds fields or changes any reader limit.
+  if (pages.length>=limits.objects*(packed?0.80:0.90) || rows.reduce(width,0)>=limits.total*(packed?0.98:0.99)) {
+    const compact = pack(rows,2);
+    if (compact.length<pages.length) pages=compact;
+  }
+  const assemble = groups => assembleSnapshot(groups,plugins.length,privateKey,sequence,old);
+  const first = assemble(pages);
+  if (size(first)<=limits.total) return first;
+  // Remove the bucket boundaries only if their overhead blocks publication.
+  const last = assemble(pack(rows,0));
+  bounded(last,limits.total);
+  return last;
+}
+
+function assembleSnapshot(pages, packageCount, privateKey, sequence, old) {
+  const objects = Object.create(null);
   let added = 0, count = 0;
   function put(node, countHere) {
     const bytes = encode(node), digest = sha(bytes);
@@ -90,9 +137,8 @@ export function buildSnapshot(plugins, privateKey, sequence = 1, previous = null
       sha256:digest,size:bytes.length,count:countHere,
     };
   }
-  const rows = receipts.map(receipt=>({receipt,key:sha(logical(receipt.plugins[0]))}));
-  rows.sort((a,b)=>a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
-  let refs = partition(rows,put);
+  let refs = pages.map(rows=>put({schema:3,type:'page',receipts:rows.map(r=>r.receipt)},
+    rows.reduce((n,r)=>n+r.receipt.plugins.length,0)));
   for (let depth=1; refs.length>1; depth++) {
     check(depth <= limits.depth);
     const level=[];
@@ -102,11 +148,9 @@ export function buildSnapshot(plugins, privateKey, sequence = 1, previous = null
     }
     refs=level;
   }
-  const head = signed({ schema:3,type:'head',sequence,count:plugins.length,root:refs[0] },privateKey);
+  const head = signed({ schema:3,type:'head',sequence,count:packageCount,root:refs[0] },privateKey);
   bounded(head,limits.head);
-  const snapshot = {schema:3,type:'snapshot',head,objects};
-  bounded(snapshot,limits.total);
-  return snapshot;
+  return {schema:3,type:'snapshot',head,objects};
 }
 
 function checkNode(node, ref) {

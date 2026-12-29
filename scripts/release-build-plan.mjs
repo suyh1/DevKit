@@ -10,8 +10,9 @@ export function preparedArtifactIds(artifacts, runId, sha) {
     const matches = artifacts.filter(artifact => artifact.name === name);
     if (matches.length !== 1) return;
     const [item] = matches;
-    if (item.expired || !(Date.parse(item.expires_at) > Date.now() + 15 * 60_000) ||
-        !(item.size_in_bytes > 0) || !Number.isSafeInteger(item.id) ||
+    if (item.expired !== false || !(Date.parse(item.expires_at) > Date.now() + 15 * 60_000) ||
+        !Number.isSafeInteger(item.size_in_bytes) || item.size_in_bytes <= 0 ||
+        !Number.isSafeInteger(item.id) || item.id <= 0 || ids.includes(item.id) ||
         item.workflow_run?.id !== runId || item.workflow_run.head_sha !== sha) return;
     ids.push(item.id);
   }
@@ -21,7 +22,7 @@ export function preparedArtifactIds(artifacts, runId, sha) {
 export function findPreparedBuild(repo, sha, api) {
   const runs = api(`repos/${repo}/actions/workflows/build.yml/runs?branch=main&status=success&head_sha=${sha}&per_page=100`).workflow_runs;
   for (const run of runs) {
-    if (run.head_branch !== 'main' || run.head_sha !== sha || run.head_repository?.full_name !== repo ||
+    if (!Number.isSafeInteger(run.id) || run.id <= 0 || run.head_branch !== 'main' || run.head_sha !== sha || run.head_repository?.full_name !== repo ||
         run.conclusion !== 'success' || !['push', 'workflow_dispatch'].includes(run.event)) continue;
     const { artifacts } = api(`repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`);
     const ids = preparedArtifactIds(artifacts, run.id, sha);

@@ -26,3 +26,4 @@ jobs:
         with:
           name: arm64-browser-screenshots
           path: artifacts/arm64-portal
+          retention-days: 7

@@ -26,9 +26,9 @@ async function fixture(t) {
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const catalogFile = path.join(root, 'baseline.json');
   const files = new Map();
-  async function pack(id, categoryName, version = '1.1.1', override = {}) {
+  async function pack(id, categoryName, version = '1.1.1', override = {}, template = id) {
     const filename = id + '-' + version + '.devkit-plugin';
-    const data = pluginManifest(id, version, { categoryName, name: id, ...override });
+    const data = pluginManifest(template, version, { id, categoryName, name: id, ...override });
     const archive = new JSZip();
     archive.file('plugin.json', JSON.stringify(data));
     for (const member of data.assets.files) archive.file(member, 'fixture', {createFolders:false});
@@ -780,6 +780,187 @@ test('a long sharing lease defers history cleanup, which drains in bounded batch
   assert.deepEqual([first.removed,second.removed],[8,4]);
   assert.equal((await readdir(history)).length,1);
   t.diagnostic(JSON.stringify({leasedHistory:rounds,cleanupBatches:[first.removed,second.removed],historyFiles:1}));
+});
+
+test('withdrawn receipts sleep until a verified relist succeeds, without touching an installed rollback',async t=>{
+  const { store, root, config, latest, driver, pack, files } = await fixture(t);
+  const { folder } = await store.downloadAll(root);
+  const history = path.join(folder,'.catalogs');
+  await store.install(latest.id,false,true);
+  const next = await pack(latest.id,latest.categoryName,'2.0.0');
+  config.publish(next,driver);
+  await store.downloadAll(root);
+  await store.install(next.id,true,true);
+  const open = fs.open;
+  let reads = 0;
+  const spy = t.mock.method(fs,'open',(...args)=>{
+    if (String(args[0]).startsWith(history+path.sep)) reads++;
+    return open(...args);
+  });
+  syncBuiltinESMExports();
+  let prior = next;
+  const rounds = 8;
+  try {
+    for (let n=1; n<=rounds; n++) {
+      config.publish(driver);
+      await store.downloadAll(root);
+      const oldFile = packagePath(folder,prior);
+      assert.deepEqual(await readFile(oldFile),files.get(prior.filename));
+      reads = 0;
+      await store.downloadAll(root);
+      const restored = await pack(latest.id,latest.categoryName,'2.0.'+n);
+      config.publish(restored,driver);
+      config.respond = url=>url.endsWith(restored.filename) && new Response(null,{status:503});
+      assert.equal((await store.downloadAll(root)).errors.length,1);
+      assert.equal(reads,0);
+      assert.deepEqual(await readFile(oldFile),files.get(prior.filename));
+      config.respond = undefined;
+      const update = await store.downloadAll(root);
+      assert.equal(update.removed,1);
+      assert.deepEqual(update.cleanupErrors,[]);
+      assert.equal((await readdir(history)).length,1);
+      await assert.rejects(lstat(oldFile),{code:'ENOENT'});
+      prior = restored;
+    }
+  } finally { spy.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(store.current(next.id).sha256,next.sha256);
+  await store.change(next.id,'rollback');
+  assert.equal(store.current(next.id).sha256,latest.sha256);
+  t.diagnostic(JSON.stringify({relistRounds:rounds,dormantReads:0,historyFiles:1}));
+});
+
+test('an inherited V3 folder and matching hand-copied packages keep their own signed history',async t=>{
+  const { store, root, config, latest, driver, pack, files } = await fixture(t);
+  const folder = path.join(root,'DevKit-Plugins');
+  await mkdir(path.dirname(packagePath(folder,latest)),{recursive:true});
+  await writeFile(packagePath(folder,latest),files.get(latest.filename));
+  await writeFile(path.join(folder,libraryName),signedCatalog(latest));
+  assert.equal((await store.downloadAll(root)).downloaded,1);
+  const manual = await pack('echo','手工介质');
+  await mkdir(path.dirname(packagePath(folder,manual)));
+  await writeFile(packagePath(folder,manual),files.get(manual.filename));
+  config.publish(manual,latest,driver);
+  assert.equal((await store.downloadAll(root)).skipped,3);
+  const update = item=>pack(item.id,item.categoryName,'2.0.0',{category:item.category});
+  config.publish(...await Promise.all([manual,latest,driver].map(update)));
+  const upgraded = await store.downloadAll(root);
+  assert.deepEqual(upgraded.errors,[]);
+  assert.equal(upgraded.removed,1);
+  await assert.rejects(lstat(packagePath(folder,driver)),{code:'ENOENT'});
+  const history = path.join(folder,'.catalogs');
+  const preserved = (await readdir(history)).find(dir=>dir.startsWith('retained-'));
+  assert.ok(preserved);
+  // A local hint cannot turn the separately retained archive into a job.
+  const marker = path.join(folder,managedLibraryMarker);
+  const data = JSON.parse(await readFile(marker));
+  data.current.cleanup.jobs.push({hash:preserved.slice('retained-'.length)});
+  await writeFile(marker,JSON.stringify(data));
+  config.publish(await pack('echo','手工介质','3.0.0'));
+  await store.downloadAll(root);
+  const archives = await Promise.all((await readdir(history)).map(dir=>active(path.join(history,dir))));
+  for (const item of [latest,manual]) {
+    assert.deepEqual(await readFile(packagePath(folder,item)),files.get(item.filename));
+    assert.ok(archives.flat().some(row=>row.sha256===item.sha256));
+  }
+});
+
+test('a long withdrawal ledger enforces identity and every platform floor after a concurrent rewrite',async t=>{
+  const {store, config, latest, driver, pack}=await fixture(t);
+  await store.check();
+  config.publish(latest);
+  await store.check();
+  const file=path.join(store.directory,'.catalog-withdrawals.json');
+  const ledger=JSON.parse(await readFile(file));
+  assert.equal(ledger.withdrawn[0].id,driver.id);
+  const prior=ledger.withdrawn[0];
+  for (let i=0;i<10000;i++) ledger.withdrawn.push({...prior,id:'retired-'+i,logicalId:'retired-'+i});
+  const older={...prior,id:'socket-driver-linux-x64',version:'1.0.0'};
+  ledger.withdrawn.push(older);
+  await writeFile(file,JSON.stringify(ledger));
+  const oldBytes=await readFile(file);
+  const variant=version=>pack('socket-driver-darwin-arm64',driver.categoryName,version,{category:driver.category});
+  config.publish(latest,await variant(driver.version));
+  await assert.rejects(store.check(),/重上架/);
+  const newer=await variant('2.0.0');
+  config.publish(latest,newer);
+  await store.check();
+  config.publish(latest,newer);
+  await store.check();
+  assert.deepEqual(await readFile(file),oldBytes);
+  // A new process can replace the ledger even when the catalog stays hot.
+  older.version='3.0.0';
+  await writeFile(file,JSON.stringify(ledger));
+  config.publish(latest,newer);
+  await assert.rejects(store.check(),/重上架/);
+  config.publish(latest,await variant('3.0.1'));
+  await store.check();
+});
+
+test('a pre-existing unrelated file is never overwritten by a promoted package',async t=>{
+  const { store, root, latest, requests, files } = await fixture(t);
+  const file = packagePath(path.join(root,'DevKit-Plugins'),latest);
+  await mkdir(path.dirname(file),{recursive:true});
+  await writeFile(file,'personal');
+  const first = await store.downloadAll(root);
+  assert.equal(first.errors.length,1);
+  assert.match(first.errors[0].message,/同名文件/);
+  assert.equal(await readFile(file,'utf8'),'personal');
+  await unlink(file);
+  requests.length=0;
+  assert.equal((await store.downloadAll(root)).downloaded,1);
+  assert.deepEqual(await readFile(file),files.get(latest.filename));
+  assert.deepEqual(requests,[catalogUrl]);
+});
+
+test('a forged wake-up index cannot target other IDs and a relist cannot remove a hardlinked old file',async t=>{
+  const { store, root, config, latest, driver, pack, files } = await fixture(t);
+  const { folder } = await store.downloadAll(root);
+  const marker = path.join(folder,managedLibraryMarker);
+  const second = await pack(latest.id,latest.categoryName,'2.0.0');
+  for (const [item,version] of [[latest,'2.0.0'],[second,'3.0.0']]) {
+    config.publish(driver);
+    await store.downloadAll(root);
+    const data = JSON.parse(await readFile(marker));
+    const waiting = data.current.cleanup.jobs.find(job=>job.wait?.includes(item.id));
+    assert.ok(waiting);
+    if (item===latest) {
+      waiting.wait.push(driver.id);
+      await writeFile(marker,JSON.stringify(data));
+    } else await fs.link(packagePath(folder,item),path.join(root,'copy'));
+    config.publish(item===latest ? second : await pack(item.id,item.categoryName,version),driver);
+    const result = await store.downloadAll(root);
+    assert.equal(result.removed,0);
+    assert.deepEqual(await readFile(packagePath(folder,item)),files.get(item.filename));
+    assert.ok((await lstat(path.join(folder,'.catalogs',waiting.hash,libraryName))).isFile());
+  }
+});
+
+test('one large release drains verified packages in bounded passes, replaying a lost progress write',async t=>{
+  const { store, root, config, pack, requests } = await fixture(t);
+  const count = 133;
+  const batch = version=>Promise.all(Array.from({length:count},(_,i)=>pack('sample-'+i,'示例',version,{},'echo')));
+  const old = await batch('1.0.0');
+  config.publish(...old);
+  const {folder} = await store.downloadAll(root);
+  const marker = path.join(folder,managedLibraryMarker);
+  const updated = await batch('1.1.0');
+  config.publish(...updated);
+  const upgrade = await store.downloadAll(root);
+  assert.deepEqual(upgrade.errors,[]);
+  assert.equal(upgrade.removed,128);
+  const data = JSON.parse(await readFile(marker));
+  assert.equal(data.current.cleanup.jobs[0].cursor,128);
+  delete data.current.cleanup.jobs[0].cursor;
+  await writeFile(marker,JSON.stringify(data));
+  requests.length = 0;
+  const retry = await store.downloadAll(root);
+  assert.equal(retry.removed,count-upgrade.removed);
+  assert.equal(retry.skipped,count);
+  assert.deepEqual(retry.cleanupErrors,[]);
+  assert.deepEqual(requests,[catalogUrl]);
+  assert.equal(JSON.parse(await readFile(marker)).current.cleanup.jobs[0].done,true);
+  assert.deepEqual((await readdir(path.join(folder,'示例'))).sort(),updated.map(p=>p.filename).sort());
+  t.diagnostic(JSON.stringify({retired:count,passes:[upgrade.removed,retry.removed]}));
 });
 
 test('existing V3 libraries need no cleanup metadata, and edited or untracked history survives upgrades',async t=>{

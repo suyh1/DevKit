@@ -1,4 +1,5 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
@@ -12,6 +13,11 @@ export function isPluginData(name) {
   return pluginData.has(lower) || lower.endsWith('.devkit-plugin');
 }
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+export async function fileDigest(filename) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(filename)) hash.update(chunk);
+  return hash.digest('hex');
+}
 export const desktopSources = ['main.cjs', 'desktop-cli.mjs', 'preload.cjs', 'desktop-message-preload.cjs', 'log-view-preload.cjs', 'xcap.cjs', 'capture-desktop.cjs', 'capture-scroll.cjs', 'capture-visibility.cjs', 'region-capture.cjs', 'region-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
 export async function runtimeAssets(root) {
   return JSON.parse(await readFile(path.join(root, 'scripts/runtime-assets.json'), 'utf8'));
@@ -80,6 +86,42 @@ export function releaseTargets(version) {
     { platform: 'linux', arch: 'arm64', format: 'deb', folder: 'linux-arm64', name: `DevKit_${version}-1_arm64.deb` },
     { platform: 'darwin', arch: 'arm64', format: 'dmg', folder: 'macos-arm64', name: `DevKit_${version}_arm64.dmg` },
   ];
+}
+
+// The public release is independent of CI retention. Build inputs, scratch
+// files, optional plugin packages and unrelated archives never enter it.
+export async function releaseAssets(directory, version) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Expected a stable release version');
+  const desktop = releaseTargets(version);
+  const zip = `DevKit_ProjectCenter_${version}_node24.zip`;
+  const names = [...desktop.map(item => item.name), zip, 'SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS',
+    'release.json', 'project-server.json', 'project-server-verification.json'];
+  const assets = [];
+  for (const name of names) {
+    const file = path.join(directory, name), info = await lstat(file);
+    if (!info.isFile() || !info.size || info.size >= 2 ** 31) throw Error('Invalid release asset: ' + name);
+    assets.push({ name, size: info.size, digest: 'sha256:' + await fileDigest(file) });
+  }
+  const text = name => readFile(path.join(directory, name), 'utf8');
+  const manifest = JSON.parse(await text('release.json'));
+  if (manifest.version !== version || !/^[0-9a-f]{64}$/.test(manifest.buildSha256) ||
+      !Array.isArray(manifest.files) || manifest.files.length !== desktop.length) throw Error('Invalid desktop release manifest');
+  for (const { name, folder } of desktop) {
+    const identity = manifest.files.find(file => file.name === name && file.target === folder);
+    const asset = assets.find(file => file.name === name);
+    if (identity?.buildSha256 !== manifest.buildSha256 || identity.bytes !== asset.size || 'sha256:' + identity.sha256 !== asset.digest)
+      throw Error('Desktop release mismatch: ' + name);
+  }
+  const server = JSON.parse(await text('project-server.json'));
+  const proof = JSON.parse(await text('project-server-verification.json'));
+  const archive = assets.find(file => file.name === zip);
+  if (server.name !== zip || server.version !== version || server.bytes !== archive.size || 'sha256:' + server.sha256 !== archive.digest ||
+      proof.version !== version || proof.zip !== zip || proof.sha256 !== server.sha256 || proof.actualExtractedNodeServer !== true)
+    throw Error('Standalone server verification mismatch');
+  const line = item => item.digest.slice(7) + '  ' + item.name;
+  if ((await text('SHA256SUMS')).trim() !== assets.slice(0, desktop.length).map(line).join('\n') ||
+      (await text('PROJECT-SERVER-SHA256SUMS')).trim() !== line(archive)) throw Error('Release checksums do not match');
+  return assets;
 }
 export async function buildFingerprint(root, archive) {
   const files = [];

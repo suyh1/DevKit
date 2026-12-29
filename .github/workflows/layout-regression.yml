@@ -34,3 +34,4 @@ jobs:
         with:
           name: layout-${{ matrix.os }}
           path: layout-evidence/
+          retention-days: 7
