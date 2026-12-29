@@ -3,12 +3,17 @@ import http from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { isPluginLibraryIPv4, normalizePluginLibraryAddress } from '../shared/plugin-library-address.mjs';
 import { closeListener, listen } from './http-listener.mjs';
-import { archiveLimit, catalogLimit } from './plugin-catalog.mjs';
+import { archiveLimit, catalogInventory } from './plugin-catalog.mjs';
+import { limits } from '../shared/plugin-catalog-v3.mjs';
+import { entryKey, validateVariants } from '../shared/plugin-contract-v2.mjs';
 
 const loopback = '127.0.0.1';
-const indexPath = '/v1/index.json';
-const packagePrefix = '/v1/packages/';
-const indexLimit = 8 * 1024 * 1024;
+const indexPath = '/v3/index.json';
+const pagePath = (id, page) => '/v3/pages/' + id + '/' + page + '.json';
+const packagePrefix = '/v3/packages/';
+// Each advertised file adds a quoted SHA-256 and a separator. The remaining
+// allowance covers the envelope of each wire page, not more signed metadata.
+const wireLimit = limits.total + 67 * limits.count + 256 * limits.objects;
 const concurrency = 4;
 const isHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -26,41 +31,83 @@ function localHosts() {
   return Array.from(hosts, ([address, name]) => ({ address, name }));
 }
 
-// Signatures are verified by the store. Only send the original signed fields,
-// never the caller's source paths, local status or an arbitrary download URL.
-function publicIndex(index) {
-  if (index?.schema !== 1 || !Array.isArray(index.catalogs) || !Array.isArray(index.hashes) ||
-      !index.hashes.every(isHash)) throw new Error(invalidIndex);
-  const available = new Set(index.hashes), known = new Set(), catalogs = [];
-  for (const proof of index.catalogs) {
-    if (proof?.schema!==3 || proof.type!=='receipt' || !Array.isArray(proof.plugins) || typeof proof.signature !== 'string' ||
-        !proof.signature || Buffer.byteLength(JSON.stringify(proof)) > catalogLimit) throw new Error(invalidIndex);
-    let relevant = false;
-    for (const item of proof.plugins) {
-      if (available.has(item?.sha256)) {
-        known.add(item.sha256);
+const encode = data => Buffer.from(JSON.stringify(data));
+const pageDigest = ({ receipts, hashes }) => digest(encode([receipts, hashes]));
+const pageId = pages => digest(encode(pages.map(pageDigest)));
+const boundedCount = value => Number.isSafeInteger(value) && value > 0 && value <= limits.count;
+
+// Only the available hashes and their original signed groups cross the wire.
+// A receiver must authenticate every group even if it already knows a hash.
+function verifyPages(pages, count, publicKey) {
+  const receipts = [], plugins = [], proofs = new Map(), ids = new Set(), claims = new Set();
+  let bytes = 0, rows = 0;
+  for (const page of pages) {
+    const selected = new Set(page.hashes);
+    if (selected.size !== page.hashes.length) throw new Error(invalidIndex);
+    for (const receipt of page.receipts) {
+      if (receipt?.type !== 'receipt' || !Array.isArray(receipt.plugins)) throw new Error(invalidIndex);
+      bytes += encode(receipt).length;
+      rows += receipt.plugins.length;
+      if (bytes > limits.total || rows > limits.count) throw new Error(invalidIndex);
+      const signed = catalogInventory(receipt, publicKey);
+      let relevant = false;
+      for (const row of signed.plugins) {
+        if (!selected.delete(row.sha256)) continue;
+        if (ids.has(row.id) || proofs.has(row.sha256)) throw new Error(invalidIndex);
+        for (const group of ['tools', 'workspaces']) for (const slot of row.contributes?.[group] ?? []) {
+          const key = entryKey(row, group, slot);
+          if (claims.has(key)) throw new Error(invalidIndex);
+          claims.add(key);
+        }
+        ids.add(row.id);
+        plugins.push(row);
+        proofs.set(row.sha256, receipt);
         relevant = true;
       }
+      if (!relevant) throw new Error(invalidIndex);
+      receipts.push(receipt);
     }
-    // Node's base64 decoder accepts trailing text after padding. Re-encode only
-    // the 64-byte Ed25519 signature so unsigned text cannot travel with it.
-    const signature = Buffer.from(proof.signature, 'base64');
-    if (signature.length !== 64) throw new Error(invalidIndex);
-    if (relevant) catalogs.push({ schema: proof.schema, type:'receipt', plugins: proof.plugins, signature: signature.toString('base64') });
+    if (selected.size) throw new Error(invalidIndex);
   }
-  if (known.size !== available.size) throw new Error(invalidIndex);
-  return { schema: 1, catalogs, hashes: [...available] };
+  if (proofs.size !== count) throw new Error(invalidIndex);
+  // A retry can leave two different, valid receipt groups for different
+  // platforms. Validate the actual inventory together, never splice proofs.
+  validateVariants(plugins);
+  return { inventory: { plugins, receipts, proofs }, hashes: [...proofs.keys()] };
 }
 
-function snapshot({ folder, packages, catalogs }) {
+function snapshot({ folder, packages, receipts }, publicKey) {
   if (!folder || !packages.length) throw new Error('未找到可共享的插件包，请检查离线文件夹和官方签名清单。');
   const files = new Map();
   for (const { sha256, filename } of packages) {
-    if (!files.has(sha256)) files.set(sha256, Object.freeze({ sha256, filename }));
+    if (!isHash(sha256) || files.has(sha256)) throw new Error(invalidIndex);
+    files.set(sha256, Object.freeze({ sha256, filename }));
   }
-  const index = Buffer.from(JSON.stringify(publicIndex({ schema: 1, catalogs, hashes: [...files.keys()] })));
-  if (index.length > indexLimit) throw new Error('共享插件库的清单过大，请减少文件夹内的重复清单后重试。');
-  return { folder, files, index };
+  if (!boundedCount(files.size)) throw new Error(invalidIndex);
+  const pages = [], pending = new Set(files.keys());
+  let page, size;
+  for (const proof of receipts) {
+    if (proof?.type !== 'receipt' || !Array.isArray(proof.plugins)) throw new Error(invalidIndex);
+    const hashes = proof.plugins.map(row => row.sha256).filter(hash => pending.delete(hash));
+    if (!hashes.length) continue;
+    // Never serialize the local scan result: filenames and settings stay local.
+    const receipt = { schema: proof.schema, type: proof.type, plugins: proof.plugins, signature: proof.signature };
+    const bytes = encode(receipt).length + 67 * hashes.length + 1;
+    if (!page || size + bytes > limits.page) {
+      page = { schema: 3, type: 'library-page', snapshot: '0'.repeat(64), page: pages.length, receipts: [], hashes: [] };
+      pages.push(page);
+      size = encode(page).length;
+    }
+    size += bytes;
+    if (size > limits.page || pages.length > limits.objects) throw new Error(invalidIndex);
+    page.receipts.push(receipt);
+    page.hashes.push(...hashes);
+  }
+  verifyPages(pages, files.size, publicKey);
+  const id = pageId(pages);
+  const index = encode({ schema: 3, type: 'library-index', snapshot: id, count: files.size, pages: pages.length });
+  const chunks = new Map(pages.map(data => [pagePath(id, data.page), encode({ ...data, snapshot: id })]));
+  return { folder, files, index, id, chunks };
 }
 
 function allowedRequest(request, { host, port }) {
@@ -76,7 +123,7 @@ function allowedRequest(request, { host, port }) {
     (!headers['content-length'] || headers['content-length'] === '0');
 }
 
-export function createPluginLibraryServer({ getIndex, readPackage }) {
+export function createPluginLibraryServer({ getIndex, readPackage, publicKey }) {
   let active, host = loopback, port = 48731, sending = 0;
   let operations = Promise.resolve();
   function serialize(action) {
@@ -109,9 +156,13 @@ export function createPluginLibraryServer({ getIndex, readPackage }) {
     }
     const current = context.snapshot;
     if (request.url === indexPath) return send(200, current.index);
+    const chunk = current.chunks.get(request.url);
+    if (chunk) return send(200, chunk);
     // Match the raw request target. Do not resolve paths, query strings or percent escapes.
     const item = request.url.startsWith(packagePrefix) && current.files.get(request.url.slice(packagePrefix.length));
     if (!item) return fail(404, '此插件包未共享。');
+    if (request.headers['if-match'] && request.headers['if-match'] !== '"' + current.id + '"')
+      return fail(409, unavailable);
     if (sending >= concurrency) return fail(503, busy);
     sending++;
     try {
@@ -130,7 +181,7 @@ export function createPluginLibraryServer({ getIndex, readPackage }) {
   async function start({ host: nextHost = loopback, port: nextPort = 48731, folder } = {}) {
     if (!localHosts().some(item => item.address === nextHost)) throw new Error('请选择本机可用的局域网 IPv4 地址或仅本机。');
     if (!Number.isInteger(nextPort) || nextPort < 1 || nextPort > 65535) throw new Error('端口必须是 1 至 65535 的整数。');
-    const next = snapshot(await getIndex(folder));
+    const next = snapshot(await getIndex(folder), publicKey);
     if (active && host === nextHost && port === nextPort) {
       active.snapshot = next;
       return status();
@@ -158,7 +209,7 @@ export function createPluginLibraryServer({ getIndex, readPackage }) {
   }
   async function refresh() {
     if (!active) throw new Error('插件库共享尚未开启。');
-    active.snapshot = snapshot(await getIndex(active.snapshot.folder));
+    active.snapshot = snapshot(await getIndex(active.snapshot.folder), publicKey);
     return status();
   }
   return { status, start: options => serialize(() => start(options)), refresh: () => serialize(refresh), stop: () => serialize(stop) };
@@ -166,7 +217,7 @@ export function createPluginLibraryServer({ getIndex, readPackage }) {
 
 class LibraryError extends Error {}
 let receiving = 0;
-async function receive(address, path, limit, type, timeout, cancellation) {
+async function receive(address, path, limit, type, timeout, cancellation, snapshotId) {
   const base = normalizePluginLibraryAddress(address);
   if (!base) throw new LibraryError('请输入局域网 IPv4 地址或 localhost 和端口，例如 192.168.1.10:48731。');
   if (receiving >= concurrency) throw new LibraryError(busy);
@@ -180,7 +231,7 @@ async function receive(address, path, limit, type, timeout, cancellation) {
     // redirect handling, proxy settings and cookies from other workspaces.
     response = await new Promise((resolve, reject) => {
       const request = http.get({ hostname, port, path, family: 4, agent: false, signal, maxHeaderSize: 8192,
-        headers: { Accept: type, 'Accept-Encoding': 'identity' } }, resolve);
+        headers: { Accept: type, 'Accept-Encoding': 'identity', ...(snapshotId && { 'If-Match': '"' + snapshotId + '"' }) } }, resolve);
       request.on('error', reject);
       request.on('upgrade', (_response, socket) => {
         socket.destroy();
@@ -192,7 +243,7 @@ async function receive(address, path, limit, type, timeout, cancellation) {
     if (statusCode === 503) throw new LibraryError(busy);
     if (statusCode !== 200 || headers['content-type']?.split(';')[0].trim().toLowerCase() !== type ||
         headers['content-encoding'] && headers['content-encoding'] !== 'identity') {
-      throw new LibraryError(path === indexPath ? invalidIndex : unavailable);
+      throw new LibraryError(path.startsWith(packagePrefix) ? unavailable : invalidIndex);
     }
     if (Number(headers['content-length']) > limit) throw new LibraryError('下载内容超出大小限制。');
     let length = 0;
@@ -213,18 +264,46 @@ async function receive(address, path, limit, type, timeout, cancellation) {
   }
 }
 
-export async function fetchLibraryIndex(address, signal) {
-  const result = await receive(address, indexPath, indexLimit, 'application/json', 15_000, signal);
-  try {
-    const { catalogs, hashes } = publicIndex(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(result.bytes)));
-    return { address: result.address, catalogs, hashes };
-  } catch { throw new LibraryError(invalidIndex); }
+function decode(bytes, type, fields) {
+  let data;
+  try { data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+  catch { throw new LibraryError(invalidIndex); }
+  if (data?.schema !== 3 || data.type !== type || !isHash(data.snapshot) ||
+      Object.keys(data).length !== fields + 3) throw new LibraryError(invalidIndex);
+  return data;
 }
 
-export async function fetchLibraryPackage(address, sha256, size) {
-  if (!isHash(sha256) || !Number.isSafeInteger(size) || size <= 0 || size > archiveLimit)
+export async function fetchLibraryIndex(address, signal, publicKey) {
+  const result = await receive(address, indexPath, limits.head, 'application/json', 15_000, signal);
+  const { snapshot, pages, count } = decode(result.bytes, 'library-index', 2);
+  if (!boundedCount(count) || !boundedCount(pages) || pages > count || pages > limits.objects)
+    throw new LibraryError(invalidIndex);
+  const chunks = [];
+  // A slow response must not multiply the per-request timeout by the page count.
+  const deadline = performance.now() + 180_000;
+  let total = 0, entries = 0;
+  for (let i = 0; i < pages; i++) {
+    const timeout = Math.min(15_000, Math.ceil(deadline - performance.now()));
+    if (timeout <= 0) throw new LibraryError('读取共享插件库超时，请稍后重试。');
+    const { bytes } = await receive(result.address, pagePath(snapshot, i), limits.page, 'application/json', timeout, signal);
+    total += bytes.length;
+    if (total > wireLimit) throw new LibraryError('下载内容超出大小限制。');
+    const data = decode(bytes, 'library-page', 3);
+    if (data.snapshot !== snapshot || data.page !== i || !Array.isArray(data.receipts) || !data.receipts.length ||
+        !Array.isArray(data.hashes) || data.hashes.length < data.receipts.length) throw new LibraryError(invalidIndex);
+    entries += data.hashes.length;
+    if (entries > count) throw new LibraryError(invalidIndex);
+    chunks.push(data);
+  }
+  if (entries !== count || pageId(chunks) !== snapshot) throw new LibraryError(invalidIndex);
+  const { inventory, hashes } = verifyPages(chunks, count, publicKey);
+  return { address: result.address, snapshot, inventory, hashes };
+}
+
+export async function fetchLibraryPackage(address, sha256, size, snapshotId, signal) {
+  if (!isHash(sha256) || (snapshotId !== undefined && !isHash(snapshotId)) || !Number.isSafeInteger(size) || size <= 0 || size > archiveLimit)
     throw new LibraryError('插件包的校验信息无效，请重新读取共享插件库。');
-  const { bytes } = await receive(address, packagePrefix + sha256, size, 'application/octet-stream', 180_000);
+  const { bytes } = await receive(address, packagePrefix + sha256, size, 'application/octet-stream', 180_000, signal, snapshotId);
   if (bytes.length !== size || digest(bytes) !== sha256) throw new LibraryError('插件包校验失败，请刷新共享插件库后重试。');
   return bytes;
 }

@@ -17,7 +17,7 @@ app.setPath('userData', profile);
 if (process.env.DEVKIT_TEST_SEARCH_ONLY === '1' || process.env.DEVKIT_TEST_TOOL_PLUGINS_ONLY === '1' || !process.env.DEVKIT_DEV_CATALOG && (process.env.DEVKIT_TEST_WORKSPACE_PACKAGES || process.env.DEVKIT_TEST_TOOL_PACKAGES || process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY)) {
   const dir = path.join(profile,'official-plugins');
   require('node:fs').mkdirSync(dir,{recursive:true});
-  require('node:fs').copyFileSync(require('../scripts/integration-catalog.cjs'),path.join(dir,'catalog.json'));
+  require('node:fs').copyFileSync(require('../scripts/integration-catalog.cjs')+'.snapshot',path.join(dir,'catalog-v3.json'));
 }
 if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
   require('node:fs').writeFileSync(path.join(profile,'gateway-deployment.json'), JSON.stringify({
@@ -28,9 +28,13 @@ if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
 const originalFetch = globalThis.fetch;
 let catalogRequests = 0, exportRequests;
 globalThis.fetch = async (url, options) => {
-  if (String(url) === 'https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog-v2/official-plugins.json') {
-    catalogRequests++;
-    return new Response(await fs.readFile((require('../scripts/integration-catalog.cjs'))));
+  const prefix='https://github.com/suyh1/DevKit-Plugins/releases/download/';
+  if (String(url).startsWith(prefix+'plugin-catalog-v3/') || String(url).startsWith(prefix+'catalog-v3-')) {
+    const { snapshotFiles, catalogUrl } = await import('../shared/plugin-catalog-v3.mjs');
+    const snapshot = JSON.parse(await fs.readFile(require('../scripts/integration-catalog.cjs')+'.snapshot','utf8'));
+    if (String(url) === catalogUrl) catalogRequests++;
+    const data = snapshotFiles(snapshot).get(String(url));
+    return data ? new Response(data) : new Response(null,{status:404});
   }
   if (process.env.DEVKIT_TEST_OFFLINE_PLUGINS_ONLY && String(url).endsWith('.devkit-plugin')) {
     if (!exportRequests) throw new Error('离线安装不应联网下载插件');
@@ -99,7 +103,7 @@ app.on('browser-window-created', (_event, window) => {
         await require('./navigation-helpers.cjs')(window).visitLibrary();
         const catalog = JSON.parse(await fs.readFile((require('../scripts/integration-catalog.cjs')), 'utf8'));
         const ids = JSON.parse(process.env.DEVKIT_TEST_TOOL_PACKAGES);
-        const tools = catalog.plugins.filter(plugin => ids.includes(plugin.id));
+        const tools = catalog.receipts.flatMap(r=>r.plugins).filter(plugin => ids.includes(plugin.id));
         const install = async (plugin, throughPage = false) => {
           const pick = dialog.showOpenDialog;
           try {

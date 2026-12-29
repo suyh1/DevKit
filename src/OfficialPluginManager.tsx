@@ -66,7 +66,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
   const grid = useRef<HTMLDivElement>(null);
   const visit = useRef(0);
   useCardLight(grid, active, '[data-plugin-id]');
-  const { plugins: registered, ready, error, extensions } = useOfficialPlugins();
+  const { plugins: registered, ready, error, extensions, catalogSummary } = useOfficialPlugins();
   const offline = view === 'offline', lan = view === 'lan', local = view === 'local', fromLibrary = offline || lan;
   const batch = useSyncExternalStore(installQueue.subscribe, installQueue.snapshot);
   const library = useOfflineLibrary(active && offline, registered);
@@ -79,6 +79,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
   const loadingLabel = lan ? '正在校验共享插件库' : offline ? '正在校验离线插件包' : local ? '正在读取本机安装记录' : '正在读取在线库';
   const missing = target && !plugins.some(p => p.id === target) ? registered.find(p => p.id === target)?.name || target : undefined;
   const sharing = !!share.status?.running || share.busy === 'share-start';
+  const selectionKey = (p: OfficialPlugin) => p.id + '/' + p.sha256;
   const [picked, setPicked] = useState(new Set<string>());
   const errors = batch?.results.filter(row => row.error) ?? [];
   const sameSource = batch?.source === view && batch.location === location;
@@ -99,7 +100,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
   const visible = useMemo(() => orderedPlugins(matches, order, language), [matches, order, language]);
   const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
   const candidates = matches.filter(eligible);
-  const chosen = candidates.filter(p => picked.has(p.id));
+  const chosen = candidates.filter(p => picked.has(selectionKey(p)));
   const all = !!candidates.length && chosen.length === candidates.length;
   useEffect(() => { setPicked(new Set()); }, [query, filter, category, additional, domain, choices, view, active, target, intent, location]);
   function resetFilters() { setQuery(''); setCategory(''); setAdditional(''); setDomain(''); setChoices({}); setFilter('all'); }
@@ -277,7 +278,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
     if (!window.devkitPlugins) return;
     const started = visit.current;
     const request = ++checkId.current;
-    if (plugins.some(plugin => plugin.online)) setCacheRead(new Date());
+    if (catalogSummary?.checkedAt) setCacheRead(new Date(catalogSummary.checkedAt));
     setChecking(true); setOnlineError('');
     if (!automatic) setMessage('');
     try {
@@ -353,7 +354,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
         if (lan) await bridge.request('lan-install', { ...selection, address: location });
         else await bridge.request('offline-install', selection);
         if (started === visit.current) setPicked(previous => {
-          const next = new Set(previous); next.delete(p.id); return next;
+          const next = new Set(previous); next.delete(selectionKey(p)); return next;
         });
       });
       const errors = results.filter(row => row.error).length;
@@ -483,7 +484,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
     </header>
     <div className="official-plugin-controls" role="region" aria-label="插件库与共享设置">
       {share.status?.running && <PluginShareBanner share={share} />}
-      <PluginDownloads offline={view !== 'catalog'} locked={!!busy || (fromLibrary && loading)} sharing={sharing} onUse={useDownload} />
+      <PluginDownloads summary={catalogSummary} offline={view !== 'catalog'} locked={!!busy || (fromLibrary && loading)} sharing={sharing} onUse={useDownload} />
       {offline && <OfflineFolder folder={library.folder} locked={!!busy || loading || sharing} onChange={action => void loadFolder(action)}>
         {active && !share.status?.running && <PluginShareSetup key={library.folder} share={share} folder={library.folder} locked={!!busy || loading} intent={intent} />}
       </OfflineFolder>}
@@ -518,7 +519,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
     {fromLibrary && !!plugins.length && <div className="offline-selection">
       <label><input data-offline={offline ? 'all' : undefined} data-lan={lan ? 'all' : undefined} type="checkbox" checked={all} disabled={!!busy || loading || !candidates.length}
         ref={el => { if (el) el.indeterminate = chosen.length > 0 && !all; }}
-        onChange={() => setPicked(new Set(all ? [] : candidates.map(p => p.id)))} />全选当前可安装或更新的 {candidates.length} 项</label>
+        onChange={() => setPicked(new Set(all ? [] : candidates.map(selectionKey)))} />全选当前可安装或更新的 {candidates.length} 项</label>
       <small role="status">有效 {plugins.length} 项 · 已选 {chosen.length} 项，切换来源或筛选将清空选择。</small>
       <button className="run-button" data-offline={offline ? 'batch' : undefined} data-lan={lan ? 'batch' : undefined} disabled={!!busy || loading || !chosen.length} onClick={() => void installFromLibrary(chosen)}>安装所选（{chosen.length}）</button>
     </div>}
@@ -528,7 +529,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
       {view === 'catalog' && onlineError && <div className="plugin-offline-notice" role="alert">
         <strong>{plugins.length ? '正在显示上次校验过的在线目录' : '目录暂不可用'}</strong>
         {plugins.length > 0 && (lastChecked ? <time dateTime={lastChecked.toISOString()}>上次校验 {lastChecked.toLocaleString()}</time>
-          : cacheRead && <time dateTime={cacheRead.toISOString()}>读取缓存 {cacheRead.toLocaleString()}</time>)}
+          : cacheRead && <time dateTime={cacheRead.toISOString()}>目录保存于 {cacheRead.toLocaleString()}</time>)}
         <span>{onlineError}</span>
         <button className="secondary-button" disabled={checking} onClick={() => void checkUpdates()}>重试</button>
         <button className="text-button" onClick={() => switchSource('offline')}>转到离线安装</button>
@@ -556,9 +557,9 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
             data-plugin-category={results.get(key)?.category ?? p.category}>
             <div className="plugin-identity">
               {fromLibrary && eligible(p) && <input className="offline-pick" type="checkbox" aria-label={'选择' + labels.name} disabled={!!busy}
-                checked={picked.has(p.id)} onChange={() => setPicked(previous => {
+                checked={picked.has(selectionKey(p))} onChange={() => setPicked(previous => {
                   const next = new Set(previous);
-                  if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
+                  if (next.has(selectionKey(p))) next.delete(selectionKey(p)); else next.add(selectionKey(p));
                   return next;
                 })} />}
               <span className="plugin-mark" data-icon={p.icon}><Icon size={24} aria-hidden /></span>
@@ -567,7 +568,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
                 <small>{p.status === 'incompatible' && !p.recordedVersion ? '本机版本未知' : 'v' + version}
                   {(hasUpdate || (p.status === 'incompatible' && !local)) && ' → v' + p.version}
                   {!local && ' · ' + (p.size < 1000000 ? Math.ceil(p.size / 1000) + ' KB' : (p.size / 1000000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' MB')}
-                  {p.status === 'incompatible' ? ' · 需要修复' : p.status === 'available' ? ' · 未安装' : ''}</small>
+                  {(p.status === 'incompatible' || p.status === 'available') && <span className="plugin-package-state">{p.status === 'incompatible' ? ' · 需要修复' : ' · 未安装'}</span>}</small>
               </div>
               <ActionPopover className="plugin-card-options" triggerClassName="icon-button" label={labels.name + '更多操作'} trigger={<MoreHorizontal size={17}/>}>
                 <button type="button" onClick={() => reviewPlugin(p)}>版本、授权与插件包</button>

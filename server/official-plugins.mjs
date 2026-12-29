@@ -240,11 +240,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       return typeof catalogFile === 'string' && marker(id) === path.resolve(catalogFile) ? [] : [id];
     });
   }
-  function discovered(proof = readCache(), unavailable) {
+  function discovered(proof = readCache(), unavailable, ids = localMarkers()) {
     const known = new Map(entries().map(p => [p.id, p]));
     for (const p of proof?.plugins || []) if (supportedRecord(p) && !known.has(p.id)) known.set(p.id, p);
     // Keep offline installs manageable even after the cached catalog is removed or superseded.
-    for (const id of localMarkers()) {
+    for (const id of ids) {
       if (known.has(id)) continue;
       const data = state({ id });
       if (!data) continue;
@@ -456,8 +456,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     inventories.set(files,{entry,paths:Object.entries(files).map(([name,expected])=>[path.join(root,name),expected])});
     return entry;
   }
-  function resolve(plugin, proof = readCache(), deferDisabled = false) {
-    const data = state(plugin);
+  function resolve(plugin, proof = readCache(), deferDisabled = false, hasMarker = true) {
+    const data = hasMarker ? state(plugin) : null;
     const { marked, installed, metadata } = installation(plugin, data, deferDisabled);
     const row = lookup(proof,plugin.id);
     const available = supportedRecord(row) ? row : undefined;
@@ -467,17 +467,21 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
     return { latest, installed, metadata, proof: latest === available ? receiptFor(proof,latest) : latest.sha256 === marked?.sha256 ? data.proof : undefined };
   }
-  function snapshot({deferDisabled = false} = {}) {
+  function snapshot({deferDisabled = false, summary = false} = {}) {
     const enabled = [];
     const cache = readCache();
     // list() also covers local installations, but the online view must follow
     // the last verified remote catalog, including removals.
     const online = new Map(cache?.plugins.filter(supportedRecord).map(p => [p.id, p.sha256]));
     const unavailable = [];
-    const plugins = [...discovered(cache, unavailable).values()].map(plugin => {
-      const { latest, installed, metadata } = resolve(plugin, cache, deferDisabled);
+    const ids = new Set(localMarkers());
+    const plugins = [...discovered(cache, unavailable, ids).values()].map(plugin => {
+      const { latest, installed, metadata } = resolve(plugin, cache, deferDisabled, ids.has(plugin.id));
       if (metadata.status === 'enabled') enabled.push(installed);
-      return { ...latest, installedGuide: installed?.configGuide, online: online.get(latest.id) === latest.sha256, ...metadata,
+      // Full service contracts and desktop guides remain in the verified
+      // store. The renderer receives live entries separately for enabled tools.
+      const { desktop, assets, actions, portalAccess, featureViews, sessionProfiles, ...card } = latest;
+      return { ...(summary ? card : latest), installedGuide: installed?.configGuide, online: online.get(latest.id) === latest.sha256, ...metadata,
         updateAvailable: !!installed && compareVersion(latest.version, installed.version) > 0 };
     });
     plugins.push(...unavailable);
@@ -486,7 +490,11 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       row.status='incompatible';
       row.dependencyError=blocked.get(row.id);
     }
-    return { plugins:structuredClone(plugins), ...runtime(enabled) };
+    const catalogSummary = cache && {
+      count:cache.plugins.length, bytes:cache.plugins.reduce((sum,p)=>sum+p.size,0),
+      checkedAt:lstatSync(cachePath,{throwIfNoEntry:false})?.mtimeMs,
+    };
+    return { plugins:structuredClone(plugins), ...(summary && catalogSummary && {catalogSummary}), ...runtime(enabled) };
   }
   let graph, lastRuntime;
   function capabilities(enabled) {
@@ -658,9 +666,9 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       return await pendingRefresh;
     } catch (error) { throw new Error('检查插件更新失败，已保留原有版本。' + error.message); }
   }
-  async function check() {
+  async function check(options) {
     await refreshCatalog();
-    return list();
+    return snapshot(options).plugins;
   }
   async function downloadAll(destination, progress = () => {}) {
     if (typeof destination !== 'string' || !path.isAbsolute(destination)) throw new Error('请选择插件库保存位置。');

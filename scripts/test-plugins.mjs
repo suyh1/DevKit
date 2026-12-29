@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { supportedPlugin, validateCatalog } from '../server/plugin-catalog.mjs';
-import { publicKey, signedCatalog } from './sign-fixture.mjs';
+import { publicKey, signedCatalog, onlineFixture } from './sign-fixture.mjs';
 
 export const packagesDir = path.resolve(process.env.DEVKIT_PLUGINS_REPO || path.join(import.meta.dirname,'../../DevKit-Plugins'), 'dist');
 const candidate = JSON.parse(await readFile(path.join(packagesDir,'catalog-candidate.json')));
@@ -16,6 +16,7 @@ export const catalog = validateCatalog(JSON.parse(signed),publicKey);
 export async function fixtureOptions(folder) {
   const catalogFile = path.join(folder,'fixture-' + randomUUID() + '.json');
   await writeFile(catalogFile,signed,{flag:'wx',mode:0o600});
+  await writeFile(catalogFile+'.snapshot',JSON.stringify(onlineFixture(catalog).snapshot),{flag:'wx',mode:0o600});
   return {catalogFile,publicKey};
 }
 export async function testPackage(id) {

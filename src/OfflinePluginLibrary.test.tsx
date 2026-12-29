@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import ResultPager from './ResultPager';
 import { PluginDownloads, PluginDownloadSummary } from './OfflinePluginLibrary';
 import { PackageInfo } from './PluginDirectory';
 import type { OfficialPlugin, PluginDownloadResult } from './official-plugins';
@@ -12,7 +13,8 @@ const report = (changes: Partial<PluginDownloadResult>) =>
   renderToStaticMarkup(<PluginDownloadSummary result={{ ...saved, ...changes }} />);
 
 it('explains the destination and cleanup scope before choosing a folder', () => {
-  const html = renderToStaticMarkup(<PluginDownloads offline={false} locked={false} sharing={false} onUse={async () => {}} />);
+  const html = renderToStaticMarkup(<PluginDownloads summary={{count:77,bytes:10485760}} offline={false} locked={false} sharing={false} onUse={async () => {}} />);
+  expect(html).toContain('77 个包（约 10.0 MiB）');
   expect(html).toMatch(/id="plugin-download-scope".*DevKit-Plugins.*父文件夹.*校验通过.*删除.*旧包.*失败时保留.*不影响本机安装/);
   expect(html).toMatch(/aria-describedby="plugin-download-scope".*下载全部插件/);
 });
@@ -69,4 +71,11 @@ it('lets an installed plugin without an online match be checked again in place',
   expect(html).toContain('重新核对');
   expect(html).not.toContain('失败');
   expect(html).not.toContain('devkit plugin install');
+});
+
+it('keeps the catalog page control bounded for very large plugin libraries', () => {
+  const page = (pages: number) => renderToStaticMarkup(<ResultPager page={0} pages={pages} jumpLabel="跳转到插件页" onPage={() => {}} />);
+  expect(page(72)).toContain('第 72 页');
+  expect(page(10000)).toContain('inputMode="numeric"');
+  expect(page(10000)).not.toContain('<option');
 });

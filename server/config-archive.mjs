@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { limits, libraryName } from '../shared/plugin-catalog-v3.mjs';
 import { sameDriverFamily, mergePluginRecords } from '../shared/plugin-recovery.mjs';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath, stat } from 'node:fs/promises';
@@ -13,19 +14,20 @@ const lockDirectories = new Set(['', 'http', 'jar', 'monitor', 'nginx']);
 export const configRestoreDirectory = '.devkit-restore';
 export const configArchiveEntryLimit = 100_000;
 export const inventoryName = '.devkit-plugin-inventory.json';
-export const inventoryLimit = 256 * 1024;
+// A recovery row has two short identifiers, a version, and state flags.
+export const inventoryLimit = limits.count * 320;
 export const inventoryWarning = '备份中的插件清单不完整或格式无效，已忽略异常内容。请在插件管理中核对所需插件。';
 const changed = () => Object.assign(new Error('打包期间配置文件发生变化，请稍后重新下载。'), { code: 'ESTALE' });
 
 // This is a reminder for the user, never a catalog, download source or installation instruction.
 export function inventoryFields(rows, warning = false) {
-  if (!Array.isArray(rows) || rows.length > 1024) return { pluginWarning: inventoryWarning };
+  if (!Array.isArray(rows) || rows.length > limits.count) return { pluginWarning: inventoryWarning };
   const seen = new Set(), pluginInventory = [];
   for (const item of rows) {
     const { id, version, enabled, sourceId } = item ?? {};
     const incompatible = item?.incompatible === true;
     if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || seen.has(id) ||
-        /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id) ||
+        /^(catalog|catalog-v3|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id) ||
         !(incompatible && version === null) && (typeof version !== 'string' || !/^[1-9]\d{0,7}\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/.test(version)) ||
         !(incompatible && enabled === null) && typeof enabled !== 'boolean') {
       warning = true;
@@ -235,7 +237,7 @@ export async function configArchive(directory, signal, plugins) {
       const filename = path.join(root, member);
       if (installed && path.relative(installed, filename) === '') continue;
       if (entry.isDirectory()) { await collect(member); continue; }
-      if (offline && /^(?:official-plugins\.json|.*\.devkit-plugin)$/i.test(entry.name)) {
+      if (offline && (entry.name.toLowerCase() === libraryName || /\.devkit-plugin$/i.test(entry.name))) {
         // Compare physical paths even through aliases. Unplugged offline media must not prevent a backup.
         offlineRoot ??= await realpath(offline).catch(() => offline);
         if (inside(offlineRoot, filename)) continue;

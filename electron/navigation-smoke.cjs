@@ -332,7 +332,7 @@ module.exports = async function navigationSmoke(window, output) {
   const { builtInWorkspaces } = await import('../shared/workspace-plugins.mjs');
   const packages = new Set(JSON.parse(process.env.DEVKIT_TEST_WORKSPACE_PACKAGES || '[]'));
   const catalog = JSON.parse(await fs.readFile(process.env.DEVKIT_DEV_CATALOG || require('../scripts/integration-catalog.cjs'), 'utf8'));
-  const expected = new Set([...builtInWorkspaces, ...catalog.plugins.filter(p => packages.has(p.id)).flatMap(p => p.contributes.workspaces || [])]);
+  const expected = new Set([...builtInWorkspaces, ...catalog.receipts.flatMap(r=>r.plugins).filter(p => packages.has(p.id)).flatMap(p => p.contributes.workspaces || [])]);
   assert.equal(new Set(defaultOrder).size, expected.size);
   assert.equal(defaultOrder.length, expected.size, 'Every workspace occurs once in the custom list');
   assert.equal(await js(`document.querySelector('${topMenu} .shared-pinned-grid button:not(.shared-pinned-tile)')`), null);

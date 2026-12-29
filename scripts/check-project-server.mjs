@@ -67,7 +67,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/ssh2/lib/index.js')).href)).default.Client, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'node_modules/yazl/index.js')).href)).default.ZipFile, 'function');
   assert.equal(typeof (await import(pathToFileURL(path.join(installation, 'server/plugin-services.mjs')).href)).createPluginServices, 'function');
-  await assert.rejects(readFile(path.join(installation,'official-plugins.json')),{code:'ENOENT'});
+  await assert.rejects(readFile(path.join(installation,'plugin-catalog-v3.json')),{code:'ENOENT'});
 }
 const password = "portable-check-password-only";
 async function freePort() {
@@ -170,14 +170,14 @@ try {
     // This cross-repository run tests a disposable extraction only. The normal
     // ZIP verification above runs first, and the original ZIP is never edited.
     const { buildPlugins } = await import('./dev-plugins.mjs');
-    const { signedCatalog, publicKey } = await import('./sign-fixture.mjs');
+    const { signedCatalog, onlineFixture, publicKey } = await import('./sign-fixture.mjs');
     const { catalogKey, validateCatalog } = await import('../server/plugin-catalog.mjs');
     const offline = path.join(folder, 'offline');
     await buildPlugins(repo, offline, suite.packages);
     const { plugins } = JSON.parse(await readFile(path.join(offline,'dev-plugins.json'),'utf8'));
     const proof = signedCatalog(...plugins);
     const catalog = validateCatalog(JSON.parse(proof),publicKey);
-    await writeFile(path.join(offline,'official-plugins.json'), proof);
+    await writeFile(path.join(offline,'plugin-catalog-v3.json'), proof);
     const verifier = path.join(installation, 'server/plugin-catalog.mjs');
     const original = (await readFile(verifier,'utf8')).replaceAll('\r\n','\n');
     assert.ok(original.includes(catalogKey));
@@ -185,7 +185,9 @@ try {
     console.log('Checking signed candidates using an ephemeral key in the test extraction.');
     const pluginDir = path.join(installation,'configs.plugins');
     await mkdir(pluginDir,{recursive:true});
-    await writeFile(path.join(pluginDir,'catalog.json'), proof);
+    const snapshot = JSON.stringify(onlineFixture(plugins).snapshot);
+    await writeFile(path.join(pluginDir,'catalog-v3.json'),snapshot);
+    await writeFile(path.join(folder,'fixture-snapshot.json'),snapshot);
     candidates = { catalog, testPackage: id => path.join(offline, catalog.find(p=>p.id===id).filename) };
   }
   host = await launch(installation);
@@ -212,9 +214,9 @@ try {
   if (suite) {
     const known = path.join(folder, 'known-not-installed');
     await mkdir(known);
-    await cp(path.join(folder,'offline/official-plugins.json'),path.join(known,'catalog.json'));
+    await cp(path.join(folder,'fixture-snapshot.json'),path.join(known,'catalog-v3.json'));
     suite.restored(restoreWith(known,'--preview'), report);
-    assert.deepEqual(await readdir(known), ['catalog.json']);
+    assert.deepEqual(await readdir(known), ['catalog-v3.json']);
   }
   assert.match(restore(),/已恢复 configs.zip/);
   await assert.rejects(realpath(restored + '.plugins'), { code:'ENOENT' });

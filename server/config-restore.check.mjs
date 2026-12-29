@@ -12,7 +12,8 @@ import { saveConfigArchive, saveSelectedConfigArchive, configRestoreDirectory, i
 import { applyConfigRestore, cancelConfigRestore, pendingConfigRestore, prepareConfigRestore, readRestoredPlugins, scheduleRestoreRestart } from './config-restore.mjs';
 import { prepareProjectConfigs } from './project-configs.mjs';
 import { compareRestoredPlugins } from '../shared/plugin-recovery.mjs';
-import { publicKey, signedCatalog, historicalCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
+import { libraryName, limits } from '../shared/plugin-catalog-v3.mjs';
+import { publicKey, signedCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
 import { createCollabStore } from './collab-store.mjs';
@@ -80,7 +81,10 @@ test('nested stores and offline assets stay outside the ZIP while unresolved inv
   await writeFile(path.join(directory, 'duo.json'), 'private settings');
   await mkdir(path.join(media, 'other', 'nested'), { recursive: true });
   await writeFile(path.join(media, 'other', 'nested', 'copy.DEVKIT-PLUGIN'), 'package');
-  await writeFile(path.join(media, 'other', 'official-plugins.json'), 'catalog');
+  await writeFile(path.join(media, 'other', libraryName), 'catalog');
+  await writeFile(path.join(media, libraryName.toUpperCase()), 'root catalog');
+  await mkdir(path.join(media, '.catalogs', 'history'), { recursive: true });
+  await writeFile(path.join(media, '.catalogs', 'history', libraryName), 'old receipts');
   await writeFile(path.join(media, 'notes.txt'), 'ordinary document');
   await writeFile(path.join(source, 'custom', 'keep.json'), '{}');
   // A junction or an aliased temporary directory may not match the physical configs path.
@@ -94,7 +98,7 @@ test('nested stores and offline assets stay outside the ZIP while unresolved inv
   ] };
   await saveConfigArchive(source, zip, first);
   const archive = await JSZip.loadAsync(await readFile(zip));
-  assert.deepEqual(Object.keys(archive.files).filter(file => /\/installed\/|\.devkit-plugin$|official-plugins\.json$/i.test(file)), []);
+  assert.deepEqual(Object.keys(archive.files).filter(file => /\/installed\/|\.devkit-plugin$|plugin-catalog-v3\.json$/i.test(file)), []);
   const nested = { directory: path.join(destination, 'nested', 'plugins') };
   await assert.rejects(prepareConfigRestore(destination, zip, nested), /分开放置/);
   const linked = path.join(destination, 'linked');
@@ -157,13 +161,26 @@ test('inventory rows are bounded, deduplicated, sanitized and cleared on the nex
   assert.deepEqual(await readRestoredPlugins(destination), {});
 });
 
+test('backup inventory can describe a full V3 library without granting installation rights', async t => {
+  const { source, destination, zip } = await fixture(t);
+  const plugins = Array.from({ length: limits.count }, (_, i) => ({
+    id: 'fixture-' + i, installedVersion: '1.0.0', status: i % 2 ? 'enabled' : 'disabled',
+  }));
+  await saveConfigArchive(source, zip, { list: () => plugins });
+  const preview = await prepareConfigRestore(destination, zip);
+  assert.equal(preview.pluginWarning, undefined);
+  assert.equal(preview.pluginInventory.length, limits.count);
+  assert.deepEqual(preview.pluginInventory.at(-1), { id: 'fixture-' + (limits.count - 1), version: '1.0.0', enabled: true });
+  await preview.discard();
+});
+
 test('invalid inventories only warn, and inventory-only ZIPs cannot replace business data', async t => {
   const { destination, zip } = await fixture(t);
   await inventoryArchive(zip, '{"schema":1,"plugins":[]}', false);
   await assert.rejects(prepareConfigRestore(destination, zip), /configs ZIP/);
   assert.equal(await readFile(path.join(destination, 'original.txt'), 'utf8'), 'original');
   for (const content of ['{', '{"schema":2,"plugins":[]}', '{"schema":1,"plugins":{}}',
-    JSON.stringify({ schema: 1, plugins: Array(1025).fill(null) }), Buffer.alloc(inventoryLimit + 1)]) {
+    JSON.stringify({ schema: 1, plugins: Array(limits.count + 1).fill(null) }), Buffer.alloc(inventoryLimit + 1)]) {
     await inventoryArchive(zip, content);
     const prepared = await prepareConfigRestore(destination, zip);
     assert.equal(prepared.files, 1);
@@ -379,13 +396,13 @@ test('resumes a legacy interruption while replacing files without a root manifes
 test('backup distinguishes absent, incompatible, missing files and unreadable plugin installs without activating them', async t => {
   const { source, destination, zip, parent } = await fixture(t);
   const directory = path.join(parent, 'store');
-  const plugins = createOfficialPluginStore({ directory, publicKey, catalogFile: path.join(parent, 'catalog.json') });
+  const plugins = createOfficialPluginStore({ directory, publicKey, catalogFile: path.join(parent, libraryName) });
   const entry = (id, version, hex, extra = {}) => ({
     ...pluginManifest(id, version, extra), filename: id + '-' + version + '.devkit-plugin', sha256: hex.repeat(64), size: 100,
   });
-  const old = entry('clockwork', '1.0.2', '1', { contributes: undefined });
+  const old = entry('clockwork', '1.0.2', '1', { apiVersion: 99 });
   const missing = entry('duo', '1.1.1', '2');
-  await writeFile(path.join(parent, 'catalog.json'), signedCatalog(entry('clockwork','1.1.0','3'), missing, entry('panel','1.1.0','4')));
+  await writeFile(path.join(parent, libraryName), signedCatalog(entry('clockwork','1.1.0','3'), missing, entry('panel','1.1.0','4')));
   await saveConfigArchive(source, zip, plugins);
   const empty = await prepareConfigRestore(destination, zip);
   assert.deepEqual(empty.pluginInventory, []);
@@ -393,7 +410,7 @@ test('backup distinguishes absent, incompatible, missing files and unreadable pl
   await empty.discard();
   await mkdir(directory);
   await writeFile(path.join(directory, 'clockwork.json'), JSON.stringify({
-    status: 'disabled', sha256: old.sha256, proof: JSON.parse(historicalCatalog(old)),
+    status: 'disabled', sha256: old.sha256, proof: JSON.parse(signedCatalog(old)).receipts[0],
   }));
   await writeFile(path.join(directory, 'duo.json'), JSON.stringify({ status: 'enabled', sha256: missing.sha256 }));
   await writeFile(path.join(directory, 'panel.json'), '{');
@@ -417,14 +434,14 @@ test('backup distinguishes absent, incompatible, missing files and unreadable pl
 test('delisted and unreadable markers survive backup without a cached catalog or a running plugin', async t => {
   const { source, destination, zip, parent } = await fixture(t);
   const directory = path.join(parent, 'store');
-  const catalogFile = path.join(parent, 'catalog.json');
-  const old = { ...pluginManifest('clockwork', '1.0.2', { contributes: undefined }),
+  const catalogFile = path.join(parent, libraryName);
+  const old = { ...pluginManifest('clockwork', '1.0.2', { apiVersion: 99 }),
     filename: 'clockwork-1.0.2.devkit-plugin', sha256: '1'.repeat(64), size: 100 };
   await writeFile(catalogFile, signedCatalog({ ...pluginManifest('sketch', '1.1.0'),
     filename: 'sketch-1.1.0.devkit-plugin', sha256: '2'.repeat(64), size: 100 }));
   await mkdir(directory);
   await writeFile(path.join(directory, 'clockwork.json'), JSON.stringify({
-    status: 'disabled', sha256: old.sha256, proof: JSON.parse(historicalCatalog(old)),
+    status: 'disabled', sha256: old.sha256, proof: JSON.parse(signedCatalog(old)).receipts[0],
   }));
   await writeFile(path.join(directory, 'duo.json'), '{');
   const plugins = createOfficialPluginStore({ directory, publicKey, catalogFile });

@@ -1,3 +1,5 @@
+import { onlineFixture } from '../scripts/sign-fixture.mjs';
+import { libraryName } from '../shared/plugin-catalog-v3.mjs';
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,12 +36,21 @@ async function fixture(t) {
   const driver = await pack('socket-driver-' + other, '运行时与驱动', '1.1.1', {
     category: 'sample.runtime', platforms: [other], kind: 'driver', capability: 'socket-driver-v1', apiVersion: 4,
   });
-  const config = { proof: signedCatalog(latest, driver), corrupt: false };
+  let sequence = 0;
+  const config = {
+    corrupt: false,
+    publish(...items) {
+      const release = onlineFixture(items, ++sequence, this.release?.snapshot);
+      this.release = release;
+      this.plugins = validateCatalog(release.snapshot, publicKey);
+    },
+  };
+  config.publish(latest, driver);
   const requests = [];
   const store = createOfficialPluginStore({ publicKey, directory: path.join(root, 'online'), catalogFile,
     fetchPackage: async url => {
       requests.push(url);
-      if (url === catalogUrl) return new Response(config.proof);
+      if (config.release.files.has(url)) return new Response(config.release.files.get(url));
       const bytes = files.get(path.basename(url));
       return new Response(config.corrupt && url.endsWith(latest.filename) ? Buffer.alloc(bytes.length) : bytes);
     },
@@ -47,25 +58,28 @@ async function fixture(t) {
   return { store, root, catalogFile, config, latest, driver, requests, files, old, pack };
 }
 
-test('one signed library supports legacy assets and two release batches during download and online and offline installation', async t => {
+test('one V3 library supports three release batches during download and online and offline installation', async t => {
   const { store, root, catalogFile, config, latest, requests, pack } = await fixture(t);
   const releases = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
   const tool = { kind: 'tool', apiVersion: 3, capability: adapterTypes.worker };
   const echo = await pack('echo', '表格', '1.1.1', { ...tool, tools: ['echo-inspect'] });
   const format = await pack('cleaner', '开发', '1.1.1', { ...tool, tools: ['cleaner'] });
   const items = [
-    { ...latest, url: releases + 'official-plugins/' + latest.filename },
+    { ...latest, url: releases + 'plugins-20261210-112233445566/' + latest.filename },
     { ...echo, url: releases + 'plugins-20261211-a10b2c3d4e5f/' + echo.filename },
     { ...format, url: releases + 'plugins-20261212-012345abcdef/' + format.filename },
   ];
-  config.proof = signedCatalog(...items);
+  config.publish(...items);
   const { folder, downloaded, errors } = await store.downloadAll(root);
   assert.deepEqual(errors, []);
   assert.equal(downloaded, items.length);
   assert.equal(requests.shift(), catalogUrl);
-  assert.deepEqual(requests.sort(), items.map(item => item.url).sort());
-  const saved = JSON.parse(await readFile(path.join(folder, 'official-plugins.json'), 'utf8'));
-  assert.deepEqual(saved, JSON.parse(config.proof));
+  const pages = [...config.release.files.keys()].filter(url => url !== catalogUrl);
+  assert.deepEqual(requests.sort(), [...pages, ...items.map(item => item.url)].sort());
+  const saved = JSON.parse(await readFile(path.join(folder, libraryName), 'utf8'));
+  assert.equal(saved.type, 'library');
+  assert.deepEqual(validateCatalog(saved, publicKey), config.plugins);
+  assert.equal(saved.receipts.length, items.length);
   requests.length = 0;
   for (const item of items) {
     await store.install(item.id, false, true);
@@ -85,7 +99,35 @@ test('one signed library supports legacy assets and two release batches during d
   }
 });
 
-test('download snapshots all target platforms, verifies on retry and opens from an older host with no network', async t => {
+test('a dependency upgrade preserves provider-first installation and retains only displaced receipts', async t => {
+  const { store, root, pack, config } = await fixture(t);
+  const provider = version => pack('echo', '资源', version, { provides: [{ id: 'palette', version: 1 }] });
+  const consumer = await pack('cleaner', '应用', '1.1.1', {
+    requires: [{ id: 'palette', min: 1, max: 1, optional: false }],
+  });
+  const original = await provider('1.1.1');
+  config.publish(consumer, original);
+  const { folder } = await store.downloadAll(root);
+  const updated = await provider('1.1.2');
+  config.publish(consumer, updated);
+  const upgrade = await store.downloadAll(root);
+  assert.deepEqual(upgrade.errors, []);
+  assert.equal(upgrade.skipped, 1);
+  const read = async file => validateCatalog(JSON.parse(await readFile(file)), publicKey);
+  assert.deepEqual((await read(path.join(folder, libraryName))).map(item => item.id), [updated.id, consumer.id]);
+  const history = path.join(folder, '.catalogs');
+  const names = await readdir(history);
+  assert.equal(names.length, 1);
+  assert.deepEqual((await read(path.join(history, names[0], libraryName))).map(item => item.sha256), [original.sha256]);
+  const offline = createOfficialPluginStore({ publicKey, directory: path.join(root, 'receiver'), fetchPackage: () => assert.fail() });
+  await offline.setOfflineFolder(folder);
+  const { packages } = await offline.scanOffline();
+  assert.deepEqual(packages.map(row => row.plugin.id), [updated.id, consumer.id]);
+  for (const { filename, plugin } of packages) await offline.installOffline(plugin.id, plugin.sha256, filename);
+  assert.equal(offline.has(consumer.id), true);
+});
+
+test('download snapshots all target platforms, verifies on retry and opens with an older local baseline and no network', async t => {
   const { store, root, catalogFile, config, latest, driver, requests, files, old } = await fixture(t);
   const events = [];
   config.corrupt = true;
@@ -118,11 +160,12 @@ test('download snapshots all target platforms, verifies on retry and opens from 
   assert.equal(scanned.packages[0].plugin.categoryName, latest.categoryName);
   await offline.installOffline(latest.id, latest.sha256, scanned.packages[0].filename);
   assert.equal(offline.current(latest.id).version, latest.version);
-  config.proof = signedCatalog(old);
+  config.publish(old);
   await assert.rejects(store.downloadAll(root), /过期/);
-  config.proof = signedCatalog(old).replace('sketch','changed');
+  const { files: remote, snapshot } = config.release;
+  remote.set(catalogUrl, Buffer.from(JSON.stringify({ ...snapshot.head, sequence: 42 })));
   await assert.rejects(store.downloadAll(root), /签名/);
-  assert.equal(validateCatalog(JSON.parse(await readFile(path.join(folder,'official-plugins.json'))),publicKey).length, 2);
+  assert.equal(validateCatalog(JSON.parse(await readFile(path.join(folder,libraryName))),publicKey).length, 2);
 });
 
 test('library saves never follow category links or use unsafe category labels as paths', async t => {
@@ -132,7 +175,7 @@ test('library saves never follow category links or use unsafe category labels as
   await mkdir(outside);
   const linked = path.join(base, latest.categoryName);
   await symlink(outside, linked, process.platform === 'win32' ? 'junction' : 'dir');
-  config.proof = signedCatalog(latest, {...driver, categoryName:'../../outside'});
+  config.publish(latest, {...driver, categoryName:'../../outside'});
   const result = await store.downloadAll(root);
   assert.equal(result.errors.length,1);
   assert.deepEqual(await readdir(outside), []);
@@ -148,7 +191,7 @@ test('all live official packages form one directly usable offline library', {
   const store = createOfficialPluginStore({catalogFile, directory:path.join(root,'online')});
   const result = await store.downloadAll(root);
   assert.deepEqual(result.errors, []);
-  const items = validateCatalog(JSON.parse(await readFile(path.join(result.folder,'official-plugins.json'))));
+  const items = validateCatalog(JSON.parse(await readFile(path.join(result.folder,libraryName))));
   assert.equal(result.downloaded, items.length);
   assert.equal((await readdir(result.folder)).length, new Set(items.map(p=>p.category)).size + 1);
   const offline = createOfficialPluginStore({catalogFile,directory:path.join(root,'offline'),fetchPackage:()=>assert.fail()});
@@ -163,20 +206,20 @@ test('online installs require the selected version and the same local state befo
   const { id } = latest;
   const selected = (await store.check()).find(p => p.id === id);
   const next = await pack(id, latest.categoryName, '1.1.2');
-  config.proof = signedCatalog(next);
+  config.publish(next);
   await store.check();
   await assert.rejects(store.install(id, false, true, selected), /版本已变化/);
   assert.equal(store.has(id), false);
   const updated = store.list()[0];
   const concurrent = createOfficialPluginStore({ catalogFile, directory: path.join(root, 'online'), publicKey,
     fetchPackage: async url => {
-      config.proof = signedCatalog(driver); // Removed while bytes were in flight.
+      config.publish(driver); // Removed while bytes were in flight.
       await store.check();
       return new Response(files.get(path.basename(url)));
     } });
   await assert.rejects(concurrent.install(id, false, true, updated), /在线库已变化/);
   assert.equal(store.has(id), false);
-  config.proof = signedCatalog(next);
+  config.publish(next);
   await store.check();
   await store.install(id, false, true, updated);
   const stale = store.list()[0];
@@ -190,7 +233,7 @@ test('partial library download retains the previous signed snapshot for a fresh 
   const { store, root, catalogFile, config, latest, files, pack, driver } = await fixture(t);
   const { folder } = await store.downloadAll(root);
   const next = await pack(latest.id, latest.categoryName, '1.1.2');
-  config.proof = signedCatalog(next, driver);
+  config.publish(next, driver);
   const bytes = files.get(next.filename);
   files.set(next.filename, Buffer.alloc(bytes.length));
   const partial = await store.downloadAll(root);
@@ -223,7 +266,7 @@ test('a partial update removes only the old package with a verified replacement 
   const {folder} = await store.downloadAll(root);
   const next = await pack(latest.id, latest.categoryName, '1.1.2');
   const upgraded = await pack(driver.id, driver.categoryName, '1.1.2', {category:driver.category});
-  config.proof = signedCatalog(next, upgraded);
+  config.publish(next, upgraded);
   const bytes = files.get(next.filename);
   files.set(next.filename, Buffer.alloc(bytes.length));
   const partial = await store.downloadAll(root);
@@ -240,7 +283,7 @@ test('a partial update removes only the old package with a verified replacement 
   assert.deepEqual(await store.downloadAll(root), {
     folder, total:2, downloaded:1, skipped:1, errors:[], removed:1, cleanupErrors:[],
   });
-  assert.deepEqual(requests, [catalogUrl, JSON.parse(config.proof).plugins[0].url]);
+  assert.deepEqual(requests, [catalogUrl, config.plugins.find(item => item.id === next.id).url]);
   await assert.rejects(lstat(packagePath(folder, latest)), {code:'ENOENT'});
   assert.deepEqual(await readFile(packagePath(folder, next)), bytes);
 });
@@ -248,7 +291,7 @@ test('a partial update removes only the old package with a verified replacement 
 test('incremental updates replace only the verified upgrade and reuse unchanged archives across repeated failures', async t => {
   const {store, root, config, latest, driver, requests, files, pack} = await fixture(t);
   const retired = await pack('echo', latest.categoryName);
-  config.proof = signedCatalog(latest, driver, retired);
+  config.publish(latest, driver, retired);
   const {folder} = await store.downloadAll(root);
   const original = packagePath(folder, latest);
   const unchanged = packagePath(folder, driver);
@@ -256,7 +299,7 @@ test('incremental updates replace only the verified upgrade and reuse unchanged 
   // Two different failed snapshots leave the usable package several catalogs back.
   for (const version of ['1.1.9', '1.1.10']) {
     const next = await pack(latest.id, '绘图', version, {category:'example.drawing'});
-    config.proof = signedCatalog(next, driver);
+    config.publish(next, driver);
     const bytes = files.get(next.filename);
     files.set(next.filename, Buffer.alloc(bytes.length));
     const result = await store.downloadAll(root);
@@ -269,7 +312,7 @@ test('incremental updates replace only the verified upgrade and reuse unchanged 
     await assert.rejects(lstat(packagePath(folder, next)), {code:'ENOENT'});
     files.set(next.filename, bytes);
   }
-  const [next] = validateCatalog(JSON.parse(config.proof), publicKey);
+  const next = config.plugins.find(item => item.id === latest.id);
   requests.length = 0;
   assert.deepEqual(await store.downloadAll(root), {
     folder, total:2, downloaded:1, skipped:1, errors:[], removed:1, cleanupErrors:[],
@@ -290,7 +333,7 @@ test('incremental updates replace only the verified upgrade and reuse unchanged 
 test('cleanup requires a signed snapshot and matching old bytes even for exact plugin filenames', async t => {
   const {store, root, config, latest, files, pack} = await fixture(t);
   const other = await pack('cleaner', latest.categoryName);
-  config.proof = signedCatalog(latest, other);
+  config.publish(latest, other);
   const {folder} = await store.downloadAll(root);
   const edited = Buffer.from(files.get(latest.filename));
   edited[0] ^= 1;
@@ -298,14 +341,14 @@ test('cleanup requires a signed snapshot and matching old bytes even for exact p
   const extra = await pack(latest.id, latest.categoryName, '1.0.9');
   await writeFile(packagePath(folder, extra), files.get(extra.filename));
   const forged = JSON.parse(signedCatalog(extra));
-  delete forged.signature;
+  delete forged.receipts[0].signature;
   const bytes = JSON.stringify(forged);
   const history = path.join(folder, '.catalogs', createHash('sha256').update(bytes).digest('hex'));
   await mkdir(history, {recursive:true});
-  await writeFile(path.join(history, 'official-plugins.json'), bytes);
+  await writeFile(path.join(history, libraryName), bytes);
   const next = await pack(latest.id, latest.categoryName, '1.2.0');
   const upgrade = await pack(other.id, other.categoryName, '1.2.0');
-  config.proof = signedCatalog(next, upgrade);
+  config.publish(next, upgrade);
   const result = await store.downloadAll(root);
   assert.deepEqual(result.errors, []);
   assert.equal(result.removed, 1);
@@ -319,18 +362,20 @@ test('cleanup requires a signed snapshot and matching old bytes even for exact p
 test('a fresh downloader cannot replace a newer library or change a signed package at the same version', async t => {
   const {store, root, latest, old, pack} = await fixture(t);
   const {folder} = await store.downloadAll(root);
-  const manifest = path.join(folder, 'official-plugins.json');
+  const manifest = path.join(folder, libraryName);
   const proof = await readFile(manifest);
   const archive = await readFile(packagePath(folder, latest));
   const conflict = await pack(latest.id, latest.categoryName, latest.version, {description:'Different content'});
   assert.notEqual(conflict.sha256, latest.sha256);
   for (const item of [old, conflict]) {
     const requests = [];
+    const { files } = onlineFixture([item]);
     const fresh = createOfficialPluginStore({
       publicKey, directory:path.join(root, 'fresh-' + item.version),
       fetchPackage:async url => {
         requests.push(url);
-        return new Response(signedCatalog(item));
+        assert.ok(files.has(url));
+        return new Response(files.get(url));
       },
     });
     // The separate downloader accepts this valid catalog in isolation.
@@ -348,17 +393,17 @@ test('cleanup matches both physical package ID and platforms including foreign t
   const {store, root, config, driver, files, pack} = await fixture(t);
   const other = driver.platforms[0] === 'linux-arm64' ? 'win32-x64' : 'linux-arm64';
   const sibling = await pack('socket-driver-' + other, driver.categoryName, '1.1.1', {category:driver.category});
-  config.proof = signedCatalog(driver, sibling);
+  config.publish(driver, sibling);
   const {folder} = await store.downloadAll(root);
   const upgrade = await pack(driver.id, driver.categoryName, '1.1.2', {category:driver.category});
-  config.proof = signedCatalog(upgrade);
+  config.publish(upgrade);
   const result = await store.downloadAll(root);
   assert.deepEqual(result.errors, []);
   assert.equal(result.removed, 1);
   await assert.rejects(lstat(packagePath(folder, driver)), {code:'ENOENT'});
   assert.deepEqual(await readFile(packagePath(folder, sibling)), files.get(sibling.filename));
   const retargeted = await pack(driver.id, driver.categoryName, '1.1.3', {category:driver.category, platforms:[other]});
-  config.proof = signedCatalog(retargeted);
+  config.publish(retargeted);
   const moved = await store.downloadAll(root);
   assert.deepEqual(moved.errors, []);
   assert.equal(moved.removed, 0);
@@ -375,7 +420,7 @@ test('cleanup never follows a linked former category and can retry without downl
   await rename(category, outside);
   await symlink(outside, category, process.platform === 'win32' ? 'junction' : 'dir');
   const next = await pack(latest.id, '新版图形', '1.2.0', {category:'example.drawing'});
-  config.proof = signedCatalog(next);
+  config.publish(next);
   const result = await store.downloadAll(root);
   assert.equal(result.downloaded, 1);
   assert.deepEqual(result.errors, []);

@@ -79,7 +79,7 @@ export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost, r
   const merged = new Map(official);
   for (const item of allPackages) merged.set(item.id, item);
   // Each invocation gets a fresh key pair. Never persist the private key.
-  const { signedCatalog, publicKey } = await import('./sign-fixture.mjs?' + randomUUID());
+  const { signedCatalog, onlineFixture, publicKey } = await import('./sign-fixture.mjs?' + randomUUID());
   const text = signedCatalog(...merged.values());
   validateCatalog(JSON.parse(text), publicKey);
   if (Buffer.byteLength(text) > catalogLimit) throw new Error('开发插件清单过大。');
@@ -98,6 +98,7 @@ export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost, r
     await write(path.join(packagesDir, item.filename), bytes);
   }
   await write(catalogFile, text);
+  await write(catalogFile + '.snapshot', JSON.stringify(onlineFixture([...merged.values()]).snapshot));
   const host = loadHost ? await loadHost({ catalogFile, publicKey, packagesDir, allPackages })
     : { createOfficialPluginStore, supportedPluginFor };
   const plugins = [];

@@ -128,7 +128,8 @@ export function PluginDownloadSummary({ result }: { result: PluginDownloadResult
   </div>;
 }
 
-export function PluginDownloads({ offline, locked, sharing, onUse }: {
+export function PluginDownloads({ offline, locked, sharing, onUse, summary }: {
+  summary?: import('./official-plugins').CatalogSummary;
   offline: boolean; locked: boolean; sharing: boolean; onUse: () => Promise<void>;
 }) {
   const [downloading, setDownloading] = useState(false);
@@ -189,7 +190,7 @@ export function PluginDownloads({ offline, locked, sharing, onUse }: {
       <progress aria-label="下载全部插件" max={progress?.total || 1} value={progress?.total ? progress.completed : undefined} />
     </div> : <>
       <div className="plugin-download-summary">
-        {result ? <PluginDownloadSummary result={result} /> : <p id="plugin-download-scope">选择保存位置后，新建 <code>DevKit-Plugins</code> 分类目录（例如 <code>下载/DevKit-Plugins</code>）。更新时选择同一父文件夹。只下载缺失或校验不符的包，新版校验通过后才删除旧包，失败时保留原包。不影响本机安装。</p>}
+        {result ? <PluginDownloadSummary result={result} /> : <p id="plugin-download-scope">将全平台{summary ? ` ${summary.count} 个包（约 ${(summary.bytes / 1048576).toFixed(1)} MiB）` : '插件包'}和签名凭证保存到所选位置下的 <code>DevKit-Plugins</code>。更新时选同一父文件夹，自动复用已校验的包。新版校验通过后才删除旧包，失败时保留原包。不影响本机安装。</p>}
         {error && <p role="alert">{error}</p>}
         {retry && <p id="plugin-download-retry">重试时选择 <code>DevKit-Plugins</code> 的原父文件夹，已通过校验的最新包会自动复用。</p>}
       </div>
@@ -237,7 +238,7 @@ export function OfflineNotices({ library, retry, missing, openCatalog }: {
     {!error && <details className={plugins.length ? 'offline-rules' : 'offline-help'}>
       <summary>离线库目录与校验规则</summary>
       <p>选择 <code>DevKit-Plugins</code> 或其他存放 <code>.devkit-plugin</code> 的文件夹。插件包可以混放在任意层级的子文件夹中，分类以官方签名清单为准。</p>
-      <p>配套的 <code>official-plugins.json</code> 可以放在所选文件夹或其子文件夹中。DevKit 会记住这个位置并保留原文件，添加插件包后可重新扫描。</p>
+      <p>请一同复制签名凭证 <code>plugin-catalog-v3.json</code>，放在所选文件夹或其子文件夹中。DevKit 会记住这个位置，添加插件包后可重新扫描。</p>
       <ol><li>将新版签名清单和对应的插件包存入原目录。</li><li>重新扫描并核对版本。</li><li>选择需要更新的插件并安装。</li></ol>
       <button className="text-button" onClick={openCatalog}>前往在线安装，下载全部插件</button>
     </details>}

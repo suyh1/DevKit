@@ -3,8 +3,9 @@ import { lstat, mkdir, readdir, realpath, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
-import { catalogLimit, catalogInventory, compareVersion, fetchBytes, validateCatalog } from './plugin-catalog.mjs';
+import { catalogLimit, catalogInventory, compareVersion, fetchBytes, receiptFor } from './plugin-catalog.mjs';
 import { readSourceFile } from './offline-plugins.mjs';
+import { libraryName } from '../shared/plugin-catalog-v3.mjs';
 
 // Catalog labels are display text. Only portable single directory names may become paths.
 function categoryFolder(item) {
@@ -40,43 +41,56 @@ async function regularFile(file) {
 const valid = (bytes, item) => bytes.length === item.size &&
   createHash('sha256').update(bytes).digest('hex') === item.sha256;
 
-const manifestName = 'official-plugins.json';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function verifiedCatalog(bytes, publicKey) {
   try {
     const source = JSON.parse(bytes);
-    catalogInventory(source, publicKey);
-    return source;
+    return catalogInventory(source, publicKey);
   } catch { return null; }
 }
 
 // Preserve proofs for failed downloads. A later retry can still identify a
 // replaced package even if the root manifest already lists the new version.
-async function saveCatalog(folder, proof, publicKey) {
-  const manifest = path.join(folder, manifestName);
+async function saveCatalog(folder, inventory, publicKey) {
+  const manifest = path.join(folder, libraryName);
   const existing = await regularFile(manifest);
+  // The verified snapshot has already sorted providers before dependants.
+  // Retain the signed variant groups intact, without the online page tree.
+  const receipts = [...new Set(inventory.plugins.map(item => receiptFor(inventory, item)))];
+  const encode = group => Buffer.from(JSON.stringify({ schema: 3, type: 'library', receipts: group }));
+  const bytes = encode(receipts);
+  if (bytes.length > catalogLimit) throw new Error('离线插件清单过大。');
   if (existing && existing.size <= catalogLimit) {
-    const bytes = await readSourceFile(manifest, catalogLimit);
-    const previous = verifiedCatalog(bytes, publicKey);
-    if (previous && previous.signature !== proof.signature) {
-      const next = new Map(proof.plugins.map(item => [item.id, item]));
+    const oldBytes = await readSourceFile(manifest, catalogLimit);
+    if (oldBytes.equals(bytes)) return;
+    const previous = verifiedCatalog(oldBytes, publicKey);
+    if (previous) {
+      const next = new Map(inventory.plugins.map(item => [item.id, item]));
+      const retired = new Set();
       for (const old of previous.plugins) {
         const item = next.get(old.id);
-        if (!item) continue;
-        if (compareVersion(item.version, old.version) < 0)
+        if (item && compareVersion(item.version, old.version) < 0)
           throw new Error('下载目录中已有更新版本的插件清单，请检查更新后重试。');
-        if (item.filename === old.filename && item.sha256 !== old.sha256)
+        if (item?.filename === old.filename && item.sha256 !== old.sha256)
           throw new Error('离线库含有同版不同内容的插件包，请选择其他下载位置。');
+        if (item && (item.publisher !== old.publisher || item.logicalId !== old.logicalId))
+          throw new Error('离线库中的插件身份发生变化，请选择其他下载位置。');
+        if (old.sha256 !== item?.sha256) retired.add(receiptFor(previous, old));
       }
-      const history = await subfolder(folder, '.catalogs');
-      const snapshot = await subfolder(history, digest(bytes));
-      const saved = path.join(snapshot, manifestName);
-      await regularFile(saved);
-      await atomicFile(saved, bytes, 0o600, { beforeReplace: () => checkFolder(snapshot) });
+      // Store only displaced receipts. Keeping a complete snapshot on every
+      // small update would make both disk use and offline scans grow needlessly.
+      if (retired.size) {
+        const history = await subfolder(folder, '.catalogs');
+        const retained = encode([...retired]);
+        const snapshot = await subfolder(history, digest(retained));
+        const saved = path.join(snapshot, libraryName);
+        await regularFile(saved);
+        await atomicFile(saved, retained, 0o600, { beforeReplace: () => checkFolder(snapshot) });
+      }
     }
   }
-  await atomicFile(manifest, JSON.stringify(proof) + '\n', 0o600, { beforeReplace: () => checkFolder(folder) });
+  await atomicFile(manifest, bytes, 0o600, { beforeReplace: () => checkFolder(folder) });
 }
 
 // Only consider canonical download paths from authenticated snapshots. Never
@@ -98,12 +112,13 @@ async function previousPackages(folder, plugins, publicKey, errors) {
     const snapshot = path.join(history, entry.name);
     try {
       await checkFolder(snapshot);
-      const bytes = await readSourceFile(path.join(snapshot, manifestName), catalogLimit);
+      const bytes = await readSourceFile(path.join(snapshot, libraryName), catalogLimit);
       if (digest(bytes) !== entry.name) continue;
       const source = verifiedCatalog(bytes, publicKey);
       for (const old of source?.plugins ?? []) {
         const next = current.get(old.id);
-        if (!next || compareVersion(old.version, next.version) >= 0 ||
+        if (!next || old.logicalId !== next.logicalId || old.publisher !== next.publisher ||
+            compareVersion(old.version, next.version) >= 0 ||
             !Array.isArray(old.platforms) || old.platforms.length !== next.platforms.length ||
             !next.platforms.every(platform => old.platforms.includes(platform))) continue;
         const file = path.join(folder, categoryFolder(old), old.filename);
@@ -175,10 +190,11 @@ async function syncLibrary(folder, proof, fetchPackage, progress, publicKey) {
 
 // Serialize the entire update so one downloader cannot prune another's files.
 export async function downloadPluginLibrary(destination, proof, fetchPackage, progress, publicKey) {
-  validateCatalog(proof, publicKey);
+  if (proof?.type !== 'snapshot') throw new Error('请先获取完整的官方插件目录。');
+  const inventory = catalogInventory(proof, publicKey);
   const folder = await subfolder(await realpath(destination), 'DevKit-Plugins');
   const release = await acquireProjectLock(folder);
   try {
-    return await syncLibrary(folder, proof, fetchPackage, progress, publicKey);
+    return await syncLibrary(folder, inventory, fetchPackage, progress, publicKey);
   } finally { await release(); }
 }

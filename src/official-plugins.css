@@ -92,7 +92,9 @@
   display:flex; align-items:center; justify-content:center; gap:6px; max-width:100%; font-variant-numeric:tabular-nums;
 }
 .plugin-directory-footer .analysis-pagination > span { min-width:6ch; text-align:center; }
-.plugin-directory-footer .analysis-pagination select {
+.plugin-package-state { white-space: nowrap; }
+.plugin-directory-footer .analysis-pagination input { max-width: 7em; text-align: center; }
+.plugin-directory-footer .analysis-pagination :is(select, input) {
   background:var(--surface); border:1px solid var(--line); color:var(--text); border-radius:7px; padding:5px 7px; min-width:6.4em;
 }
 @container (max-width: 680px) {

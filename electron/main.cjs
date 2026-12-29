@@ -831,7 +831,7 @@ app.whenReady().then(async () => {
         await awaitDesktop(event, warming);
         const deferDisabled = id === 'startup';
         if (!deferDisabled) await awaitDesktop(event, plugins.warm('disabled'));
-        return { data: plugins.snapshot({deferDisabled}) };
+        return { data: plugins.snapshot({deferDisabled,summary:true}) };
       }
       await awaitDesktop(event);
       if (['list', 'check', 'install', 'update'].includes(action)) await awaitDesktop(event, plugins.warm('disabled'));
@@ -890,7 +890,7 @@ app.whenReady().then(async () => {
           throw new Error('请重新扫描后选择离线插件包。');
         return { data: await plugins.installOffline(id.id, id.sha256, id.filename, id) };
       }
-      if (action === 'check') return { data: await plugins.check() };
+      if (action === 'check') return { data: await plugins.check({summary:true}) };
       if (action === 'install' || action === 'update') {
         await plugins.check();
         return { data: await plugins.install(id.id, action === 'update', true, id) };

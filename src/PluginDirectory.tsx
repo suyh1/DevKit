@@ -155,7 +155,7 @@ export function PackageInfo({ plugin, view, location, checkUpdates }: {
         <strong>{view === 'offline' ? '离线包路径' : '离线包文件名'}</strong>
         {view === 'offline' && location && line(location)}
         {line(plugin.filename)}
-        <p>批量安装时将 official-plugins.json 放在离线库根目录，单独导入时放在插件包旁。</p>
+        <p>批量安装时将 plugin-catalog-v3.json 放在离线库根目录，单独导入时放在插件包旁。</p>
       </details>}
     {copied && <small role="status">{copied === 'failed' ? '请选中内容后手动复制。' : '已复制'}</small>}
   </div>;

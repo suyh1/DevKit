@@ -21,6 +21,7 @@ export type OfficialPlugin = {
   requires?: { id: string; min: number; max: number; optional: boolean }[];
   rollbackVersion?:string;publisher?:string;logicalId?:string;contributes?:Record<string,unknown[]>;translations?:Record<string,Record<string,string[]>>;
   service?: { consent?: { enable: string; disable: string } }; online?: boolean; localOnly?: boolean; sha256?: string; id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; preference?: 'enabled' | 'disabled'; recordedSha256?: string; recordedVersion?: string; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
+export type CatalogSummary = {count: number; bytes: number; checkedAt?: number};
 export type PluginView = 'catalog' | 'offline' | 'lan' | 'local';
 export type PluginIntent = { singlePackage?: boolean; address?: string; share?: boolean };
 export type OfflinePackage = { filename: string; plugin?: OfficialPlugin & {sha256: string}; problem?: string };
@@ -72,6 +73,7 @@ declare global {
 }
 const subscribers = new Set<() => void>();
 const emptySnapshot = () => ({
+  catalogSummary: undefined as CatalogSummary | undefined,
   registry: createPluginRegistry([]), searchId: '', revisions: {} as Record<string, string>, styles: [] as string[],
   themeAccess: [] as Extension[], extensions: [] as Extension[], resources: [] as string[], collaboration: [] as string[], desktop: [] as DesktopEntry[], ready: false, plugins: [] as OfficialPlugin[], error: '',
 });
@@ -115,6 +117,7 @@ function publish(next: typeof snapshot) {
 }
 
 export type PluginSnapshot = {
+  catalogSummary?: CatalogSummary;
   version?: string;
   access?: {visitor?:string; projectScopeId?:string; draftIdentity?:string; services?: import('../shared/sharing.mjs').SharingServices};
   extensions?: Extension[];
@@ -280,7 +283,7 @@ function installSnapshot(result:PluginSnapshot, desktop:boolean, error='') {
   }
   const themeAccess = desktop ? (result.extensions ?? []).filter(e=>'tokensVersion' in e && e.surfaces.some(s=>s!=='desktop')) : [];
   const next = {
-    registry, revisions, styles, plugins, themeAccess,
+    registry, revisions, styles, plugins, themeAccess, catalogSummary:result.catalogSummary,
     extensions:(result.extensions ?? []).filter(e=>e.surfaces.includes(desktop?'desktop':'portal')),
     resources: result.resources ?? [], collaboration: result.collaboration ?? [],
     desktop: desktop ? result.desktop ?? [] : portalEntries(registry), searchId:search?.ready ? search.id : '', ready:true, error,
