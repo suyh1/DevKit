@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
 import JSZip from 'jszip';
-import { saveConfigArchive, saveSelectedConfigArchive, configRestoreDirectory, inventoryName, inventoryLimit } from './config-archive.mjs';
+import { saveConfigArchive, saveSelectedConfigArchive, configRestoreDirectory, inventoryName, inventoryLimit, inventoryRows, historyWarning } from './config-archive.mjs';
+import { managedLibraryMarker } from './offline-plugins.mjs';
 import { applyConfigRestore, cancelConfigRestore, pendingConfigRestore, prepareConfigRestore, readRestoredPlugins, scheduleRestoreRestart } from './config-restore.mjs';
 import { prepareProjectConfigs } from './project-configs.mjs';
 import { compareRestoredPlugins } from '../shared/plugin-recovery.mjs';
@@ -135,6 +136,118 @@ async function inventoryArchive(file, content, withData = true) {
   if (withData) configs.file('planning/notes.json', 'ordinary data');
   await writeFile(file, await archive.generateAsync({ type: 'nodebuffer' }));
 }
+
+test('backup separates forgotten managed media, V3 receipts and historical packages from ordinary files', async t => {
+  const { source, zip } = await fixture(t);
+  const hash = 'a'.repeat(64);
+  const media = [
+    'forgotten/' + managedLibraryMarker, 'forgotten/official-plugins.json',
+    'forgotten/.staging/' + hash + '.part', 'forgotten/.catalogs/' + hash + '/' + libraryName,
+    'manual/' + libraryName, 'manual/tools/demo.devkit-plugin',
+    'legacy/official-plugins.json', 'legacy/nested/file.DEVKIT-PLUGIN',
+  ];
+  const ordinary = ['forgotten/notes.txt', 'manual/unknown.json', 'documents/official-plugins.json', 'legacy/notes.md'];
+  for (const name of [...media, ...ordinary]) {
+    const file = path.join(source,name);
+    await mkdir(path.dirname(file),{recursive:true});
+    await writeFile(file,'preserve');
+  }
+  await saveConfigArchive(source,zip,{offlineFolder:async()=>'',list:()=>[]});
+  const archive = await JSZip.loadAsync(await readFile(zip));
+  for (const name of media) assert.equal(archive.file('configs/' + name),null,name);
+  for (const name of ordinary) assert.equal(await archive.file('configs/' + name).async('string'),'preserve',name);
+});
+
+test('restore retains current and forgotten nested libraries, reports conflicting files and skips imported archives', async t => {
+  const {destination,zip} = await fixture(t);
+  const current = path.join(destination,'work','library');
+  const old = path.join(destination,'forgotten');
+  await mkdir(current,{recursive:true});
+  await mkdir(old);
+  await writeFile(path.join(current,'readme.txt'),'target content');
+  await writeFile(path.join(old,managedLibraryMarker),'managed');
+  await writeFile(path.join(old,'local.devkit-plugin'),'target package');
+  const archive = await JSZip.loadAsync(await readFile(zip));
+  archive.file('configs/work/library/readme.txt','source conflict');
+  archive.file('configs/work/other.txt','recovered');
+  archive.file('configs/forgotten/remote.devkit-plugin','source package');
+  archive.file('configs/old-media/official-plugins.json','historical');
+  archive.file('configs/old-media/source.devkit-plugin','legacy');
+  archive.file('configs/old-media/user.txt','ordinary');
+  await writeFile(zip,await archive.generateAsync({type:'nodebuffer'}));
+  const plugins = { offlineFolder:async()=>current };
+  const preview = await prepareConfigRestore(destination,zip,plugins);
+  assert.deepEqual(new Set(preview.offlineLibraries),new Set([current,old]));
+  assert.deepEqual(new Set(preview.offlineConflicts),new Set(['work/library/readme.txt','forgotten/remote.devkit-plugin',
+    'old-media/official-plugins.json','old-media/source.devkit-plugin']));
+  assert.equal(preview.files,4);
+  const pending = await preview.queue();
+  assert.deepEqual(pending.offlineLibraries,preview.offlineLibraries);
+  const restored = await applyConfigRestore(destination,plugins);
+  assert.deepEqual(restored.offlineConflicts,preview.offlineConflicts);
+  assert.equal(await readFile(path.join(current,'readme.txt'),'utf8'),'target content');
+  assert.equal(await readFile(path.join(old,'local.devkit-plugin'),'utf8'),'target package');
+  await assert.rejects(readFile(path.join(old,'remote.devkit-plugin')), {code:'ENOENT'});
+  assert.equal(await readFile(path.join(destination,'work','other.txt'),'utf8'),'recovered');
+  assert.deepEqual(await readdir(path.join(destination,'old-media')),['user.txt']);
+  assert.equal(await readFile(path.join(restored.backup,'original.txt'),'utf8'),'original');
+});
+
+test('a library at the configs root preserves its media without preventing restore, including after a failed switch', async t => {
+  const {destination,zip} = await fixture(t);
+  const folder = path.join(destination,'files');
+  await mkdir(folder);
+  await writeFile(path.join(destination,libraryName),'local receipt');
+  await writeFile(path.join(folder,'one.devkit-plugin'),'local archive');
+  const preview = await prepareConfigRestore(destination,zip);
+  assert.deepEqual(preview.offlineLibraries,[destination]);
+  await preview.queue();
+  let fault = false;
+  await withFsFault(t,'rename',async (original,from,to)=>{
+    if (!fault && path.basename(from)===libraryName) { fault=true; throw Error('locked media'); }
+    return original(from,to);
+  },()=>assert.rejects(applyConfigRestore(destination),/locked media/));
+  assert.equal(await readFile(path.join(folder,'one.devkit-plugin'),'utf8'),'local archive');
+  assert.equal(await readFile(path.join(destination,'original.txt'),'utf8'),'original');
+  await applyConfigRestore(destination);
+  assert.equal(await readFile(path.join(folder,'one.devkit-plugin'),'utf8'),'local archive');
+  assert.equal(await readFile(path.join(destination,libraryName),'utf8'),'local receipt');
+  assert.equal(await readFile(path.join(destination,'second.txt'),'utf8'),'second');
+});
+
+test('a new managed library after preview requires a new review before the switch', async t => {
+  const {destination,zip} = await fixture(t);
+  const preview = await prepareConfigRestore(destination,zip);
+  await preview.queue();
+  const folder = path.join(destination,'new-library');
+  await mkdir(folder);
+  await writeFile(path.join(folder,managedLibraryMarker),'managed');
+  await assert.rejects(applyConfigRestore(destination),/重新预览/);
+  await cancelConfigRestore(destination,preview.backup);
+  assert.equal(await readFile(path.join(destination,'original.txt'),'utf8'),'original');
+  assert.equal(await readFile(path.join(folder,managedLibraryMarker),'utf8'),'managed');
+});
+
+test('installation reminders outlive catalog limits and never prevent the primary configuration backup', async t => {
+  const {source,destination,zip} = await fixture(t);
+  const store = {list:()=>[{id:'local',status:'enabled',installedVersion:'1.0.0'}]};
+  const inventory = path.join(source,configRestoreDirectory,inventoryName);
+  for (const count of [limits.count, inventoryRows]) {
+    const plugins = Array.from({length:count},(_,i)=>({id:'prior-'+i,version:'1.0.0',enabled:false}));
+    await writeFile(inventory,JSON.stringify({schema:1,plugins}));
+    const warnings=[];
+    await saveConfigArchive(source,zip,store,undefined,{onWarning:value=>warnings.push(value)});
+    const preview = await prepareConfigRestore(destination,zip);
+    assert.equal(preview.pluginInventory.length,Math.min(count+1,inventoryRows));
+    assert.ok(preview.pluginInventory.some(row=>row.id==='local'));
+    assert.deepEqual(warnings,count===inventoryRows ? [historyWarning] : []);
+    assert.equal(preview.pluginWarning,warnings[0]);
+    await preview.queue();
+    assert.equal((await applyConfigRestore(destination)).pluginWarning,warnings[0]);
+    assert.equal((await readRestoredPlugins(destination)).pluginWarning,warnings[0]);
+    assert.equal(await readFile(path.join(destination,'second.txt'),'utf8'),'second');
+  }
+});
 
 test('inventory rows are bounded, deduplicated, sanitized and cleared on the next legacy restore', async t => {
   const { destination, zip, parent } = await fixture(t);

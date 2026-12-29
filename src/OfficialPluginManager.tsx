@@ -541,7 +541,8 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
     </header>
     <div className="official-plugin-controls" role="region" aria-label="插件库与共享设置">
       {share.status?.running && <PluginShareBanner share={share} />}
-      <PluginDownloads summary={catalogSummary} offline={view !== 'catalog'} locked={!!busy || (fromLibrary && loading)} sharing={sharing} onUse={useDownload} />
+      <PluginDownloads summary={catalogSummary} offline={view !== 'catalog'} locked={!!busy || (fromLibrary && loading)} sharing={sharing} onUse={useDownload}
+        onDownloaded={() => void share.run('share-status')} />
       {offline && <OfflineFolder folder={library.folder} locked={!!busy || loading || sharing} onChange={action => void loadFolder(action)}>
         {active && !share.status?.running && <PluginShareSetup key={library.folder} share={share} folder={library.folder} locked={!!busy || loading} intent={intent} />}
       </OfflineFolder>}
@@ -582,6 +583,11 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
     </div>}
     <div ref={list} data-layout={layout} className="official-plugin-list" aria-busy={!!busy || loading}>
       {local && !loading && !error && !plugins.length && <p>本机尚未安装插件。请选择安装来源，或使用“导入插件”预览 .devkit-plugin 文件。</p>}
+      {catalogSummary?.needsSync && !onlineError && <div className="plugin-offline-notice" role="status">
+        <strong>本机插件目录需要重新同步</strong>
+        <span>已验证的本机插件仍可使用。请重新检查更新，或使用带签名清单的离线包。</span>
+        <button className="secondary-button" disabled={!!busy || checking} onClick={() => void checkUpdates()}>重新同步</button>
+      </div>}
       {local && onlineError && <p role="alert">{onlineError} <button className="text-button" disabled={checking} onClick={() => void checkUpdates()}>重试</button></p>}
       {view === 'catalog' && onlineError && <div className="plugin-offline-notice" role="alert">
         <strong>{plugins.length ? '正在显示上次校验过的在线目录' : '目录暂不可用'}</strong>

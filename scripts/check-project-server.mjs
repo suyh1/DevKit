@@ -189,6 +189,7 @@ try {
     await mkdir(pluginDir,{recursive:true});
     const snapshot = JSON.stringify(onlineFixture(plugins).snapshot);
     await writeFile(path.join(pluginDir,'catalog-v3.json'),snapshot);
+    await writeFile(path.join(pluginDir,'.catalog-head.json'),JSON.stringify(JSON.parse(snapshot).head));
     await writeFile(path.join(folder,'fixture-snapshot.json'),snapshot);
     candidates = { catalog, testPackage: id => path.join(offline, catalog.find(p=>p.id===id).filename) };
   }
@@ -217,8 +218,9 @@ try {
     const known = path.join(folder, 'known-not-installed');
     await mkdir(known);
     await cp(path.join(folder,'fixture-snapshot.json'),path.join(known,'catalog-v3.json'));
+    await writeFile(path.join(known,'.catalog-head.json'),JSON.stringify(JSON.parse(await readFile(path.join(known,'catalog-v3.json'))).head));
     suite.restored(restoreWith(known,'--preview'), report);
-    assert.deepEqual(await readdir(known), ['catalog-v3.json']);
+    assert.deepEqual((await readdir(known)).sort(), ['.catalog-head.json','catalog-v3.json']);
   }
   assert.match(restore(),/已恢复 configs.zip/);
   await assert.rejects(realpath(restored + '.plugins'), { code:'ENOENT' });

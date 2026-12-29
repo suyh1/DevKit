@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { Copy, Download, FolderOpen, RefreshCw, X } from 'lucide-react';
 import { copyText } from './motion-primitives';
 import { OverflowName } from './FileMeta';
+import ResultPager from './ResultPager';
 import { refreshOfficialPlugins, type OfflinePackage, type OfflineScan, type OfficialPlugin, type PluginDownloadProgress, type PluginDownloadResult } from './official-plugins';
 
 type FolderAction = 'scan' | 'choose' | 'clear';
@@ -108,36 +109,62 @@ export function OfflineFolder({ folder, locked, onChange, children }: {
 }
 
 function DownloadIssues({ label, issues }: { label: string; issues: PluginDownloadResult['errors'] }) {
+  const [page, setPage] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const rows = useMemo(() => {
+    const groups = new Map<string, typeof issues>();
+    issues.forEach((item,index) => {
+      const key = item.group ?? String(index);
+      const members = groups.get(key) ?? [];
+      members.push(item);
+      groups.set(key,members);
+    });
+    return [...groups.values()].flatMap((members,index) => members.map(issue => ({issue,number:index+1})));
+  }, [issues]);
   if (!issues.length) return null;
+  const size = 20, pages = Math.ceil(rows.length / size), current = Math.min(page, pages - 1);
   return <details>
     <summary>{label}（{issues.length}）</summary>
-    <ul tabIndex={0} aria-label={label}>
-      {issues.map(({ name, message }, index) => <li key={index}><strong>{name}</strong> · {message}</li>)}
+    <ResultPager page={current} pages={pages} label={label + '分页'} jumpLabel={'跳转到' + label + '页'}
+      onPage={next => { setPage(next); if (list.current) list.current.scrollTop = 0; }} />
+    <ul tabIndex={0} aria-label={label} ref={list}>
+      {rows.slice(current * size, (current + 1) * size).map(({issue,number}, index) => <li key={index}>
+        {issue.group != null && <small>第 {number} 组 · </small>}<strong>{issue.name}</strong> · {issue.message}
+      </li>)}
     </ul>
   </details>;
 }
 
+export function availablePackages(result: PluginDownloadResult) {
+  return result.total - result.errors.length + (result.retained ?? 0);
+}
+
 export function PluginDownloadSummary({ result }: { result: PluginDownloadResult }) {
-  const { total, downloaded, skipped, removed, errors, cleanupErrors, folder } = result;
+  const { total, downloaded, skipped, removed, errors, cleanupErrors, folder, groups, deferred } = result;
   return <div className="plugin-download-result">
-    <p role="status">共 {total} 个插件包，已下载 {downloaded} 个，已校验并复用 {skipped} 个{errors.length ? `，下载失败 ${errors.length} 个` : ''}。
+    <p role="status"><strong>{groups.updated ? `已更新 ${groups.updated} 组` : groups.failed ? '未更新' : '离线库已是最新'}
+      {groups.retained > 0 && `，${groups.retained} 组保留旧版`}
+      {groups.failed > groups.retained && `，${groups.failed - groups.retained} 组暂不可用`}。</strong>当前可用 {availablePackages(result)} 个包。</p>
+    <p>共 {total} 个插件包，已下载 {downloaded} 个，已校验并复用 {skipped} 个{errors.length ? `，更新失败 ${errors.length} 个` : ''}。
       已删除旧包 {removed} 个{cleanupErrors.length ? `，清理失败 ${cleanupErrors.length} 项` : ''}。</p>
-    <p>保存位置 <code title={folder}>{folder}</code></p>
-    <DownloadIssues label="查看下载失败原因" issues={errors} />
+    {!!deferred && <p>本次更新因共享暂缓清理 {deferred} 个旧包。</p>}
+    <DownloadIssues label="查看失败原因" issues={errors} />
     <DownloadIssues label="查看旧包清理失败原因" issues={cleanupErrors} />
+    <p>保存位置 <code tabIndex={0} title={folder}>{folder}</code></p>
   </div>;
 }
 
-export function PluginDownloads({ offline, locked, sharing, onUse, summary }: {
+export function PluginDownloads({ offline, locked, sharing, onUse, onDownloaded, summary }: {
   summary?: import('./official-plugins').CatalogSummary;
+  onDownloaded?: () => void;
   offline: boolean; locked: boolean; sharing: boolean; onUse: () => Promise<void>;
 }) {
-  const [downloading, setDownloading] = useState(false);
+  const [downloading, setDownloading] = useState<'download-all' | 'download-retry'>();
   const [using, setUsing] = useState(false);
   const [progress, setProgress] = useState<PluginDownloadProgress>();
   const [result, setResult] = useState<PluginDownloadResult>();
   const [error, setError] = useState('');
-  const disabled = locked || downloading || using;
+  const disabled = locked || !!downloading || using;
   const downloadButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   useLayoutEffect(() => {
@@ -148,27 +175,33 @@ export function PluginDownloads({ offline, locked, sharing, onUse, summary }: {
     if (document.activeElement === document.body) downloadButton.current?.focus();
   }, [downloading, result, error]);
 
-  async function download() {
+  async function download(action: 'download-all' | 'download-retry') {
     const bridge = window.devkitPlugins;
     if (!bridge || disabled) return;
-    setDownloading(true);
+    setDownloading(action);
     setProgress(undefined);
     let unsubscribe: (() => void) | undefined;
     try {
       unsubscribe = bridge.onDownloadProgress?.(setProgress);
-      const next = await bridge.request('download-all');
+      const next = await bridge.request(action);
       if (!next) return;
       setResult(next);
       setError('');
+      onDownloaded?.();
       void refreshOfficialPlugins();
     } catch (failure) {
-      setResult(undefined);
       setError((failure as Error).message);
     } finally {
       unsubscribe?.();
       restoreFocus.current = true;
-      setDownloading(false);
+      setDownloading(undefined);
     }
+  }
+  async function reveal() {
+    try {
+      await window.devkitPlugins!.request('download-reveal');
+      setError('');
+    } catch (failure) { setError((failure as Error).message); }
   }
   async function useFolder() {
     if (disabled) return;
@@ -181,24 +214,28 @@ export function PluginDownloads({ offline, locked, sharing, onUse, summary }: {
     finally { setUsing(false); }
   }
   if (offline && !downloading && !result && !error) return null;
-  const retry = !!result?.errors.length || !!result?.cleanupErrors.length || (!result && !!error);
+  const retry = !!result?.errors.length || !!result?.cleanupErrors.length;
   const cleanupOnly = !!result?.cleanupErrors.length && !result.errors.length;
   return <section className="plugin-download-box" aria-label="下载离线插件库">
     {downloading ? <div className="plugin-download-progress" role="status">
-      <span>{progress?.total ? `已处理 ${progress.completed} / ${progress.total} 个插件包` : '选择保存位置后将获取最新签名清单…'}</span>
+      <span>{progress?.total ? `已处理 ${progress.completed} / ${progress.total} 个插件包` : downloading === 'download-retry'
+        ? '正在校验原目录，复用已通过校验的文件…' : '选择保存位置后将获取最新签名清单…'}</span>
       {progress?.name && <OverflowName name={progress.name} />}
       <progress aria-label="下载全部插件" max={progress?.total || 1} value={progress?.total ? progress.completed : undefined} />
+      <small>更新期间原有插件库仍可使用。{sharing && '其他设备继续读取当前共享版本。'}</small>
     </div> : <>
       <div className="plugin-download-summary">
-        {result ? <PluginDownloadSummary result={result} /> : <p id="plugin-download-scope">将全平台{summary ? ` ${summary.count} 个包（约 ${(summary.bytes / 1048576).toFixed(1)} MiB）` : '插件包'}和签名凭证保存到所选位置下的 <code>DevKit-Plugins</code>。更新时选同一父文件夹，自动复用已校验的包。新版校验通过后才删除旧包，失败时保留原包。不影响本机安装。</p>}
         {error && <p role="alert">{error}</p>}
-        {retry && <p id="plugin-download-retry">重试时选择 <code>DevKit-Plugins</code> 的原父文件夹，已通过校验的最新包会自动复用。</p>}
+        {result ? <PluginDownloadSummary result={result} /> : <p id="plugin-download-scope">将全平台{summary ? ` ${summary.count} 个包（约 ${(summary.bytes / 1048576).toFixed(1)} MiB）` : '插件包'}和签名凭证保存到所选位置下的 <code>DevKit-Plugins</code>。更新时选同一父文件夹，自动复用已校验的包。整组校验通过后才删除旧包，失败时保留原版。不影响本机安装。</p>}
+        {retry && <p id="plugin-download-retry">重试会校验原目录，只下载缺失或损坏的包。</p>}
+        {result && sharing && <p>要切换离线库，请先停止共享。</p>}
       </div>
       <div className="official-plugin-actions">
-        {retry && <button ref={downloadButton} className="secondary-button" data-plugin-download="retry" aria-describedby="plugin-download-retry" disabled={disabled} onClick={() => void download()}><RefreshCw size={15}/>{cleanupOnly ? '重试清理' : '重试下载'}</button>}
-        {!retry && !offline && <button ref={downloadButton} className="secondary-button" data-plugin-download="all" disabled={disabled}
-          aria-describedby={!result ? 'plugin-download-scope' : undefined} onClick={() => void download()}><Download size={15}/>下载全部插件</button>}
-        {result && result.downloaded + result.skipped > 0 && <button className="run-button" data-plugin-download="use" disabled={disabled || sharing}
+        {retry && <button ref={downloadButton} className="secondary-button" data-plugin-download="retry" aria-describedby="plugin-download-retry" disabled={disabled} onClick={() => void download('download-retry')}><RefreshCw size={15}/>{cleanupOnly ? '重试清理' : '仅重试失败组'}</button>}
+        {(!retry || error) && !offline && <button ref={retry ? undefined : downloadButton} className="secondary-button" data-plugin-download="all" disabled={disabled}
+          aria-describedby={!result ? 'plugin-download-scope' : undefined} onClick={() => void download('download-all')}><Download size={15}/>{error ? '重选保存位置' : '下载全部插件'}</button>}
+        {result && <button className="text-button" data-plugin-download="reveal" disabled={disabled} onClick={() => void reveal()}><FolderOpen size={15}/>打开所在文件夹</button>}
+        {result && availablePackages(result) > 0 && <button className="run-button" data-plugin-download="use" disabled={disabled || sharing}
           title={sharing ? '请先停止共享再切换离线库' : undefined}
           onClick={() => void useFolder()}><FolderOpen size={15}/>{using ? '正在切换…' : '使用此离线库'}</button>}
         {(result || error) && <button className="icon-button" aria-label="关闭下载结果" title="关闭下载结果" disabled={disabled}

@@ -61,6 +61,8 @@ export type SharingAudit = { at: string; visitor: string; action: string; outcom
 export type ConfigPluginSnapshot = {
   pluginInventory?: PluginBackupRecord[];
   pluginWarning?: string;
+  offlineLibraries?: string[];
+  offlineConflicts?: string[];
 };
 export type ProjectStorage = ConfigPluginSnapshot & {
   directory: string;

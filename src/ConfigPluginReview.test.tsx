@@ -17,6 +17,19 @@ vi.mock('./official-plugins', () => ({
 
 const backup = (id: string) => ({ id, version: '1.0.0', enabled: true });
 
+it('distinguishes a preserved local library from skipped source files and keeps large conflicts collapsed', () => {
+  const folder = '/configs/工作数据/离线库';
+  const render = (offlineConflicts: string[]) => renderToStaticMarkup(
+    <ConfigPluginReview snapshot={{ offlineLibraries:[folder], offlineConflicts }} />);
+  const single = render(['source/demo.devkit-plugin']);
+  expect(single).toContain('原位保留的本机离线库');
+  expect(single).toContain(folder);
+  expect(single).toContain('source/demo.devkit-plugin');
+  const many = render(Array.from({length:10000},(_,i)=> 'archive/' + i + '.devkit-plugin'));
+  expect(many).toContain('跳过的离线插件或冲突路径（10000）');
+  expect(many).not.toContain('archive/0.');
+});
+
 it('summarizes restore differences without placing a long list before the confirmation buttons', () => {
   const pluginInventory = ['sample-clock', 'sample-route', 'sample-files', 'sample-table', 'sample-chart', 'unknown'].map(backup);
   const markup = renderToStaticMarkup(<p><ConfigPluginReview snapshot={{ pluginInventory }} /></p>);

@@ -18,6 +18,8 @@ if (process.env.DEVKIT_TEST_SEARCH_ONLY === '1' || process.env.DEVKIT_TEST_TOOL_
   const dir = path.join(profile,'official-plugins');
   require('node:fs').mkdirSync(dir,{recursive:true});
   require('node:fs').copyFileSync(require('../scripts/integration-catalog.cjs')+'.snapshot',path.join(dir,'catalog-v3.json'));
+  const fs = require('node:fs');
+  fs.writeFileSync(path.join(dir,'.catalog-head.json'), JSON.stringify(JSON.parse(fs.readFileSync(path.join(dir,'catalog-v3.json'))).head));
 }
 if (process.env.DEVKIT_TEST_COLLAB_ONLY === '1') {
   require('node:fs').writeFileSync(path.join(profile,'gateway-deployment.json'), JSON.stringify({

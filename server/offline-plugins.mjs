@@ -1,11 +1,25 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, opendir, readFile, realpath, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, opendir, readFile, readdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createPluginLibraryServer, fetchLibraryIndex, fetchLibraryPackage } from './plugin-library-http.mjs';
 import { libraryName } from '../shared/plugin-catalog-v3.mjs';
 import { atomicFile } from './atomic-file.mjs';
-import { archiveLimit, catalogLimit, catalogInventory, receiptFor, compareVersion, supportedPlugin, supportedPluginFor } from './plugin-catalog.mjs';
+import { archiveLimit, catalogLimit, catalogInventory, orderCatalog, receiptFor, compareVersion, supportedPlugin, supportedPluginFor } from './plugin-catalog.mjs';
+
+export const managedLibraryMarker = '.devkit-library-v3.json';
+export const stagingName = '.staging';
+
+// Catalog labels are display text. Only portable single directory names may become paths.
+function categoryFolder(item) {
+  const label = item.categoryName;
+  if (typeof label === 'string' && /^[\p{L}\p{N} _-]{1,64}$/u.test(label) && label === label.trim() &&
+      !/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(label)) return label;
+  return typeof item.category === 'string' && /^[a-z0-9._-]+$/i.test(item.category) ? '分类-' + item.category : '其他';
+}
+
+export const libraryPath = item => categoryFolder(item) + '/' + item.filename;
 
 const folderError = '无法读取离线插件文件夹。请检查目录、连接和读取权限，或重新选择文件夹。';
 const unknown = '插件校验失败。请检查下载是否完整，并将匹配的 plugin-catalog-v3.json 放在所选文件夹或其子文件夹内。';
@@ -14,18 +28,128 @@ const packageName = name => typeof name === 'string' && /\.devkit-plugin$/i.test
   !path.win32.isAbsolute(name) && !name.includes('\0') && (process.platform !== 'win32' || !name.includes(':')) &&
   name.split(/[\\/]/).every(part => part && part !== '.' && part !== '..');
 
+// Use the union of the old and new dependency graphs. A provider change can
+// otherwise strand a previous consumer even if the new graph no longer uses it.
+export function libraryGroups(before, after) {
+  const parents = new Map();
+  function root({ publisher, logicalId }) {
+    let key = publisher + '/' + logicalId;
+    while (parents.has(key)) {
+      const parent = parents.get(key);
+      if (parents.has(parent)) parents.set(key, parents.get(parent));
+      key = parent;
+    }
+    return key;
+  }
+  for (const items of [before, after]) orderCatalog([...items], (consumer, provider) => {
+    const a = root(consumer), b = root(provider);
+    if (a !== b) parents.set(a, b);
+  });
+  const groups = new Map();
+  for (const [key, rows] of [['before', before], ['after', after]]) for (const row of rows) {
+    const id = root(row);
+    if (!groups.has(id)) groups.set(id, { id, before: [], after: [] });
+    groups.get(id)[key].push(row);
+  }
+  return [...groups.values()];
+}
+
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const brokenLibrary = '离线插件库清单不完整或已变化，请重新下载整库后再试。';
+async function marked(folder) {
+  try { await lstat(path.join(folder, managedLibraryMarker)); return true; }
+  catch (error) { if (error.code !== 'ENOENT') throw error; return false; }
+}
+
+// The root library is the commit point. While it is being replaced the
+// marker can identify either generation, even after an interrupted rename.
+export async function readManagedLibrary(folder, publicKey, cached) {
+  if (!await marked(folder)) return;
+  const data = await readSourceFile(path.join(folder, managedLibraryMarker), 2 * catalogLimit + 4096);
+  const bytes = await readSourceFile(path.join(folder, libraryName), catalogLimit).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  const hash = bytes && digest(bytes);
+  const key = digest(data) + ':' + hash;
+  if (cached?.key === key) return cached;
+  const marker = JSON.parse(data);
+  if (marker.schema !== 3 || marker.type !== 'managed-library') throw new Error(brokenLibrary);
+  const state = [marker.pending, marker.current].find(item => item?.digest === hash);
+  if (!state || state.snapshot?.type !== 'snapshot') throw new Error(brokenLibrary);
+  const target = catalogInventory(state.snapshot, publicKey);
+  const active = bytes && catalogInventory(JSON.parse(bytes), publicKey, { complete: true });
+  if (active && active.source.type !== 'library') throw new Error(brokenLibrary);
+  const authorized = new Map(target.plugins.map(item => [item.id, item]));
+  for (const item of active?.plugins ?? []) {
+    const next = authorized.get(item.id);
+    if (!next || next.publisher !== item.publisher || next.logicalId !== item.logicalId ||
+        compareVersion(item.version, next.version) > 0 || item.version === next.version && item.sha256 !== next.sha256)
+      throw new Error(brokenLibrary);
+  }
+  return { key, state, active, target, pending: !!marker.pending };
+}
+
+// A publisher may run in a different process from the sharing listener.
+// Pin the advertised files until refresh/stop. Stale local leases never
+// prevent cleanup on the next successful synchronization.
+const readers = new Set();
+const readerPrefix = '.devkit-reader-';
+async function pin(folder) {
+  if (await realpath(folder) !== folder) throw new Error(changed);
+  const reader = { folder, changed: false };
+  readers.add(reader);
+  const file = path.join(folder, readerPrefix + randomUUID());
+  const identity = JSON.stringify({ pid: process.pid, host: hostname() });
+  let saved = false;
+  try {
+    await writeFile(file, identity, { flag: 'wx', mode: 0o600 });
+    saved = true;
+  } catch (error) {
+    if (!['EROFS','EACCES','EPERM'].includes(error.code)) { readers.delete(reader); throw error; }
+  }
+  return {
+    needsRefresh: () => reader.changed,
+    async release() {
+      readers.delete(reader);
+      if (saved && (await readSourceFile(file, 1024).catch(() => null))?.toString() === identity)
+        await unlink(file).catch(() => {});
+    },
+  };
+}
+
+export async function libraryInUse(folder, changed) {
+  let inUse = false;
+  for (const reader of readers) if (reader.folder === folder) {
+    if (changed) reader.changed = true;
+    inUse = true;
+  }
+  if (inUse) return true;
+  for (const name of await readdir(folder)) {
+    if (!name.startsWith(readerPrefix)) continue;
+    try {
+      const lease = JSON.parse(await readSourceFile(path.join(folder, name), 1024));
+      if (lease.host !== hostname() || !Number.isInteger(lease.pid) || lease.pid <= 0) return true;
+      process.kill(lease.pid, 0);
+      return true;
+    } catch (error) { if (!['ESRCH','ENOENT'].includes(error.code)) return true; }
+  }
+  return false;
+}
+
 // Only keep relative paths. Close each directory before descending so depth does not
 // determine how many file descriptors are needed. Catalogs may be anywhere in the tree.
 async function inventory(folder) {
-  const pending = [''], names = [], catalogs = [];
+  const pending = [''], names = [], catalogs = [], managed = [];
   let unreadable = 0;
   while (pending.length) {
     const relative = pending.pop(), directory = path.join(folder, relative);
     try {
       if (!(await lstat(directory)).isDirectory() || await realpath(directory) !== directory) throw new Error(folderError);
+      if (await marked(directory)) { managed.push(relative); continue; }
       for await (const entry of await opendir(directory)) {
         const filename = relative ? relative + '/' + entry.name : entry.name;
-        if (entry.isSymbolicLink()) continue;
+        if (entry.isSymbolicLink() || ['.catalogs',stagingName].includes(entry.name.toLowerCase())) continue;
         if (entry.isDirectory()) pending.push(filename);
         else if (entry.isFile()) {
           if (entry.name.toLowerCase() === libraryName) catalogs.push(filename);
@@ -39,7 +163,7 @@ async function inventory(folder) {
   }
   // The root catalog takes precedence over nested ones for conflicting signed releases.
   catalogs.sort((a, b) => Number(a.includes('/')) - Number(b.includes('/')) || (a < b ? -1 : a > b ? 1 : 0));
-  return { names, catalogs, unreadable };
+  return { names, catalogs, unreadable, managed };
 }
 
 // Only read regular files, with a fixed upper bound even if another process is writing a download.
@@ -67,7 +191,8 @@ export async function readSourceFile(file, limit, sizes) {
 }
 
 async function checkPath(folder, filename) {
-  if (!packageName(filename)) throw new Error('离线插件文件名无效。');
+  if (!packageName(filename) || filename.toLowerCase().split(/[\\/]/).some(part => [stagingName,'.catalogs'].includes(part)))
+    throw new Error('离线插件文件名无效。');
   try {
     if (await realpath(folder) !== folder) throw new Error(changed);
     let parent = folder;
@@ -132,7 +257,7 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     return '';
   }
 
-  function catalogIndex() {
+  function catalogIndex(managed = false) {
     const byHash = new Map(), byName = new Map(), sizes = new Set();
     const index = (items, proof) => {
       for (const plugin of items) {
@@ -144,15 +269,52 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
         sizes.add(plugin.size);
       }
     };
-    const baseline = readBaseline();
-    index(baseline.plugins, baseline);
-    const cache = readCache();
-    if (cache) index(cache.plugins, cache);
+    if (!managed) {
+      const baseline = readBaseline();
+      index(baseline.plugins, baseline);
+      const cache = readCache();
+      if (cache) index(cache.plugins, cache);
+    }
     return { byHash, sizes, index };
   }
 
-  async function source(folder, targetHash) {
-    const warnings = [], { byHash, sizes, index } = catalogIndex();
+  async function source(folder, targetHash, targetFile, leases) {
+    const root = await marked(folder);
+    if (!root) for (let parent=path.dirname(folder); parent!==path.dirname(parent); parent=path.dirname(parent))
+      if (await marked(parent)) throw new Error('请选择整库下载时生成的 DevKit-Plugins 根文件夹。');
+    const warnings = [], { byHash, sizes, index } = catalogIndex(root);
+    const names = [], members = new Map();
+    async function addLibrary(relative) {
+      const directory = path.join(folder,relative);
+      const lease = await pin(directory);
+      leases.push(lease);
+      const managed = await readManagedLibrary(directory, publicKey, verifiedRoot);
+      if (!managed) throw new Error(changed);
+      if (!relative) verifiedRoot = managed;
+      const { active } = managed;
+      if (!active) return;
+      index(active.plugins, active);
+      for (const group of libraryGroups([], active.plugins)) {
+        for (const plugin of group.after) {
+          const filename = (relative ? relative+'/' : '') + libraryPath(plugin);
+          members.set(filename, { plugin, group, directory, proof: receiptFor(active,plugin) });
+          names.push(filename);
+        }
+      }
+    }
+    if (root || targetFile) {
+      let relative = '';
+      for (const part of targetFile?.split('/').slice(0,-1) ?? []) {
+        if (root) break;
+        relative = relative ? relative+'/'+part : part;
+        if (await marked(path.join(folder,relative))) break;
+      }
+      if (root || relative && await marked(path.join(folder,relative))) {
+        await addLibrary(relative);
+        if (targetFile && members.get(targetFile)?.plugin.sha256 !== targetHash) throw new Error(changed);
+        return { names, members, byHash, sizes, warnings };
+      }
+    }
     async function loadCatalog(filename) {
       try {
         const bytes = await readSourceFile(path.join(folder, filename), catalogLimit);
@@ -170,12 +332,17 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
       if (!byHash.has(targetHash)) await loadCatalog(libraryName);
       if (byHash.has(targetHash)) return { byHash, sizes };
     }
-    const { names, catalogs, unreadable } = await inventory(folder);
+    const { names: files, catalogs, unreadable, managed } = await inventory(folder);
+    names.push(...files);
     if (unreadable) warnings.push('无法读取 ' + unreadable + ' 个子文件夹，已跳过。请检查连接和读取权限后重新扫描。');
     let invalid = 0;
     for (const filename of catalogs) if (!await loadCatalog(filename)) invalid++;
+    for (const relative of managed) {
+      try { await addLibrary(relative); }
+      catch { warnings.push(brokenLibrary); }
+    }
     if (invalid) warnings.push('无法验证 ' + invalid + ' 份 plugin-catalog-v3.json，已忽略。请重新下载官方签名清单。');
-    return { byHash, sizes, warnings, names };
+    return { byHash, sizes, warnings, names, members };
   }
 
   async function inspect(folder, filename, catalog, allPlatforms = false) {
@@ -185,8 +352,9 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
       if (error.code) throw new Error('无法读取插件包，请检查文件和读取权限后重新扫描。');
       throw error;
     }
-    const match = catalog.byHash.get(createHash('sha256').update(bytes).digest('hex'));
-    if (!match || match.plugin.size !== bytes.length) throw new Error(unknown);
+    const hash = digest(bytes);
+    const match = catalog.members?.get(filename) ?? catalog.byHash.get(hash);
+    if (!match || match.plugin.sha256 !== hash || match.plugin.size !== bytes.length) throw new Error(unknown);
     if (match.conflict) throw new Error('插件包与已有的同版本官方清单冲突。');
     if (!supportedPlugin(match.plugin)) {
       if (!match.plugin.platforms?.some(platform => platform !== 'all' && supportedPluginFor(match.plugin, platform)))
@@ -196,20 +364,27 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     return { ...match, bytes };
   }
 
-  async function scanFolder(folder, sharing = false) {
+  async function scanFolder(folder, sharing, leases) {
     if (!folder) return { folder, packages: [] };
-    const catalog = await source(folder);
+    const catalog = await source(folder, undefined, undefined, leases);
     const installed = new Map(sharing ? [] : list().map(item => [item.id, item]));
-    const best = new Map(), problems = [];
+    const best = new Map(), problems = [], incomplete = new Set();
     let otherPlatforms = 0;
     for (const filename of catalog.names.sort()) {
+      let found;
       try {
-        const found = await inspect(folder, filename, catalog, sharing);
+        found = await inspect(folder, filename, catalog, sharing);
         if (!found) { otherPlatforms++; continue; }
         const { plugin } = found;
         offer(best, installed, filename, plugin, sharing && found.proof);
-      } catch (error) { problems.push({ filename, problem: error.message }); }
+      } catch (error) {
+        problems.push({ filename, problem: error.message });
+        const member = catalog.members.get(filename);
+        if (member && !found) incomplete.add(member.group);
+      }
     }
+    for (const group of incomplete) for (const item of group.after) best.delete(item.id);
+    if (incomplete.size) catalog.warnings.push('有 ' + incomplete.size + ' 组插件不完整，请重新下载整库。');
     // Historical receipts for a replaced provider must not move the current
     // version behind its dependants. Rank the chosen bytes, not just the ID.
     const order = new Map([...catalog.byHash.keys()].map((hash, i) => [hash, i]));
@@ -220,11 +395,16 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     };
     const packages = [...verified.map(({ filename, display }) => ({ filename, plugin: display })), ...problems];
     if (otherPlatforms) catalog.warnings.push('已忽略 ' + otherPlatforms + ' 个适用于其他平台的插件包。');
-    if (catalog.names.length > packages.length + otherPlatforms) catalog.warnings.push('同一插件有多个可用包，仅显示最高版本。');
+    if (!incomplete.size && catalog.names.length > packages.length + otherPlatforms) catalog.warnings.push('同一插件有多个可用包，仅显示最高版本。');
     return { folder, packages, warning: catalog.warnings.join(' ') || undefined };
   }
 
-  async function scanOffline() { return scanFolder(await offlineFolder()); }
+  const releaseAll = leases => Promise.all(leases.map(lease => lease.release()));
+  async function scanOffline() {
+    const leases = [];
+    try { return await scanFolder(await offlineFolder(), false, leases); }
+    finally { await releaseAll(leases); }
+  }
 
   async function installOffline(id, sha256, filename, expected) {
     const folder = await offlineFolder();
@@ -237,7 +417,20 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     // Do not trust scan results or renderer metadata. Verify the current bytes and their proof again.
     if (process.platform === 'win32' && typeof filename === 'string') filename = filename.replaceAll('\\', '/');
     await checkPath(folder, filename);
-    const found = await inspect(folder, filename, await source(folder, sha256));
+    const leases = [];
+    let found;
+    try {
+      const catalog = await source(folder, sha256, filename, leases);
+      found = await inspect(folder, filename, catalog);
+      const selected = catalog.members?.get(filename);
+      if (selected) for (const member of selected.group.after) {
+        if (member.sha256 === sha256) continue;
+        const bytes = await readSourceFile(path.join(selected.directory, libraryPath(member)), member.size)
+          .catch(() => { throw new Error(brokenLibrary); });
+        if (bytes.length !== member.size || digest(bytes) !== member.sha256) throw new Error(brokenLibrary);
+      }
+    }
+    finally { await releaseAll(leases); }
     if (!found) throw new Error('此插件包不适用于当前平台。');
     const { bytes, plugin, proof } = found;
     if (plugin.id !== id || plugin.sha256 !== sha256 || await offlineFolder() !== folder) throw new Error(changed);
@@ -251,9 +444,12 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     publicKey,
     async getIndex(folder) {
       if (!folder || folder !== await offlineFolder()) throw new Error(folderChanged);
-      const result = await scanFolder(folder, true);
-      if (folder !== await offlineFolder()) throw new Error(folderChanged);
-      return result;
+      const leases = [];
+      try {
+        const result = await scanFolder(folder, true, leases);
+        if (folder !== await offlineFolder()) throw new Error(folderChanged);
+        return { ...result, release: () => releaseAll(leases), needsRefresh: () => leases.some(lease => lease.needsRefresh()) };
+      } catch (error) { await releaseAll(leases); throw error; }
     },
     async readPackage(folder, { filename }) {
       if (folder !== await offlineFolder()) throw new Error(folderChanged);

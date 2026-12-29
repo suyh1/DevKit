@@ -22,7 +22,7 @@ export type OfficialPlugin = {
   requires?: { id: string; min: number; max: number; optional: boolean }[];
   rollbackVersion?:string;publisher?:string;logicalId?:string;contributes?:Record<string,unknown[]>;translations?:Record<string,Record<string,string[]>>;
   service?: { consent?: { enable: string; disable: string } }; online?: boolean; localOnly?: boolean; sha256?: string; id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; preference?: 'enabled' | 'disabled'; recordedSha256?: string; recordedVersion?: string; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
-export type CatalogSummary = {count: number; bytes: number; checkedAt?: number};
+export type CatalogSummary = {needsSync?: boolean; count: number; bytes: number; checkedAt?: number};
 export type PluginView = 'catalog' | 'offline' | 'lan' | 'local';
 export type PluginIntent = { singlePackage?: boolean; address?: string; share?: boolean };
 export type OfflinePackage = { filename: string; plugin?: OfficialPlugin & {sha256: string}; problem?: string };
@@ -30,15 +30,19 @@ export type OfflineScan = { folder: string; packages: OfflinePackage[]; warning?
 export type LanScan = { address: string; packages: OfflinePackage[]; warning?: string };
 export type PluginShareStatus = {
   running: boolean; port: number; host: string; addresses: string[]; folder: string; count: number;
+  needsRefresh?: boolean; refreshedAt?: number;
   hosts: { address: string; name: string }[];
 };
 export type PluginDownloadProgress = { total: number; completed: number; name: string };
-type DownloadIssue = { name: string; message: string };
+type DownloadIssue = { name: string; message: string; group?: string };
 export type PluginDownloadResult = {
   folder: string;
   total: number;
   downloaded: number;
   skipped: number;
+  groups: { updated: number; retained: number; failed: number };
+  retained?: number;
+  deferred?: number;
   errors: DownloadIssue[];
   removed: number;
   cleanupErrors: DownloadIssue[];
@@ -62,7 +66,8 @@ declare global {
       request(action: 'lan-scan', options: { address: string }): Promise<LanScan>;
       request(action: 'lan-disconnect'): Promise<void>;
       request(action: 'lan-install', item: PluginSelection & { address: string }): Promise<string>;
-      request(action: 'download-all'): Promise<PluginDownloadResult | null>;
+      request(action: 'download-all' | 'download-retry'): Promise<PluginDownloadResult | null>;
+      request(action: 'download-reveal'): Promise<void>;
       request(action: 'download-use'): Promise<string>;
       onDownloadProgress?(listener: (data: PluginDownloadProgress) => void): () => void;
       request(action: 'preview-import'): Promise<OfficialPlugin | null>;

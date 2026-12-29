@@ -35,6 +35,7 @@ async function fixture(t, plugins) {
   const start=path.join(root,'server/start.mjs'), verifier=path.join(root,'server/plugin-catalog.mjs');
   await writeFile(verifier,(await readFile(verifier,'utf8')).replaceAll('\r\n','\n').replace(catalogKey,publicKey));
   await writeFile(path.join(store,'catalog-v3.json'),signed);
+  await writeFile(path.join(store,'.catalog-head.json'),JSON.stringify(JSON.parse(signed).head));
   await writeFile(project, '{"name":"original"}');
   await writeFile(path.join(store, 'sentinel.txt'), 'untouched');
   const zip = new JSZip();
@@ -51,7 +52,7 @@ async function fixture(t, plugins) {
   };
   async function checkState(name) {
     assert.equal(await readFile(project, 'utf8'), JSON.stringify({ name }));
-    assert.deepEqual((await readdir(store)).sort(), ['catalog-v3.json','sentinel.txt']);
+    assert.deepEqual((await readdir(store)).sort(), ['.catalog-head.json','catalog-v3.json','sentinel.txt']);
     assert.deepEqual(await readFile(path.join(store,'catalog-v3.json')),signed);
     assert.equal(await readFile(path.join(store, 'sentinel.txt'), 'utf8'), 'untouched');
     await assert.rejects(readFile(path.join(configs, '.devkit-plugin-inventory.json')), { code: 'ENOENT' });
@@ -65,7 +66,9 @@ test('standalone restore previews missing and unknown plugins, then restores onl
   const preview = await cli('--preview');
   assert.match(preview, /预览/);
   assert.ok(preview.includes(configs));
-  assert.doesNotMatch(preview, /已恢复|configs-before-restore-/);
+  assert.doesNotMatch(preview, /已恢复/);
+  assert.ok(preview.includes(path.join(area, 'configs-before-restore-')));
+  assert.match(preview, /预计备份位置/);
   await checkState('original');
   assert.equal(await pendingConfigRestore(configs), undefined);
   assert.deepEqual(await readRestoredPlugins(configs), {});

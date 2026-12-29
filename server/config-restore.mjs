@@ -8,9 +8,10 @@ import { atomicFile } from './atomic-file.mjs';
 import { verifyMonitorRestore } from './monitor-history.mjs';
 import { verifyProjectRestore } from './project-store.mjs';
 import { verifyTransferRestore } from './transfer-index.mjs';
+import { localMedia, mediaIndex, moveMedia, protectedMedia } from './config-plugin-media.mjs';
 import {
   configArchiveEntryLimit, configRestoreDirectory, inventoryFields, inventoryLimit, inventoryName,
-  inventoryWarning, nestedPluginDirectory, parseInventory,
+  historyWarning, inventoryWarning, nestedPluginDirectory, parseInventory,
 } from './config-archive.mjs';
 export { readRestoredPlugins } from './config-archive.mjs';
 
@@ -45,7 +46,7 @@ function memberParts(name, directory) {
 }
 
 async function extractInventory(entry) {
-  if (entry.uncompressedSize > inventoryLimit) return { pluginWarning: inventoryWarning };
+  if (entry.uncompressedSize > inventoryLimit) return { pluginWarning: historyWarning };
   try {
     const bytes = Buffer.alloc(entry.uncompressedSize);
     let offset = 0;
@@ -60,7 +61,7 @@ async function extractInventory(entry) {
   return { pluginWarning: inventoryWarning };
 }
 
-async function extract(source, destination, parent) {
+async function extract(source, destination, parent, protection) {
   const zip = await import('@zip.js/zip.js');
   const { BlobReader, ZipReader } = zip;
   const reader = new ZipReader(new BlobReader(source), { strictness: 'strict', useWebWorkers: false });
@@ -86,20 +87,31 @@ async function extract(source, destination, parent) {
       const key = process.platform === 'linux' ? normalized : normalized.toLowerCase();
       if (names.has(key)) throw new Error('配置备份中存在重名文件或目录：' + entry.filename);
       names.add(key);
-      if (!entry.directory) {
-        size += BigInt(entry.uncompressedSize);
-        fileCount++;
-        files.add(key);
-      }
+      if (!entry.directory) files.add(key);
       entries.push({ entry, parts, key });
     }
-    if (!fileCount || !names.has('')) throw new Error('请选择 DevKit 导出的 configs ZIP 备份。');
-    if (size > disk.bavail * disk.bsize) throw new Error('配置目录所在磁盘空间不足，无法解压备份。');
+    if (!files.size || !names.has('')) throw new Error('请选择 DevKit 导出的 configs ZIP 备份。');
+    const { media } = mediaIndex(files);
+    const protectedPath = protectedMedia(protection.paths);
+    const offlineConflicts = [], included = [];
     for (const { entry, parts, key } of entries) {
       const segments = key.split('/');
       if (segments.some((_, index) => index > 0 && files.has(segments.slice(0, index).join('/')))) {
         throw new Error('配置备份中的文件与目录同名：' + entry.filename);
       }
+      if (protectedPath(key, entry.directory) || (!entry.directory && media(key))) {
+        if (!entry.directory) offlineConflicts.push(parts.join('/'));
+        continue;
+      }
+      if (!entry.directory) {
+        size += BigInt(entry.uncompressedSize);
+        fileCount++;
+      }
+      included.push({entry,parts});
+    }
+    if (!fileCount) throw Error('此备份仅含离线插件或与本机离线库冲突的文件，未替换配置。请另选配置备份。');
+    if (size > disk.bavail * disk.bsize) throw new Error('配置目录所在磁盘空间不足，无法解压备份。');
+    for (const {entry,parts} of included) {
       const filename = path.join(destination, ...parts);
       if (entry.directory) {
         await mkdir(filename, { recursive: true, mode: 0o700 });
@@ -122,7 +134,12 @@ async function extract(source, destination, parent) {
         await handle.close();
       }
     }
-    return { files: fileCount, ...inventory };
+    // Restoring a nested library must work even if its parent folder is not
+    // in the incoming backup. Include that parent in the resumable root set.
+    for (const relative of protection.paths) {
+      await mkdir(path.dirname(path.join(destination,relative)), {recursive:true,mode:0o700});
+    }
+    return { files: fileCount, ...inventory, ...(offlineConflicts.length && {offlineConflicts}) };
   } catch (error) {
     if (!error.code && Object.entries(zip).some(([key, message]) => key.startsWith('ERR_') && typeof message === 'string' && error.message.startsWith(message)))
       throw new Error('无法读取配置备份。请重新下载完整的 DevKit configs ZIP 后重试。');
@@ -153,13 +170,15 @@ export async function prepareConfigRestore(directory, source, plugins, password)
     await rm(temporary, { recursive: true, force: true });
   };
   try {
-    const { files, ...inventory } = await extract(await openArchive(source, password), path.join(temporary, 'configs'), paths.area);
+    const protection = await localMedia(paths.target, plugins, configRestoreDirectory);
+    const { files, ...inventory } = await extract(await openArchive(source, password), path.join(temporary, 'configs'), paths.area, protection);
+    if (protection.libraries.length) inventory.offlineLibraries = protection.libraries.map(name=>path.join(paths.target,name));
     await verifyMonitorRestore(path.join(temporary, 'configs'));
     await verifyProjectRestore(path.join(temporary, 'configs'));
     await verifyTransferRestore(path.join(temporary, 'configs'));
     const backupName = `${paths.name}-before-restore-${localTimestamp()}-${randomUUID().slice(0, 8)}`;
     const roots = await readdir(path.join(temporary, 'configs'));
-    const metadata = { backupName, filename: path.basename(source), files, roots, ...inventory };
+    const metadata = { backupName, filename: path.basename(source), files, roots, preserved:protection.paths, ...inventory };
     await writeFile(path.join(temporary, 'restore.json'), JSON.stringify(metadata), { flag: 'wx', mode: 0o600 });
     return {
       filename: metadata.filename, files, destination: paths.target, backup: path.join(paths.area, backupName), ...inventory,
@@ -192,8 +211,14 @@ async function readPending(paths, internal = false) {
     throw new Error('待恢复的配置备份信息无效。');
   }
   const inventory = Object.hasOwn(data, 'pluginInventory') || Object.hasOwn(data, 'pluginWarning')
-    ? inventoryFields(data.pluginInventory, data.pluginWarning !== undefined) : {};
-  const roots = internal && Array.isArray(data.roots) ? { roots: new Set(data.roots) } : {};
+    ? inventoryFields(data.pluginInventory, data.pluginWarning !== undefined, data.pluginWarning === historyWarning) : {};
+  for (const field of ['offlineLibraries','offlineConflicts']) {
+    if (Array.isArray(data[field]) && data[field].every(name=>typeof name==='string')) inventory[field]=data[field];
+  }
+  const preserved = data.preserved ?? [];
+  if (!Array.isArray(preserved) || !preserved.every(name => typeof name === 'string' && name &&
+    memberParts('configs/'+name,false).join('/') === name)) throw Error('离线库保护路径无效。');
+  const roots = internal ? { preserved, ...(Array.isArray(data.roots) && { roots: new Set(data.roots) }) } : {};
   return { filename: data.filename, files: data.files, backup: path.join(paths.area, data.backupName), ...inventory, ...roots };
 }
 
@@ -244,6 +269,7 @@ async function moveConfigEntries(from, to, include = activeEntry, moved) {
 async function switchConfigs(paths, pending) {
   const next = path.join(paths.pending, 'configs');
   const installing = path.join(paths.pending, 'installing');
+  const returningMedia = path.join(paths.pending, 'returning-media');
   if (!await directoryExists(next)) throw new Error('找不到待恢复的配置文件。');
   const resuming = await directoryExists(installing);
   const installed = new Set();
@@ -271,6 +297,10 @@ async function switchConfigs(paths, pending) {
       await mkdir(installing, { mode: 0o700 });
     }
     await moveConfigEntries(next, paths.target, activeEntry, installed);
+    if (pending.preserved.length) {
+      await mkdir(returningMedia, {recursive:true,mode:0o700});
+      await moveMedia(pending.backup,paths.target,pending.preserved);
+    }
     if (resuming && !pending.roots) await verifyProjectRestore(paths.target);
     const completed = path.join(paths.area, 'completed-' + randomUUID());
     await rename(paths.pending, completed);
@@ -281,6 +311,10 @@ async function switchConfigs(paths, pending) {
         // Legacy interrupted restores have no manifest. Never guess which
         // existing files belong to them, or discard the original backup.
         if (resuming && !pending.roots) throw new Error('旧版备份已部分安装，请继续恢复。');
+        if (await directoryExists(returningMedia)) {
+          await moveMedia(paths.target,pending.backup,pending.preserved);
+          await rmdir(returningMedia);
+        }
         await moveConfigEntries(paths.target, next, name => installed.has(name));
         await rmdir(installing);
       }
@@ -307,14 +341,20 @@ export async function applyConfigRestore(directory, plugins) {
     if (!pending) return undefined;
     const releaseActive = await acquireProjectLock(paths.target);
     try {
+      if (!await directoryExists(pending.backup)) {
+        const current = await localMedia(paths.target,plugins,configRestoreDirectory);
+        if (JSON.stringify(current.paths) !== JSON.stringify(pending.preserved))
+          throw Error('离线库位置在预览后发生变化，原配置已保留。请取消待恢复备份并重新预览。');
+      }
       const completed = await switchConfigs(paths, pending);
       // The reminder is optional and must not change before the switch commits.
       const record = path.join(paths.area, inventoryName);
-      const { files, roots, ...result } = pending;
+      const { files, roots, preserved, ...result } = pending;
       try {
         if (pending.pluginInventory || pending.pluginWarning) {
           await atomicFile(record, JSON.stringify({
             schema: 1, plugins: pending.pluginInventory ?? [], warning: !!pending.pluginWarning,
+            ...(pending.pluginWarning === historyWarning && {truncated:true}),
           }), 0o600);
         } else await rm(record, { force: true });
       } catch {

@@ -455,6 +455,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
               ensureCurrentSession();
               response.setHeader('Content-Type', 'application/zip');
               response.setHeader('Content-Disposition', 'attachment; filename="DevKit-configs.zip"');
+              if (archive.pluginWarning) response.setHeader('X-DevKit-Plugin-Inventory', 'partial');
               await pipeline(archive, response, { signal });
               audit.record(session.visitor, 'configs.download', 'ok');
             } finally { archive.destroy(); }

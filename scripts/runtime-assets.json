@@ -8,6 +8,8 @@
     "catalog-v3.json",
     "catalog-head.json",
     ".catalog-head.json",
+    ".catalog-next.json",
+    ".devkit-library-v3.json",
     ".catalogs",
     "catalog-candidate.json",
     "dev-plugins.json"
@@ -26,6 +28,7 @@
     "server/config-archive.mjs",
     "server/config-encryption.mjs",
     "server/config-layout.mjs",
+    "server/config-plugin-media.mjs",
     "server/config-restore.mjs",
     "server/darwin-process.mjs",
     "server/desktop-plugin-cli.mjs",

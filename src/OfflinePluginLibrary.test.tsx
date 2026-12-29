@@ -1,13 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import ResultPager from './ResultPager';
-import { PluginDownloads, PluginDownloadSummary } from './OfflinePluginLibrary';
+import { availablePackages, PluginDownloads, PluginDownloadSummary } from './OfflinePluginLibrary';
+import { PluginShareBanner } from './PluginSharing';
 import { PackageInfo } from './PluginDirectory';
 import type { OfficialPlugin, PluginDownloadResult } from './official-plugins';
 
 const saved: PluginDownloadResult = {
   folder: '/media/团队离线库/DevKit-Plugins', total: 3, downloaded: 1, skipped: 2,
-  removed: 4, errors: [], cleanupErrors: [],
+  removed: 4, errors: [], cleanupErrors: [], groups:{updated:1,retained:0,failed:0},
 };
 const report = (changes: Partial<PluginDownloadResult>) =>
   renderToStaticMarkup(<PluginDownloadSummary result={{ ...saved, ...changes }} />);
@@ -34,9 +35,45 @@ it('keeps download and cleanup errors in separate keyboard-accessible lists', ()
     downloaded: 0, errors: [{ name: '新版', message: '网络中断' }],
     cleanupErrors: [{ name: '旧包', message: '文件占用' }],
   });
-  expect(html).toMatch(/下载失败 1 个.*清理失败 1 项/);
+  expect(html).toMatch(/更新失败 1 个.*清理失败 1 项/);
   expect(html.match(/<ul tabindex="0"/gi)).toHaveLength(2);
   expect(html).toMatch(/新版.*网络中断.*<\/details>.*<details>.*旧包.*文件占用/);
+});
+
+it('separates groups kept on the previous version from failures without a usable copy',()=>{
+  const errors = ['甲','乙','丙'].map((name,index)=>({name,group:index===2?'g2':'g1',message:'未能更新'}));
+  const result = {...saved, total:5, errors, retained:2, deferred:1, groups:{updated:1,retained:1,failed:2}};
+  expect(availablePackages(result)).toBe(4);
+  expect(availablePackages({...result,total:3,retained:0})).toBe(0);
+  const html = report(result);
+  expect(html).toContain('已更新 1 组，1 组保留旧版，1 组暂不可用');
+  expect(html).toContain('当前可用 4 个包');
+  expect(html).toContain('因共享暂缓清理 1 个旧包');
+  expect(html.match(/第 1 组/g)).toHaveLength(2);
+  expect(html).toContain('第 2 组');
+  expect(report({groups:{updated:0,retained:0,failed:0}})).toContain('离线库已是最新');
+});
+
+it('bounds the number of rendered issues even when every download fails',()=>{
+  const errors=Array.from({length:10000},(_,i)=>({name:'示例包'+i,group:String(i),message:'校验失败'}));
+  const html=report({total:10000,downloaded:0,skipped:0,errors,groups:{updated:0,retained:0,failed:10000}});
+  expect(html.match(/<li>/g)).toHaveLength(20);
+  expect(html).toContain('1 / 500');
+  expect(html).toContain('inputMode="numeric"');
+  expect(html).not.toContain('示例包9999');
+});
+
+it('identifies the active shared version and local time even if refreshing fails',()=>{
+  const refreshedAt=new Date(2026,10,7,8,15).getTime();
+  const status={running:true, host:'127.0.0.1', port:1234,addresses:['http://127.0.0.1:1234'],folder:saved.folder,
+    count:2,hosts:[],refreshedAt,needsRefresh:true};
+  const banner=renderToStaticMarkup(<PluginShareBanner share={{status,busy:undefined,error:'刷新失败',run:async()=>{}}}/>);
+  expect(banner).toContain('正在共享旧版 · 2 个包');
+  expect(banner).toContain(new Date(refreshedAt).toLocaleString());
+  expect(banner).toContain('刷新共享后');
+  expect(banner).toContain('刷新失败');
+  expect(banner).toContain('data-share="refresh"');
+  expect(banner).toContain('data-share="stop"');
 });
 
 it('fits complete grid rows in a compact or regular catalog including a task strip', async () => {

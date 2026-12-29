@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { limits, libraryName } from '../shared/plugin-catalog-v3.mjs';
+import { mediaIndex, selectedMediaRoot } from './config-plugin-media.mjs';
 import { sameDriverFamily, mergePluginRecords } from '../shared/plugin-recovery.mjs';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath, stat } from 'node:fs/promises';
@@ -14,14 +14,18 @@ const lockDirectories = new Set(['', 'http', 'jar', 'monitor', 'nginx']);
 export const configRestoreDirectory = '.devkit-restore';
 export const configArchiveEntryLimit = 100_000;
 export const inventoryName = '.devkit-plugin-inventory.json';
-// A recovery row has two short identifiers, a version, and state flags.
-export const inventoryLimit = limits.count * 320;
+// Installation reminders can span many catalog generations. Bound their
+// independently validated data without blocking a backup of the actual work.
+export const inventoryRows = 50_000;
+export const inventoryLimit = inventoryRows * 320;
 export const inventoryWarning = '备份中的插件清单不完整或格式无效，已忽略异常内容。请在插件管理中核对所需插件。';
+export const historyWarning = '插件历史提醒超出容量，未能全部保留。工作台配置不受影响，请在原主机核对插件清单。';
 const changed = () => Object.assign(new Error('打包期间配置文件发生变化，请稍后重新下载。'), { code: 'ESTALE' });
 
 // This is a reminder for the user, never a catalog, download source or installation instruction.
-export function inventoryFields(rows, warning = false) {
-  if (!Array.isArray(rows) || rows.length > limits.count) return { pluginWarning: inventoryWarning };
+export function inventoryFields(rows, warning = false, truncated = false) {
+  if (!Array.isArray(rows)) return { pluginWarning: truncated ? historyWarning : inventoryWarning };
+  if (rows.length > inventoryRows) return { pluginWarning: historyWarning };
   const seen = new Set(), pluginInventory = [];
   for (const item of rows) {
     const { id, version, enabled, sourceId } = item ?? {};
@@ -38,13 +42,14 @@ export function inventoryFields(rows, warning = false) {
     pluginInventory.push({ id, version, enabled, ...(incompatible && { incompatible }),
       ...(typeof sourceId==='string' && sourceId.length<=64 && sameDriverFamily(id,sourceId) && { sourceId }) });
   }
-  return { ...((pluginInventory.length || !warning) && { pluginInventory }), ...(warning && { pluginWarning: inventoryWarning }) };
+  return { ...((pluginInventory.length || !warning) && { pluginInventory }),
+    ...(truncated || warning ? { pluginWarning: truncated ? historyWarning : inventoryWarning } : {}) };
 }
 
 export function parseInventory(bytes) {
   try {
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-    if (data.schema === 1) return inventoryFields(data.plugins, data.warning === true);
+    if (data.schema === 1) return inventoryFields(data.plugins, data.warning === true, data.truncated === true);
   } catch { /* Invalid inventory must not prevent a configuration restore. */ }
   return { pluginWarning: inventoryWarning };
 }
@@ -54,7 +59,8 @@ export async function readRestoredPlugins(directory) {
   try {
     if (!(await lstat(area)).isDirectory()) throw new Error();
     const stat = await lstat(file);
-    if (!stat.isFile() || stat.size > inventoryLimit) throw new Error();
+    if (!stat.isFile()) throw new Error();
+    if (stat.size > inventoryLimit) return { pluginWarning: historyWarning };
     const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
     try {
       const info = await handle.stat();
@@ -109,12 +115,16 @@ async function backupInventory(root, plugins) {
     }
   }
   const merged = mergePluginRecords(records, local);
-  const fields = inventoryFields(merged, !!pluginWarning);
-  if ((fields.pluginInventory?.length ?? 0) !== merged.length)
-    throw new Error('插件清单过大或格式无效，请在插件管理中核对后重试。');
-  const bytes = Buffer.from(JSON.stringify({ schema: 1, plugins: merged, ...(fields.pluginWarning && { warning: true }) }));
-  if (bytes.length > inventoryLimit) throw new Error('插件清单过大，请在插件管理中核对后重试。');
-  return bytes;
+  const truncated = merged.length > inventoryRows || pluginWarning === historyWarning;
+  if (merged.length > inventoryRows) {
+    const installed = new Set(local.filter(p=>p.status !== 'available').map(p=>p.id));
+    merged.sort((a,b)=>Number(installed.has(b.id))-Number(installed.has(a.id)));
+    merged.length = inventoryRows;
+  }
+  const fields = inventoryFields(merged, !!pluginWarning, truncated);
+  const data = { schema: 1, plugins: fields.pluginInventory ?? [], ...(fields.pluginWarning && { warning: true }),
+    ...(truncated && {truncated:true}) };
+  return { bytes: Buffer.from(JSON.stringify(data)), warning: fields.pluginWarning };
 }
 
 async function openChecked({ filename, stat }) {
@@ -201,10 +211,10 @@ export async function configArchive(directory, signal, plugins) {
   const { ZipFile } = await import('yazl');
   const root = await realpath(directory);
   const installed = await nestedPluginDirectory(directory, plugins);
-  const offline = await plugins?.offlineFolder?.();
-  let offlineRoot;
+  const offline = await selectedMediaRoot(root, plugins);
   const inventory = plugins && await backupInventory(root, plugins);
-  const directories = [], files = [];
+  const directories = [];
+  let files = [];
   const pins = [];
   const closePins = () => Promise.allSettled(pins.map(item => item.handle?.close()));
   async function collect(relative) {
@@ -237,11 +247,6 @@ export async function configArchive(directory, signal, plugins) {
       const filename = path.join(root, member);
       if (installed && path.relative(installed, filename) === '') continue;
       if (entry.isDirectory()) { await collect(member); continue; }
-      if (offline && (entry.name.toLowerCase() === libraryName || /\.devkit-plugin$/i.test(entry.name))) {
-        // Compare physical paths even through aliases. Unplugged offline media must not prevent a backup.
-        offlineRoot ??= await realpath(offline).catch(() => offline);
-        if (inside(offlineRoot, filename)) continue;
-      }
       const stat = await lstat(filename, { bigint: true });
       if (!stat.isFile()) throw changed();
       files.push({ name: 'configs/' + member, filename, stat });
@@ -259,6 +264,8 @@ export async function configArchive(directory, signal, plugins) {
   }
   try {
     await collect('');
+    const { media } = mediaIndex(files.map(f=>f.name.slice('configs/'.length)), offline);
+    files = files.filter(file => !media(file.name.slice('configs/'.length)));
     if (inventory && directories.length + files.length >= configArchiveEntryLimit) throw new Error('配置文件和目录过多，无法导出。');
   } catch (error) { await closePins(); throw error; }
 
@@ -270,7 +277,7 @@ export async function configArchive(directory, signal, plugins) {
     if (signal) addAbortSignal(signal, zip.outputStream);
     try {
       for (const name of directories) zip.addEmptyDirectory(name);
-      if (inventory) zip.addBuffer(inventory, 'configs/' + inventoryName, { mode: 0o600 });
+      if (inventory) zip.addBuffer(inventory.bytes, 'configs/' + inventoryName, { mode: 0o600 });
       for (const file of files) {
         const options = { mtime: file.stat.mtime, mode: Number(file.stat.mode), size: Number(file.stat.size) };
         zip.addReadStreamLazy(file.name, options, callback => {
@@ -290,13 +297,14 @@ export async function configArchive(directory, signal, plugins) {
     }
   }
   const stream = Readable.from(compress(), { objectMode: false });
+  stream.pluginWarning = inventory?.warning;
   stream.once('close', closePins);
   return stream;
 }
 
 // Only the desktop receives a native file or directory selection. Restore and
 // command-line callers already have an exact filename.
-export async function saveSelectedConfigArchive(directory, selection, plugins, { folder = false, password } = {}) {
+export async function saveSelectedConfigArchive(directory, selection, plugins, { folder = false, password, onWarning } = {}) {
   if (typeof selection !== 'string' || !path.isAbsolute(selection))
     throw new Error('系统未返回有效的保存位置，请重新选择。');
   const encrypted = password !== undefined;
@@ -313,10 +321,10 @@ export async function saveSelectedConfigArchive(directory, selection, plugins, {
   if (!encrypted && /\.dkcfg$/i.test(destination)) throw new Error('请开启口令保护再保存 .dkcfg 文件。');
   if (encrypted && !/\.dkcfg$/i.test(destination)) throw new Error('加密配置备份请使用 .dkcfg 扩展名。');
   // The user confirmed only the exact filename returned by Save As.
-  return saveConfigArchive(directory, destination, plugins, password, { unique: destination !== selection });
+  return saveConfigArchive(directory, destination, plugins, password, { unique: destination !== selection, onWarning });
 }
 
-export async function saveConfigArchive(directory, destination, plugins, password, { unique = false } = {}) {
+export async function saveConfigArchive(directory, destination, plugins, password, { unique = false, onWarning } = {}) {
   const root = await realpath(directory);
   const parent = await realpath(path.dirname(destination));
   const relative = path.relative(root, parent);
@@ -326,6 +334,7 @@ export async function saveConfigArchive(directory, destination, plugins, passwor
   const archive = await configArchive(root, undefined, plugins);
   try {
     const saved = await atomicFile(destination, password === undefined ? archive : encryptArchive(archive, password), 0o600, { unique });
+    if (archive.pluginWarning) onWarning?.(archive.pluginWarning);
     return saved ?? destination;
   }
   finally { archive.destroy(); }

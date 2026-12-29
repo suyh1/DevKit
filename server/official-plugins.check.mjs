@@ -621,7 +621,9 @@ test('offline updates choose the highest valid package, keep disabled state and 
   assert.equal(store.list()[0].status, 'disabled');
   const next = await pack('1.1.1'), newest = await pack('1.1.2');
   await writeFile(next.archive, next.bytes);
-  await writeFile(path.join(directory,'catalog-v3.json'), JSON.stringify(onlineFixture([next.item]).snapshot));
+  const saved = onlineFixture([next.item]).snapshot;
+  await writeFile(path.join(directory,'catalog-v3.json'), JSON.stringify(saved));
+  await writeFile(path.join(directory,'.catalog-head.json'), JSON.stringify(saved.head));
   assert.equal((await store.scanOffline()).packages[0].plugin.version, '1.1.1');
   await writeFile(newest.archive, newest.bytes);
   await writeFile(proof, signedCatalog(newest.item));
@@ -957,4 +959,57 @@ test('bulk CLI update reads final service consent once and preserves the result 
   assert.equal(lines.length,2000);
   assert.match(lines[1],/enable sample-0。/);
   assert.match(lines.at(-1),/enable sample-999。/);
+});
+
+test('a restored stale cache cannot authorize any installation or sharing after a newer head was committed',async t=>{
+  const {directory,folder,first,pack}=await offlineFixture(t);
+  const newer=await pack('1.2.0');
+  const old=onlineFixture([first.item],3);
+  const current=onlineFixture([newer.item],4,old.snapshot);
+  const page=path.join(directory,'catalog-v3.json');
+  const head=path.join(directory,'.catalog-head.json');
+  const pending=path.join(directory,'.catalog-next.json');
+  let net=old.files;
+  const create=()=>createOfficialPluginStore({directory,publicKey,fetchPackage:async url=>{
+    assert.ok(net.has(url),'a stale cached package must not be requested');
+    return new Response(net.get(url));
+  }});
+  const store=create();
+  await store.check();
+  const stale=await readFile(page);
+  const selected=store.list()[0];
+  net=current.files;
+  await store.check();
+  const latest=await readFile(page);
+  await writeFile(first.archive,first.bytes);
+  await writeFile(page,stale);
+  await store.setOfflineFolder(folder);
+  for (const client of [store,create()]) {
+    assert.deepEqual(client.list(),[]);
+    assert.ok(client.snapshot({summary:true}).catalogSummary.needsSync);
+    await assert.rejects(client.install(first.item.id,false,true,selected));
+    await assert.rejects(runPluginCommand(client,['import',first.archive]),/重新同步/);
+    assert.ok((await client.scanOffline()).packages.every(p=>!p.plugin));
+    assert.equal(client.current(first.item.id),undefined);
+  }
+  net=old.files;
+  await assert.rejects(store.check(),/过期/);
+  // The signed commit point may already have moved when a process exits.
+  await writeFile(pending,latest);
+  assert.equal(create().list()[0].version,'1.2.0');
+  net=current.files;
+  await store.check();
+  assert.deepEqual(await readFile(page),latest);
+  await assert.rejects(readFile(pending),{code:'ENOENT'});
+  await writeFile(head,JSON.stringify(old.snapshot.head));
+  net=old.files;
+  await assert.rejects(create().check(),/过期/);
+  assert.deepEqual(create().list(),[]);
+  net=current.files;
+  assert.equal((await create().check())[0].version,'1.2.0');
+  await rm(head);
+  assert.deepEqual(create().list(),[]);
+  await create().check();
+  assert.deepEqual(JSON.parse(await readFile(head)),current.snapshot.head);
+  await assert.rejects(store.importFile(first.archive),/校验失败/);
 });

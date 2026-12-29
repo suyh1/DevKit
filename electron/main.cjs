@@ -1,5 +1,5 @@
 const { app, clipboard, ClipboardItem, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, protocol, session, shell, Tray, Menu } = require('electron');
-const { readFile, stat } = require('node:fs/promises');
+const { readFile, realpath, lstat, stat } = require('node:fs/promises');
 const { createHash, randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { origin, csp, isAppUrl, assetPath, validateSave, saveDialogOptions, lanPortalUrl } = require('./policy.cjs');
@@ -665,8 +665,8 @@ app.whenReady().then(async () => {
           if (configRestorePreview !== preview) return { data: null };
           if (!prepared) { configRestorePreview = undefined; return { data: null }; }
           if (prepared.locked) { configRestorePreview = undefined; return { data: prepared }; }
-          const { filename, files, destination, backup, pluginInventory, pluginWarning } = prepared;
-          return { data: { id: preview.id, filename, files, destination, backup, pluginInventory, pluginWarning } };
+          const { filename, files, destination, backup, pluginInventory, pluginWarning, offlineLibraries, offlineConflicts } = prepared;
+          return { data: { id: preview.id, filename, files, destination, backup, pluginInventory, pluginWarning, offlineLibraries, offlineConflicts } };
         } catch (error) {
           if (configRestorePreview === preview) configRestorePreview = undefined;
           throw error;
@@ -722,8 +722,11 @@ app.whenReady().then(async () => {
         const selection = folder ? result.filePaths?.[0] : result.filePath;
         const { saveSelectedConfigArchive } = await import('./server/config-archive.mjs');
         try {
-          const saved = await saveSelectedConfigArchive(projectStorage.directory, selection, plugins, { folder, password: value?.password });
-          return { data: '已保存到 ' + saved };
+          let warning = '';
+          const saved = await saveSelectedConfigArchive(projectStorage.directory, selection, plugins, {
+            folder, password: value?.password, onWarning: notice => { warning = notice; },
+          });
+          return { data: '已保存到 ' + saved + (warning ? '\n' + warning : '') };
         } catch (error) {
           if (['ENOSPC', 'EDQUOT'].includes(error.code)) throw new Error('保存位置空间不足，请清理空间或选择其他文件夹。');
           if (['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw new Error('无法保存备份，请确认当前用户能读取配置目录，并选择可写的保存文件夹。');
@@ -732,7 +735,9 @@ app.whenReady().then(async () => {
         }
       }
       if (action === 'open-configs') {
-        const failure = await shell.openPath(projectStorage.directory);
+        const directory = value?.backup === true ? projectStorage.restoredConfig?.backup : projectStorage.directory;
+        if (!directory) throw Error('找不到本次恢复前的配置备份。');
+        const failure = await shell.openPath(directory);
         if (failure) throw new Error(failure);
         return { data: true };
       }
@@ -824,6 +829,15 @@ app.whenReady().then(async () => {
     return { data: await commandRegistration };
   });
   let downloading = false, latestLibrary, selectedImport;
+  // Reuse only the canonical directory returned by the most recent completed
+  // operation. A renderer must never supply a path for retry, open or use.
+  async function downloadedFolder() {
+    const folder = latestLibrary;
+    if (!folder || !path.isAbsolute(folder) || !(await lstat(folder).catch(() => null))?.isDirectory() ||
+        await realpath(folder).catch(() => '') !== folder)
+      throw new Error('找不到原下载目录，请重新选择保存位置。');
+    return folder;
+  }
   ipcMain.handle('devkit:plugins', async (event, action, id) => {
     if (!trustedDesktop(event)) return { error: '请在 DevKit 桌面端管理官方插件。' };
     try {
@@ -836,29 +850,37 @@ app.whenReady().then(async () => {
       await awaitDesktop(event);
       if (['list', 'check', 'install', 'update'].includes(action)) await awaitDesktop(event, plugins.warm('disabled'));
       if (action === 'list') return { data: plugins.list() };
-      if (action === 'download-all') {
+      if (action === 'download-all' || action === 'download-retry') {
         if (downloading) throw new Error('正在下载官方插件，请等待本次下载完成。');
         downloading = true;
         try {
-          const pick = await dialog.showOpenDialog(window, {
-            title: '选择保存位置，将创建 DevKit-Plugins 分类文件夹',
-            defaultPath: latestLibrary ? path.dirname(latestLibrary) : app.getPath('downloads'),
-            properties: ['openDirectory', 'createDirectory'],
-          });
-          if (pick.canceled || !pick.filePaths.length) return { data: null };
-          const result = await plugins.downloadAll(pick.filePaths[0], progress => {
+          let destination;
+          if (action === 'download-retry') destination = path.dirname(await downloadedFolder());
+          else {
+            const pick = await dialog.showOpenDialog(window, {
+              title: '选择保存位置，将创建 DevKit-Plugins 分类文件夹',
+              defaultPath: latestLibrary ? path.dirname(latestLibrary) : app.getPath('downloads'),
+              properties: ['openDirectory', 'createDirectory'],
+            });
+            if (pick.canceled || !pick.filePaths.length) return { data: null };
+            destination = pick.filePaths[0];
+          }
+          const result = await plugins.downloadAll(destination, progress => {
             if (!event.sender.isDestroyed()) event.sender.send('devkit:plugin-download', progress);
           });
           latestLibrary = result.folder;
           return { data: result };
         } finally { downloading = false; }
       }
-      if (action === 'download-use') {
+      if (action === 'download-use' || action === 'download-reveal') {
         if (!latestLibrary || downloading) throw new Error('请先完成插件下载。');
-        return { data: await plugins.setOfflineFolder(latestLibrary) };
+        const folder = await downloadedFolder();
+        if (action === 'download-use') return { data: await plugins.setOfflineFolder(folder) };
+        if (await shell.openPath(folder)) throw new Error('无法打开下载目录，请复制保存路径后手动打开。');
+        return { data: null };
       }
       if (action === 'share-theme') return { data: await plugins.shareTheme(id) };
-      if (action === 'share-status') return { data: pluginLibrary.status() };
+      if (action === 'share-status') return { data: await pluginLibrary.status() };
       if (action === 'share-start') return { data: await pluginLibrary.start(id) };
       if (action === 'share-refresh') return { data: await pluginLibrary.refresh() };
       if (action === 'share-stop') return { data: await pluginLibrary.stop() };

@@ -124,7 +124,9 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
           throw new Error('配置备份下载失败，请重试。');
         const filename = /filename="([^"]+)"/i.exec(response.headers.get('content-disposition') || '')?.[1] || 'DevKit-configs.zip';
         const blob = await response.blob();
-        if (!controller.signal.aborted) setFeedback(downloadBlob(blob, filename));
+        if (!controller.signal.aborted) setFeedback(downloadBlob(blob, filename) +
+          (response.headers.get('X-DevKit-Plugin-Inventory') === 'partial'
+            ? ' 插件历史提醒未完整导出，工作台配置不受影响。请在原主机核对插件清单。' : ''));
       }
     }
     catch (error) { setFeedback((error as Error).message); }
@@ -173,7 +175,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
               <span className="confirm-path">原配置将保留在 <code>{preview.backup}</code></span>
             </span>
             DevKit 会自动重启，当前共享连接会断开。本机已启用的服务和插件可能按恢复后的配置运行。备份可能包含凭据，请确认来源可信。
-            <span className="config-restore-impact">配置备份不含插件安装包。若缺少插件，已保存的业务数据仍会恢复。备份中的启停状态仅供参考，不会自动安装插件或改变本机插件状态。</span>
+            <span className="config-restore-impact">离线库和插件包不随配置迁移。若缺少插件，已保存的业务数据仍会恢复。备份中的启停状态仅供参考，不会自动安装插件或改变本机插件状态。</span>
             <strong>请先另存未保存的工作。</strong>
             <ConfigPluginReview snapshot={preview} />
           </>,
@@ -196,10 +198,10 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       setRestartRequested(false);
     }
   }
-  async function openDirectory() {
+  async function openDirectory(backup = false) {
     setDirectoryError('');
     setFeedback('');
-    try { await projectRequest('open-configs'); }
+    try { await projectRequest('open-configs', { backup }); }
     catch (error) { setDirectoryError((error as Error).message); }
   }
   const entries = configGuide(plugins);
@@ -228,7 +230,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
           使用口令保护的备份
         </label>}
       </div>
-      <p>包含已保存的工作台数据、凭据和密钥，不含程序及外部文件。请先保存修改。</p>
+      <p>包含已保存的工作台数据、凭据和密钥，不含程序及外部文件。离线插件库请单独备份。请先保存修改。</p>
       {protectedMode && <div className="config-secrets">
         <p>加密备份 .dkcfg，压缩后最多 64 MiB。口令为 12 至 256 个字符，无法找回。</p>
         <label>备份口令<input ref={passwordField} aria-label="备份口令" type="password" disabled={saving || restoring} autoComplete="new-password" minLength={12} maxLength={256}
@@ -275,6 +277,11 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       <ConfigPluginReview snapshot={storage.pending} />
     </div>}
     {storage?.restoredConfig && <p role="status">已恢复 {storage.restoredConfig.filename}。{storage.restoredConfig.backup && <>原配置位于 <code>{storage.restoredConfig.backup}</code>。</>}</p>}
+    {storage?.restoredConfig?.backup && <div className="pc-actions">
+      <button type="button" className="text-button" onClick={() => void openDirectory(true)}>打开恢复前备份</button>
+      {window.devkitPlugins && !!storage.restoredConfig.offlineLibraries?.length &&
+        <button type="button" className="text-button" onClick={() => reviewPlugin('', 'offline')}>查看并重新扫描离线库</button>}
+    </div>}
     {lastRestore && !storage?.pending && <ConfigPluginReview snapshot={lastRestore} onOpen={window.devkitPlugins ? reviewPlugin : undefined} />}
     </section>
     <details className="config-guide" onToggle={event => {

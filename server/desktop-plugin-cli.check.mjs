@@ -46,7 +46,9 @@ async function fixture(t) {
   const [receipt] = JSON.parse(signedCatalog(item)).receipts;
   await writeFile(catalogFile, JSON.stringify(receipt));
   await mkdir(directory, { recursive: true });
-  await writeFile(path.join(directory, 'catalog-v3.json'), JSON.stringify(onlineFixture([item]).snapshot));
+  const saved = onlineFixture([item]).snapshot;
+  await writeFile(path.join(directory,'catalog-v3.json'), JSON.stringify(saved));
+  await writeFile(path.join(directory,'.catalog-head.json'), JSON.stringify(saved.head));
   const offline = '本地 插件.devkit-plugin';
   await writeFile(path.join(root, offline), bytes);
   const cli = path.join(bin, 'desktop-plugin-cli.mjs');

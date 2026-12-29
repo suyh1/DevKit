@@ -4,12 +4,16 @@ import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import http from 'node:http';
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
-import { catalogUrl, supportedPlugin, validateCatalog } from './plugin-catalog.mjs';
+import { catalogInventory, catalogUrl, supportedPlugin, validateCatalog } from './plugin-catalog.mjs';
+import { closeListener, listen } from './http-listener.mjs';
+import { fetchLibraryIndex, fetchLibraryPackage } from './plugin-library-http.mjs';
+import { managedLibraryMarker, stagingName } from './offline-plugins.mjs';
 import { createOfficialPluginStore } from './official-plugins.mjs';
 
 const packagePath = (folder, item) => path.join(folder, item.categoryName, item.filename);
@@ -51,12 +55,181 @@ async function fixture(t) {
     fetchPackage: async url => {
       requests.push(url);
       if (config.release.files.has(url)) return new Response(config.release.files.get(url));
+      const fault = await config.respond?.(url);
+      if (fault) return fault;
       const bytes = files.get(path.basename(url));
       return new Response(config.corrupt && url.endsWith(latest.filename) ? Buffer.alloc(bytes.length) : bytes);
     },
   });
   return { store, root, catalogFile, config, latest, driver, requests, files, old, pack };
 }
+
+async function share(t, store, folder) {
+  await store.setOfflineFolder(folder);
+  const socket = http.createServer();
+  await listen(socket, 0, '127.0.0.1');
+  const { port } = socket.address();
+  await closeListener(socket);
+  const status = await store.library.start({ host: '127.0.0.1', port, folder });
+  t.after(() => store.library.stop());
+  assert.ok(status.refreshedAt);
+  return status.addresses[0];
+}
+
+const active = async folder => catalogInventory(JSON.parse(await readFile(path.join(folder,libraryName))),publicKey,{ complete:true }).plugins;
+const hashes = rows => rows.map(row=>row.sha256).sort();
+
+test('a failed platform keeps the complete previous driver, stages its sibling and keeps the shared snapshot readable', async t=>{
+  const { store, root, config, pack, files, requests } = await fixture(t);
+  const platforms = [process.platform+'-'+process.arch, process.platform==='win32'?'linux-arm64':'win32-x64'];
+  const drivers = version=>Promise.all(platforms.map(platform=>pack('socket-driver-'+platform,'驱动',version,{description:version})));
+  const old = await drivers('1.0.0'), next = await drivers('2.0.0');
+  const tool = await pack('echo','示例','1.0.0'), update = await pack('echo','示例','1.1.0');
+  config.publish(...old,tool);
+  const {folder} = await store.downloadAll(root);
+  const address = await share(t,store,folder);
+  const index = () => fetchLibraryIndex(address,undefined,publicKey);
+  const previous = await index();
+  const fetchOld = item=>fetchLibraryPackage(address,item.sha256,item.size,previous.snapshot);
+  config.publish(...next,update);
+  const failed = next[1];
+  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  config.respond = async url=>{
+    if (!url.endsWith(failed.filename)) return;
+    started.resolve();
+    await gate.promise;
+    return new Response(null,{status:503});
+  };
+  const pending = store.downloadAll(root);
+  await started.promise;
+  try {
+    assert.deepEqual(hashes(await active(folder)),hashes([...old,tool]));
+    assert.deepEqual(await fetchOld(old[0]),files.get(old[0].filename));
+    assert.deepEqual(hashes((await store.scanOffline()).packages.map(row=>row.plugin)),hashes([old[0],tool]));
+  } finally { gate.resolve(); }
+  const partial = await pending;
+  assert.deepEqual(partial.groups,{updated:1,retained:1,failed:1});
+  assert.equal(partial.retained,2);
+  assert.equal(partial.deferred,1);
+  assert.equal(partial.errors.length,2);
+  assert.equal(new Set(partial.errors.map(row=>row.group)).size,1);
+  assert.ok(partial.errors.some(row=>row.message.includes('503')));
+  assert.deepEqual(hashes(await active(folder)),hashes([...old,update]));
+  assert.deepEqual(await readFile(path.join(folder,stagingName,next[0].sha256+'.part')),files.get(next[0].filename));
+  await assert.rejects(lstat(packagePath(folder,next[0])),{code:'ENOENT'});
+  assert.equal(store.library.status().needsRefresh,true);
+  assert.equal((await index()).snapshot,previous.snapshot);
+  assert.deepEqual(await fetchOld(tool),files.get(tool.filename));
+  await store.library.refresh();
+  assert.equal(store.library.status().needsRefresh,false);
+  const retained = await index();
+  assert.deepEqual(retained.hashes.sort(),hashes([...old,update]));
+  const receiver = createOfficialPluginStore({ publicKey,directory:path.join(root,'receiver'),fetchPackage:()=>assert.fail() });
+  await receiver.setOfflineFolder(folder);
+  assert.deepEqual(hashes((await receiver.scanOffline()).packages.map(row=>row.plugin)),hashes([old[0],update]));
+  requests.length=0;
+  config.respond=undefined;
+  const retry = await store.downloadAll(root);
+  assert.deepEqual(requests,[catalogUrl,config.plugins.find(p=>p.id===failed.id).url]);
+  assert.deepEqual(retry.groups,{updated:1,retained:0,failed:0});
+  assert.deepEqual(hashes(await active(folder)),hashes([...next,update]));
+  for (const item of old) assert.deepEqual(await fetchLibraryPackage(address,item.sha256,item.size,retained.snapshot),files.get(item.filename));
+  await store.library.refresh();
+  assert.deepEqual((await index()).hashes.sort(),hashes([...next,update]));
+  await store.library.stop();
+  const cleanup = await store.downloadAll(root);
+  assert.equal(cleanup.removed,3);
+  assert.equal(cleanup.downloaded,0);
+});
+
+test('required edges on either side of an upgrade prevent exposing a stranded consumer',async t=>{
+  const {store,root,config,pack,requests} = await fixture(t);
+  const provider = (id,version,api)=>pack(id,'示例',version,{ provides:[{ id:'palette',version:api }] });
+  const consumer = api=>pack('cleaner','示例',api+'.0.0',{ requires:[{id:'palette',min:api,max:api,optional:false}] });
+  const old = [await provider('echo','1.0.0',1),await consumer(1)];
+  config.publish(...old);
+  const {folder} = await store.downloadAll(root);
+  const tool = await pack('sketch','其他','2.0.0');
+  const next = [await pack('echo','示例','2.0.0'),await consumer(2),await provider('panel','1.0.0',2)];
+  config.publish(...next,tool);
+  const unavailable = next[2];
+  config.respond = url=>url.endsWith(unavailable.filename) && new Response(null,{status:503});
+  const partial = await store.downloadAll(root);
+  assert.deepEqual(partial.groups,{updated:1,retained:1,failed:1});
+  assert.equal(partial.errors.length,3);
+  assert.deepEqual(hashes(await active(folder)),hashes([...old,tool]));
+  const copy = createOfficialPluginStore({publicKey,directory:path.join(root,'copy'),fetchPackage:()=>assert.fail()});
+  await copy.setOfflineFolder(folder);
+  const rows = (await copy.scanOffline()).packages;
+  assert.deepEqual(hashes(rows.map(p=>p.plugin)),hashes([...old,tool]));
+  assert.ok(rows.findIndex(p=>p.plugin.id==='echo')<rows.findIndex(p=>p.plugin.id==='cleaner'));
+  for (const {plugin,filename} of rows) await copy.installOffline(plugin.id,plugin.sha256,filename);
+  assert.ok(copy.has('cleaner'));
+  requests.length=0;
+  config.respond=undefined;
+  const retry = await store.downloadAll(root);
+  assert.deepEqual(requests,[catalogUrl,config.plugins.find(p=>p.id===unavailable.id).url]);
+  assert.deepEqual(retry.errors,[]);
+  assert.deepEqual(hashes(await active(folder)),hashes([...next,tool]));
+  await unlink(packagePath(folder,unavailable));
+  const damaged = await copy.scanOffline();
+  assert.ok(!damaged.packages.some(p=>p.plugin?.id==='cleaner'));
+  assert.match(damaged.warning,/不完整/);
+  const consumerFile = next[1].categoryName+'/'+next[1].filename;
+  await assert.rejects(copy.installOffline(next[1].id,next[1].sha256,consumerFile),/清单不完整/);
+});
+
+test('interruption before root publication keeps promoted files and private history out of fresh scans and direct selection',async t=>{
+  const {store,root,config,pack,latest,requests,files} = await fixture(t);
+  const extra = await pack('echo','示例','1.0.0');
+  config.publish(latest,extra);
+  const {folder} = await store.downloadAll(root);
+  const markerPath = path.join(folder,managedLibraryMarker);
+  const original = JSON.parse(await readFile(markerPath));
+  const manifest = path.join(folder,libraryName);
+  const oldBytes = await readFile(manifest);
+  const next = await pack(latest.id,latest.categoryName,'1.2.0');
+  config.publish(next);
+  const blocker = path.join(folder,'.catalogs');
+  await writeFile(blocker,'owned by user');
+  await assert.rejects(store.downloadAll(root));
+  assert.equal(await readFile(blocker,'utf8'),'owned by user');
+  assert.ok((await lstat(packagePath(folder,next))).isFile());
+  assert.deepEqual(hashes(await active(folder)),hashes([latest,extra]));
+  const receiver = createOfficialPluginStore({ publicKey,directory:path.join(root,'copy'),fetchPackage:()=>assert.fail() });
+  await receiver.setOfflineFolder(folder);
+  assert.deepEqual(hashes((await receiver.scanOffline()).packages.map(row=>row.plugin)),hashes([latest,extra]));
+  await assert.rejects(receiver.installOffline(next.id,next.sha256,next.categoryName+'/'+next.filename),/变化/);
+  await unlink(blocker);
+  requests.length=0;
+  assert.deepEqual((await store.downloadAll(root)).errors,[]);
+  assert.deepEqual(requests,[catalogUrl]);
+  assert.ok((await lstat(packagePath(folder,extra))).isFile());
+  assert.deepEqual(hashes((await receiver.scanOffline()).packages.map(row=>row.plugin)),[next.sha256]);
+  await assert.rejects(receiver.installOffline(extra.id,extra.sha256,extra.categoryName+'/'+extra.filename),/变化/);
+  const address = await share(t,receiver,folder);
+  assert.deepEqual((await fetchLibraryIndex(address,undefined,publicKey)).hashes,[next.sha256]);
+  await receiver.library.stop();
+  const marker = JSON.parse(await readFile(markerPath));
+  const bytes = await readFile(manifest);
+  // Simulate termination immediately before and immediately after the
+  // root rename. A fresh reader must resolve exactly one complete state.
+  await writeFile(markerPath,JSON.stringify({...original,pending:marker.current}));
+  await writeFile(packagePath(folder,latest),files.get(latest.filename));
+  await writeFile(manifest,oldBytes);
+  const pending = createOfficialPluginStore({ publicKey,directory:path.join(root,'pending'),fetchPackage:()=>assert.fail() });
+  await pending.setOfflineFolder(folder);
+  assert.deepEqual(hashes((await pending.scanOffline()).packages.map(row=>row.plugin)),hashes([latest,extra]));
+  await writeFile(manifest,bytes);
+  assert.deepEqual(hashes((await pending.scanOffline()).packages.map(row=>row.plugin)),[next.sha256]);
+  await store.downloadAll(root);
+  assert.deepEqual(JSON.parse(await readFile(markerPath)),marker);
+  const replay = signedCatalog(next,extra);
+  await writeFile(path.join(folder,libraryName),replay);
+  marker.current.digest = createHash('sha256').update(replay).digest('hex');
+  await writeFile(markerPath,JSON.stringify(marker));
+  await assert.rejects(receiver.scanOffline(),/清单不完整/);
+});
 
 test('one V3 library supports three release batches during download and online and offline installation', async t => {
   const { store, root, catalogFile, config, latest, requests, pack } = await fixture(t);
@@ -144,7 +317,7 @@ test('download snapshots all target platforms, verifies on retry and opens with 
   assert.deepEqual(await readFile(path.join(folder, driver.categoryName, driver.filename)), files.get(driver.filename));
   config.corrupt = false;
   requests.length = 0;
-  assert.deepEqual(await store.downloadAll(root), {folder, total: 2, downloaded: 1, skipped: 1, errors: [], removed: 0, cleanupErrors: []});
+  assert.deepEqual(await store.downloadAll(root), {folder, total: 2, downloaded: 1, skipped: 1, errors: [], removed: 0, cleanupErrors: [], groups: {updated:1,retained:0,failed:0}});
   assert.equal(requests.length, 2);
   assert.ok(requests[1].endsWith(latest.filename));
   const file = path.join(folder, latest.categoryName, latest.filename);
@@ -193,7 +366,8 @@ test('all live official packages form one directly usable offline library', {
   assert.deepEqual(result.errors, []);
   const items = validateCatalog(JSON.parse(await readFile(path.join(result.folder,libraryName))));
   assert.equal(result.downloaded, items.length);
-  assert.equal((await readdir(result.folder)).length, new Set(items.map(p=>p.category)).size + 1);
+  assert.deepEqual((await readdir(result.folder)).sort(),
+    [...new Set(items.map(p=>p.categoryName)), libraryName, managedLibraryMarker, stagingName].sort());
   const offline = createOfficialPluginStore({catalogFile,directory:path.join(root,'offline'),fetchPackage:()=>assert.fail()});
   await offline.setOfflineFolder(result.folder);
   const {packages} = await offline.scanOffline();
@@ -281,7 +455,7 @@ test('a partial update removes only the old package with a verified replacement 
   files.set(next.filename, bytes);
   requests.length = 0;
   assert.deepEqual(await store.downloadAll(root), {
-    folder, total:2, downloaded:1, skipped:1, errors:[], removed:1, cleanupErrors:[],
+    folder, total:2, downloaded:1, skipped:1, errors:[], removed:1, cleanupErrors:[], groups: {updated:1,retained:0,failed:0},
   });
   assert.deepEqual(requests, [catalogUrl, config.plugins.find(item => item.id === next.id).url]);
   await assert.rejects(lstat(packagePath(folder, latest)), {code:'ENOENT'});
@@ -315,7 +489,7 @@ test('incremental updates replace only the verified upgrade and reuse unchanged 
   const next = config.plugins.find(item => item.id === latest.id);
   requests.length = 0;
   assert.deepEqual(await store.downloadAll(root), {
-    folder, total:2, downloaded:1, skipped:1, errors:[], removed:1, cleanupErrors:[],
+    folder, total:2, downloaded:1, skipped:1, errors:[], removed:1, cleanupErrors:[], groups: {updated:1,retained:0,failed:0},
   });
   assert.deepEqual(requests, [catalogUrl, next.url]);
   await assert.rejects(lstat(original), {code:'ENOENT'});
@@ -325,7 +499,7 @@ test('incremental updates replace only the verified upgrade and reuse unchanged 
   assert.equal((await lstat(unchanged)).mtimeMs, timestamp);
   requests.length = 0;
   assert.deepEqual(await store.downloadAll(root), {
-    folder, total:2, downloaded:0, skipped:2, errors:[], removed:0, cleanupErrors:[],
+    folder, total:2, downloaded:0, skipped:2, errors:[], removed:0, cleanupErrors:[], groups: {updated:0,retained:0,failed:0},
   });
   assert.deepEqual(requests, [catalogUrl]);
 });
@@ -436,7 +610,7 @@ test('cleanup never follows a linked former category and can retry without downl
   await rename(outside, category);
   requests.length = 0;
   assert.deepEqual(await store.downloadAll(root), {
-    folder, total:1, downloaded:0, skipped:1, errors:[], removed:1, cleanupErrors:[],
+    folder, total:1, downloaded:0, skipped:1, errors:[], removed:1, cleanupErrors:[], groups: {updated:0,retained:0,failed:0},
   });
   assert.deepEqual(requests, [catalogUrl]);
   await assert.rejects(lstat(packagePath(folder, latest)), {code:'ENOENT'});

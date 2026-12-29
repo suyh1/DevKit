@@ -139,13 +139,13 @@ export function receiptFor(inventory,item) {
 export function validateCatalog(proof, publicKey = catalogKey) {
   return catalogInventory(proof, publicKey).plugins;
 }
-export function catalogInventory(proof, publicKey = catalogKey) {
-  return checkInventory({source:proof,...verifyCatalog(proof,publicKey)});
+export function catalogInventory(proof, publicKey = catalogKey, { complete = false } = {}) {
+  return checkInventory({source:proof,...verifyCatalog(proof,publicKey)}, complete);
 }
 export async function fetchCatalogInventory(head, publicKey, read) {
   return checkInventory(await fetchInventory(head,publicKey,read));
 }
-function checkInventory({source:proof,plugins,receipts}) {
+function checkInventory({source:proof,plugins,receipts}, complete = false) {
   validateVariants(plugins);
   if (plugins.some(p => p.publisher !== 'suyh1')) throw Error('签名发布者不匹配。');
   const ids = new Set();
@@ -175,45 +175,48 @@ function checkInventory({source:proof,plugins,receipts}) {
     }
     ids.add(item.id);
   }
-  if (proof.type === 'snapshot') {
-    // The order of hash buckets is unrelated to capabilities. Resolve the
-    // full graph separately for each platform before exposing a snapshot.
-    const providers = new Map();
-    for (const item of plugins) for (const offer of item.provides ?? []) {
-      if (!providers.has(offer.id)) providers.set(offer.id,[]);
-      providers.get(offer.id).push([item,offer.version]);
-    }
-    const sorted = new Set(), visiting = new Set();
-    // Use an explicit stack so even a long chain can be checked without
-    // consuming one JavaScript call frame per package.
-    const pending = plugins.slice().reverse();
-    while (pending.length) {
-      const item = pending.at(-1);
-      if (sorted.has(item)) { pending.pop(); continue; }
-      if (visiting.has(item)) {
-        visiting.delete(item);
-        sorted.add(pending.pop());
-        continue;
-      }
-      visiting.add(item);
-      const dependencies = new Set();
-      for (const rule of item.requires ?? []) if (!rule.optional) {
-        const candidates = providers.get(rule.id) ?? [];
-        const platforms = item.platforms.includes('all') ? ['linux-arm64','linux-x64','win32-x64','darwin-arm64'] : item.platforms;
-        for (const platform of platforms) {
-          const matches = candidates.filter(([row,v])=>v>=rule.min && v<=rule.max &&
-            (row.platforms.includes('all') || row.platforms.includes(platform)));
-          if (matches.length!==1) throw Error(`插件依赖缺失或有冲突：${rule.id}（${item.id}，${platform}，匹配数 ${matches.length}）`);
-          const [provider] = matches[0];
-          if (visiting.has(provider)) throw Error('插件目录存在循环依赖。');
-          if (!sorted.has(provider)) dependencies.add(provider);
-        }
-      }
-      pending.push(...[...dependencies].reverse());
-    }
-    plugins.splice(0,plugins.length,...sorted);
-  }
+  if (proof.type === 'snapshot' || complete) orderCatalog(plugins);
   return { plugins, receipts, source:proof };
+}
+
+export function orderCatalog(plugins, onDependency) {
+  // The order of hash buckets is unrelated to capabilities. Resolve the
+  // full graph separately for each platform before exposing a snapshot.
+  const providers = new Map();
+  for (const item of plugins) for (const offer of item.provides ?? []) {
+    if (!providers.has(offer.id)) providers.set(offer.id,[]);
+    providers.get(offer.id).push([item,offer.version]);
+  }
+  const sorted = new Set(), visiting = new Set();
+  // Use an explicit stack so even a long chain can be checked without
+  // consuming one JavaScript call frame per package.
+  const pending = plugins.slice().reverse();
+  while (pending.length) {
+    const item = pending.at(-1);
+    if (sorted.has(item)) { pending.pop(); continue; }
+    if (visiting.has(item)) {
+      visiting.delete(item);
+      sorted.add(pending.pop());
+      continue;
+    }
+    visiting.add(item);
+    const dependencies = new Set();
+    for (const rule of item.requires ?? []) if (!rule.optional) {
+      const candidates = providers.get(rule.id) ?? [];
+      const platforms = item.platforms.includes('all') ? ['linux-arm64','linux-x64','win32-x64','darwin-arm64'] : item.platforms;
+      for (const platform of platforms) {
+        const matches = candidates.filter(([row,v])=>v>=rule.min && v<=rule.max &&
+          (row.platforms.includes('all') || row.platforms.includes(platform)));
+        if (matches.length!==1) throw Error(`插件依赖缺失或有冲突：${rule.id}（${item.id}，${platform}，匹配数 ${matches.length}）`);
+        const [provider] = matches[0];
+        onDependency?.(item,provider);
+        if (visiting.has(provider)) throw Error('插件目录存在循环依赖。');
+        if (!sorted.has(provider)) dependencies.add(provider);
+      }
+    }
+    pending.push(...[...dependencies].reverse());
+  }
+  plugins.splice(0,plugins.length,...sorted);
 }
 
 export async function fetchBytes(fetcher, url, limit, timeout) {

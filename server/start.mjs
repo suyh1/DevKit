@@ -43,7 +43,9 @@ if (process.argv[2] === '--plugins') {
   }
   process.exit(process.exitCode || 0);
 }
-function pluginReport({ pluginInventory, pluginWarning }) {
+function pluginReport({ pluginInventory, pluginWarning, offlineLibraries, offlineConflicts }) {
+  for (const folder of offlineLibraries ?? []) console.log('保留本机离线库：' + folder);
+  for (const file of offlineConflicts ?? []) console.log('跳过备份中的离线插件或冲突路径：' + file);
   if (pluginWarning) console.log(pluginWarning);
   if (!pluginInventory) {
     if (!pluginWarning) console.log('此备份没有插件清单。请按需核对已安装的插件。');
@@ -67,7 +69,7 @@ if (process.argv[2] === '--restore-configs') {
   if (!pending) {
     const prepared = await prepareConfigRestore(directory, source, plugins);
     try {
-      if (preview) console.log(`预览恢复 ${prepared.filename}（${prepared.files} 个文件）到 ${prepared.destination}。正式恢复时会保留原配置。`);
+      if (preview) console.log(`预览恢复 ${prepared.filename}（${prepared.files} 个文件）到 ${prepared.destination}。正式恢复时会保留原配置。预计备份位置为 ${prepared.backup}，目录名以执行时为准。`);
       else console.log(`恢复 ${prepared.filename}（${prepared.files} 个文件）到 ${prepared.destination}。原配置备份位置为 ${prepared.backup}。`);
       pluginReport(prepared);
       if (!preview) await prepared.queue();

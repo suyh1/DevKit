@@ -193,7 +193,7 @@ async function move(from, to) {
 // All discovery paths require a verified catalog and a compatible host adapter.
 export function createOfficialPluginStore({ directory, catalogFile, devPackages, publicKey = catalogKey, fetchPackage = fetch }) {
   directory = path.resolve(directory);
-  let baseline, watcher, refreshTimer, lastCache, cached;
+  let baseline, watcher, refreshTimer;
   const listeners = new Set();
   const cachePath = path.join(directory, 'catalog-v3.json');
   const indexes = new WeakMap();
@@ -279,19 +279,44 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
     return item;
   }
+  // The signed head is the commit point. Stage a complete verified snapshot
+  // first. A crash on either side of the head switch leaves a matching copy.
+  const headPath = path.join(directory,'.catalog-head.json');
+  const pendingPath = path.join(directory,'.catalog-next.json');
+  const localCatalog = new Map();
+  let needsSync = false;
+  function localFile(file) {
+    const info = lstatSync(file,{bigint:true,throwIfNoEntry:false});
+    if (!info) { localCatalog.delete(file); return; }
+    const isHead = file===headPath;
+    if (!info.isFile() || info.size>BigInt(isHead ? limits.head : catalogLimit))
+      throw Error('本机目录版本记录损坏。');
+    const key = fileIdentity(info);
+    const cached = localCatalog.get(file);
+    if (cached?.key===key) return cached.value;
+    const source = JSON.parse(readFileSync(file,'utf8'));
+    if (!isHead && source?.type!=='snapshot') throw Error('本机目录格式无效。');
+    const value = isHead ? verifyHead(source,publicKey) : freezeCatalog(catalogInventory(source,publicKey));
+    localCatalog.set(file,{key,value});
+    return value;
+  }
+  function savedSnapshot(file) {
+    try { return localFile(file); } catch { return undefined; }
+  }
   function readCache() {
+    needsSync = false;
     try {
-      const info = lstatSync(cachePath, { bigint:true, throwIfNoEntry:false });
-      if (!info?.isFile() || info.size > BigInt(catalogLimit)) return;
-      const key = fileIdentity(info);
-      if (lastCache !== key) {
-        const source = JSON.parse(readFileSync(cachePath, 'utf8'));
-        if (source?.type !== 'snapshot') return;
-        cached = freezeCatalog(catalogInventory(source, publicKey));
-        lastCache = key;
+      const head = localFile(headPath);
+      if (head) {
+        for (const file of [cachePath,pendingPath]) {
+          const saved = savedSnapshot(file);
+          if (saved?.source.head.signature===head.signature) return saved;
+        }
       }
-      return cached;
-    } catch { return undefined; } // Missing or damaged local cache cannot authorize new code.
+      needsSync = !!head || existsSync(cachePath);
+    } catch { needsSync = true; }
+    // A signed but displaced snapshot may not authorize even a bare file import.
+    return undefined;
   }
   // Marker records and their signed entries stay private. Their identity is
   // reused only after checking the file itself, including in-place rewrites.
@@ -507,7 +532,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       row.status='incompatible';
       row.dependencyError=blocked.get(row.id);
     }
-    const catalogSummary = cache && {
+    const catalogSummary = needsSync ? {count:0,bytes:0,needsSync:true} : cache && {
       count:cache.plugins.length, bytes:cache.plugins.reduce((sum,p)=>sum+p.size,0),
       checkedAt:lstatSync(cachePath,{throwIfNoEntry:false})?.mtimeMs,
     };
@@ -630,7 +655,6 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     return path.join(directory, id, plugin.sha256, name);
   }
   let pendingRefresh;
-  const headPath = path.join(directory,'.catalog-head.json');
   function checkSequence(next,prior) {
     if (prior && (prior.sequence > next.sequence ||
         (prior.sequence === next.sequence && prior.signature !== next.signature)))
@@ -640,7 +664,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const prior = readCache(), previous = prior?.source;
     const bytes = await fetchBytes(fetchPackage,catalogUrl,limits.head,15000);
     const head = verifyHead(JSON.parse(bytes.toString('utf8')),publicKey);
-    checkSequence(head,previous?.head);
+    checkSequence(head,localFile(headPath));
+    checkSequence(head,previous?.head ?? savedSnapshot(cachePath)?.source.head);
     const unchanged = previous?.head.signature === head.signature;
     const inventory = unchanged ? prior : await fetchCatalogInventory(head,publicKey,ref=>{
       const known = previous?.objects[ref.sha256];
@@ -650,13 +675,13 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     await locked('catalog',async()=>{
       const current = readCache();
       checkSequence(head,current?.source.head);
-      // Keep a signed high water mark even if the user clears the page cache.
-      const info = lstatSync(headPath,{throwIfNoEntry:false});
-      if (info) {
-        if (!info.isFile() || info.size>limits.head) throw Error('本机目录版本记录损坏。');
-        checkSequence(head,verifyHead(JSON.parse(readFileSync(headPath,'utf8')),publicKey));
+      checkSequence(head,localFile(headPath));
+      const disk = savedSnapshot(cachePath);
+      checkSequence(head,disk?.source.head);
+      if (current?.source.head.signature===head.signature) {
+        if (disk?.source.head.signature!==head.signature) await move(pendingPath,cachePath);
+        return;
       }
-      if (current?.source.head.signature===head.signature) return;
       const byId = new Map(inventory.plugins.map(p=>[p.id,p]));
       const before = [...allEntries(), ...(current?.plugins ?? [])];
       for (const id of localMarkers()) {
@@ -671,16 +696,15 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
             old.publisher !== plugin.publisher || old.logicalId !== plugin.logicalId)
           throw Error('发现过期或版本冲突的插件清单。');
       }
-      await atomicFile(headPath,JSON.stringify(head));
       const bytes = Buffer.from(JSON.stringify(next));
-      await atomicFile(cachePath,bytes);
-      // Associate the in-memory result only with the exact file just
-      // published. Future readers still check its identity on every access.
-      const diskInfo = lstatSync(cachePath,{bigint:true,throwIfNoEntry:false});
-      if (diskInfo?.isFile() && diskInfo.size===BigInt(bytes.length) && readFileSync(cachePath).equals(bytes)) {
-        cached = freezeCatalog(inventory);
-        lastCache = fileIdentity(diskInfo);
-      }
+      await atomicFile(pendingPath,bytes);
+      if (!readFileSync(pendingPath).equals(bytes)) throw Error('暂存的插件目录已变化，请重试。');
+      await atomicFile(headPath,JSON.stringify(head));
+      await move(pendingPath,cachePath);
+      localCatalog.delete(pendingPath);
+      const info = lstatSync(cachePath,{bigint:true,throwIfNoEntry:false});
+      if (info?.isFile() && info.size===BigInt(bytes.length) && readFileSync(cachePath).equals(bytes))
+        localCatalog.set(cachePath,{key:fileIdentity(info),value:freezeCatalog(inventory)});
     });
     if (!unchanged) notify();
     return next;
@@ -882,6 +906,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       const { id, apiVersion } = incompatible;
       throw new Error(`插件兼容性校验失败。${id} 需要插件接口 v${apiVersion}。请更新 DevKit 或选择与当前平台和接口兼容的插件包。`);
     }
+    if (needsSync) throw new Error('插件校验失败。本机插件目录需要重新同步。请检查更新，或提供匹配的离线签名清单。');
     throw new Error('插件校验失败。离线更新请将匹配的 plugin-catalog-v3.json 和插件包放在同一目录。');
   }
   async function previewImport(filename) {

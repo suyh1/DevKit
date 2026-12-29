@@ -136,7 +136,20 @@ export function createPluginLibraryServer({ getIndex, readPackage, publicKey }) 
     return {
       running, host, port, hosts: localHosts(), addresses: running ? ['http://' + host + ':' + port] : [],
       folder: active?.snapshot.folder ?? '', count: active?.snapshot.files.size ?? 0,
+      ...(running && { refreshedAt: active.snapshot.refreshedAt, needsRefresh: !!active.snapshot.needsRefresh?.() }),
     };
+  }
+  async function openSnapshot(folder) {
+    const index = await getIndex(folder);
+    try {
+      return { ...snapshot(index,publicKey), release: index.release, needsRefresh: index.needsRefresh, refreshedAt: Date.now() };
+    } catch (error) { await index.release?.(); throw error; }
+  }
+  async function replaceSnapshot(next) {
+    const previous = active.snapshot;
+    active.snapshot = next;
+    await previous.release?.();
+    return status();
   }
   async function serve(context, request, response) {
     response.setHeader('Cache-Control', 'no-store');
@@ -181,11 +194,8 @@ export function createPluginLibraryServer({ getIndex, readPackage, publicKey }) 
   async function start({ host: nextHost = loopback, port: nextPort = 48731, folder } = {}) {
     if (!localHosts().some(item => item.address === nextHost)) throw new Error('请选择本机可用的局域网 IPv4 地址或仅本机。');
     if (!Number.isInteger(nextPort) || nextPort < 1 || nextPort > 65535) throw new Error('端口必须是 1 至 65535 的整数。');
-    const next = snapshot(await getIndex(folder), publicKey);
-    if (active && host === nextHost && port === nextPort) {
-      active.snapshot = next;
-      return status();
-    }
+    const next = await openSnapshot(folder);
+    if (active && host === nextHost && port === nextPort) return replaceSnapshot(next);
     const context = { host: nextHost, port: nextPort, snapshot: next };
     const server = http.createServer({
       headersTimeout: 5000, requestTimeout: 10000, keepAliveTimeout: 1000, connectionsCheckingInterval: 1000,
@@ -193,24 +203,30 @@ export function createPluginLibraryServer({ getIndex, readPackage, publicKey }) 
     server.maxConnections = 24;
     server.setTimeout(30_000, socket => socket.destroy());
     context.server = server;
-    await listen(server, nextPort, nextHost);
+    try { await listen(server, nextPort, nextHost); }
+    catch (error) { await next.release?.(); throw error; }
     const previous = active;
     active = context;
     host = nextHost;
     port = nextPort;
-    if (previous) await closeListener(previous.server);
+    if (previous) {
+      try { await closeListener(previous.server); }
+      finally { await previous.snapshot.release?.(); }
+    }
     return status();
   }
   async function stop() {
     const previous = active;
     active = undefined;
-    if (previous) await closeListener(previous.server);
+    if (previous) {
+      try { await closeListener(previous.server); }
+      finally { await previous.snapshot.release?.(); }
+    }
     return status();
   }
   async function refresh() {
     if (!active) throw new Error('插件库共享尚未开启。');
-    active.snapshot = snapshot(await getIndex(active.snapshot.folder), publicKey);
-    return status();
+    return replaceSnapshot(await openSnapshot(active.snapshot.folder));
   }
   return { status, start: options => serialize(() => start(options)), refresh: () => serialize(refresh), stop: () => serialize(stop) };
 }

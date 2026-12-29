@@ -13,9 +13,14 @@ export function usePluginShare(active: boolean, notify: Notify) {
   const [busy, setBusy] = useState<ShareRequest[0]>();
   const [error, setError] = useState('');
   const pending = useRef(false);
+  const readAfterAction = useRef(false);
   async function run(...[action, options]: ShareRequest) {
     const bridge = window.devkitPlugins;
-    if (!bridge || pending.current) return;
+    if (!bridge) return;
+    if (pending.current) {
+      if (action === 'share-status') readAfterAction.current = true;
+      return;
+    }
     pending.current = true;
     setBusy(action);
     setError('');
@@ -32,6 +37,10 @@ export function usePluginShare(active: boolean, notify: Notify) {
     } finally {
       pending.current = false;
       setBusy(undefined);
+      if (readAfterAction.current) {
+        readAfterAction.current = false;
+        void run('share-status');
+      }
     }
   }
   useEffect(() => { if (active || !status) void run('share-status'); }, [active]);
@@ -53,6 +62,7 @@ export function PluginShareBanner({ share }: { share: PluginShare }) {
   const [feedback, setFeedback] = useState('');
   if (!status?.running) return null;
   const address = status.addresses[0];
+  const refreshed = status.refreshedAt ? new Date(status.refreshedAt) : null;
   async function copy() {
     try { await copyText(address); setFeedback('已复制共享地址。'); }
     catch { setFeedback('复制失败，请选中地址手动复制。'); }
@@ -61,12 +71,12 @@ export function PluginShareBanner({ share }: { share: PluginShare }) {
     <div className="plugin-share-location">
       <span className="plugin-share-state">
         <Radio size={16} aria-hidden="true" />
-        <strong data-share="count">插件库共享中 · {status.count} 个包</strong>
-        <small>独立于工作台共享</small>
+        <strong data-share="count">{status.needsRefresh ? '正在共享旧版' : '插件库共享中'} · {status.count} 个包</strong>
+        {refreshed && Number.isFinite(refreshed.getTime()) && <time dateTime={refreshed.toISOString()}>生效于 {refreshed.toLocaleString()}</time>}
       </span>
       <code data-share="address">{address}</code>
-      <small>{status.hosts.find(item => item.address === status.host)?.name} · 更换地址或文件夹前请停止共享</small>
       <button className="text-button" data-share="copy" onClick={() => void copy()}><Copy size={14}/>复制地址</button>
+      {status.needsRefresh && <p role="status" data-share="stale">离线库已更新。刷新共享后，其他设备才能看到已校验的新版本。</p>}
     </div>
     <div className="official-plugin-actions">
       <button className="text-button" data-share="refresh" disabled={!!busy} onClick={() => void share.run('share-refresh')}>
@@ -77,7 +87,8 @@ export function PluginShareBanner({ share }: { share: PluginShare }) {
       </button>
     </div>
     <details><summary>共享范围</summary><code>{status.folder}</code>
-      <p>{status.host === '127.0.0.1' ? '仅本机可以访问。' : '同一局域网内能访问此地址的设备均可读取已校验的官方插件包和签名清单。'}更换文件夹前请先停止共享，退出 DevKit 后共享自动停止。</p>
+      <p>{status.hosts.find(item => item.address === status.host)?.name || status.host} · {status.host === '127.0.0.1' ? '仅本机可以访问。' : '同一局域网内能访问此地址的设备均可读取已校验的官方插件包和签名清单。'}</p>
+      <p>插件库共享独立于工作台共享。更换地址或文件夹前请先停止共享，退出 DevKit 后共享自动停止。</p>
     </details>
     {feedback && <span role="status">{feedback}</span>}
     {error && <p role="alert">{error}</p>}

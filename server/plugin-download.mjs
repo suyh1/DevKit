@@ -1,19 +1,11 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, realpath, unlink } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { atomicFile } from './atomic-file.mjs';
 import { acquireProjectLock } from './project-lock.mjs';
-import { catalogLimit, catalogInventory, compareVersion, fetchBytes, receiptFor } from './plugin-catalog.mjs';
-import { readSourceFile } from './offline-plugins.mjs';
+import { catalogLimit, catalogInventory, compareVersion, fetchBytes, orderCatalog, receiptFor } from './plugin-catalog.mjs';
+import { libraryGroups, libraryInUse, libraryPath, managedLibraryMarker, readManagedLibrary, readSourceFile, stagingName } from './offline-plugins.mjs';
 import { libraryName } from '../shared/plugin-catalog-v3.mjs';
-
-// Catalog labels are display text. Only portable single directory names may become paths.
-function categoryFolder(item) {
-  const label = item.categoryName;
-  if (typeof label === 'string' && /^[\p{L}\p{N} _-]{1,64}$/u.test(label) && label === label.trim() &&
-      !/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(label)) return label;
-  return typeof item.category === 'string' && /^[a-z0-9._-]+$/i.test(item.category) ? '分类-' + item.category : '其他';
-}
 
 async function checkFolder(folder) {
   if (!(await lstat(folder)).isDirectory() || await realpath(folder) !== folder)
@@ -50,47 +42,80 @@ function verifiedCatalog(bytes, publicKey) {
   } catch { return null; }
 }
 
-// Preserve proofs for failed downloads. A later retry can still identify a
-// replaced package even if the root manifest already lists the new version.
-async function saveCatalog(folder, inventory, publicKey) {
-  const manifest = path.join(folder, libraryName);
-  const existing = await regularFile(manifest);
-  // The verified snapshot has already sorted providers before dependants.
-  // Retain the signed variant groups intact, without the online page tree.
-  const receipts = [...new Set(inventory.plugins.map(item => receiptFor(inventory, item)))];
-  const encode = group => Buffer.from(JSON.stringify({ schema: 3, type: 'library', receipts: group }));
-  const bytes = encode(receipts);
-  if (bytes.length > catalogLimit) throw new Error('离线插件清单过大。');
-  if (existing && existing.size <= catalogLimit) {
-    const oldBytes = await readSourceFile(manifest, catalogLimit);
-    if (oldBytes.equals(bytes)) return;
-    const previous = verifiedCatalog(oldBytes, publicKey);
-    if (previous) {
-      const next = new Map(inventory.plugins.map(item => [item.id, item]));
-      const retired = new Set();
-      for (const old of previous.plugins) {
-        const item = next.get(old.id);
-        if (item && compareVersion(item.version, old.version) < 0)
-          throw new Error('下载目录中已有更新版本的插件清单，请检查更新后重试。');
-        if (item?.filename === old.filename && item.sha256 !== old.sha256)
-          throw new Error('离线库含有同版不同内容的插件包，请选择其他下载位置。');
-        if (item && (item.publisher !== old.publisher || item.logicalId !== old.logicalId))
-          throw new Error('离线库中的插件身份发生变化，请选择其他下载位置。');
-        if (old.sha256 !== item?.sha256) retired.add(receiptFor(previous, old));
-      }
-      // Store only displaced receipts. Keeping a complete snapshot on every
-      // small update would make both disk use and offline scans grow needlessly.
-      if (retired.size) {
-        const history = await subfolder(folder, '.catalogs');
-        const retained = encode([...retired]);
-        const snapshot = await subfolder(history, digest(retained));
-        const saved = path.join(snapshot, libraryName);
-        await regularFile(saved);
-        await atomicFile(saved, retained, 0o600, { beforeReplace: () => checkFolder(snapshot) });
-      }
-    }
+const encode = receipts => Buffer.from(JSON.stringify({ schema: 3, type: 'library', receipts }));
+const packageFile = (folder, item) => path.join(folder, libraryPath(item));
+async function matches(file, item) {
+  return (await regularFile(file))?.size === item.size && valid(await readSourceFile(file, item.size), item);
+}
+
+async function currentLibrary(folder, target, publicKey) {
+  const managed = await readManagedLibrary(folder, publicKey);
+  if (managed) {
+    const previous = managed.state.snapshot.head, next = target.source.head;
+    if (previous.sequence > next.sequence || previous.sequence === next.sequence && previous.signature !== next.signature)
+      throw new Error('下载目录已有更新或冲突的签名目录，请检查更新后重试。');
+    return managed;
   }
-  await atomicFile(manifest, bytes, 0o600, { beforeReplace: () => checkFolder(folder) });
+  const manifest = path.join(folder, libraryName);
+  const bytes = await regularFile(manifest) && await readSourceFile(manifest, catalogLimit);
+  const active = bytes && catalogInventory(JSON.parse(bytes), publicKey, { complete: true });
+  if (active && active.source.type !== 'library') throw new Error('目标位置已有其他插件清单，请更换下载位置。');
+  return { state: { digest: bytes ? digest(bytes) : null, snapshot: target.source }, active };
+}
+
+function checkVersions(before, next) {
+  for (const old of before) {
+    const item = next.get(old.id);
+    if (item && compareVersion(item.version, old.version) < 0)
+      throw new Error('下载目录中已有更新版本的插件清单，请检查更新后重试。');
+    if (item?.filename === old.filename && item.sha256 !== old.sha256)
+      throw new Error('离线库含有同版不同内容的插件包，请选择其他下载位置。');
+    if (item && (item.publisher !== old.publisher || item.logicalId !== old.logicalId))
+      throw new Error('离线库中的插件身份发生变化，请选择其他下载位置。');
+  }
+}
+
+async function saveHistory(folder, previous, inventory) {
+  if (!previous) return;
+  const active = new Set(inventory.map(item => item.sha256));
+  const retired = new Set(previous.plugins.filter(item => !active.has(item.sha256)).map(item => receiptFor(previous, item)));
+  if (!retired.size) return;
+  const history = await subfolder(folder, '.catalogs');
+  const bytes = encode([...retired]);
+  const snapshot = await subfolder(history, digest(bytes));
+  const saved = path.join(snapshot, libraryName);
+  await regularFile(saved);
+  await atomicFile(saved, bytes, 0o600, { beforeReplace: () => checkFolder(snapshot) });
+}
+
+async function writeMarker(folder, current, pending) {
+  const marker = path.join(folder, managedLibraryMarker);
+  await regularFile(marker);
+  const data = JSON.stringify({ schema: 3, type: 'managed-library', current, pending });
+  await atomicFile(marker, data, 0o600, { beforeReplace: () => checkFolder(folder) });
+}
+
+async function commit(folder, previous, target, chosen, publicKey) {
+  const items = [...chosen.keys()];
+  orderCatalog(items);
+  const bytes = items.length ? encode([...new Set(items.map(item => chosen.get(item)))]) : null;
+  if (bytes && bytes.length > catalogLimit) throw new Error('离线插件清单过大。');
+  if (bytes) catalogInventory(JSON.parse(bytes), publicKey, { complete: true });
+  const current = previous.state;
+  const next = { digest: bytes && digest(bytes), snapshot: target.source };
+  const changed = next.digest !== current.digest;
+  if (changed) {
+    await saveHistory(folder, previous.active, items);
+    await writeMarker(folder, current, next);
+    const manifest = path.join(folder, libraryName);
+    const saved = await regularFile(manifest) && await readSourceFile(manifest, catalogLimit);
+    if ((saved ? digest(saved) : null) !== current.digest) throw new Error('离线插件库已变化，请重新同步。');
+    if (bytes) await atomicFile(manifest, bytes, 0o600, { beforeReplace: () => checkFolder(folder) });
+    else if (saved) await unlink(manifest);
+  }
+  if (changed || previous.pending || !previous.key || current.snapshot.head.signature !== next.snapshot.head.signature)
+    await writeMarker(folder, next);
+  return changed;
 }
 
 // Only consider canonical download paths from authenticated snapshots. Never
@@ -121,7 +146,7 @@ async function previousPackages(folder, plugins, publicKey, errors) {
             compareVersion(old.version, next.version) >= 0 ||
             !Array.isArray(old.platforms) || old.platforms.length !== next.platforms.length ||
             !next.platforms.every(platform => old.platforms.includes(platform))) continue;
-        const file = path.join(folder, categoryFolder(old), old.filename);
+        const file = packageFile(folder, old);
         if (!older.has(old.id)) older.set(old.id, new Map());
         older.get(old.id).set(file, old);
       }
@@ -151,40 +176,104 @@ async function removePrevious(files, item, result) {
   }
 }
 
-async function syncLibrary(folder, proof, fetchPackage, progress, publicKey) {
-  await saveCatalog(folder, proof, publicKey);
-  const total = proof.plugins.length;
-  const result = { folder, total, downloaded: 0, skipped: 0, removed: 0, errors: [], cleanupErrors: [] };
-  const older = await previousPackages(folder, proof.plugins, publicKey, result.cleanupErrors);
+// Prepared payloads never have an installable extension. A failed group
+// keeps its verified downloads here so a retry only requests missing bytes.
+async function prepare(folder, staging, item, fetchPackage) {
+  const target = packageFile(folder, item);
+  const category = await subfolder(folder, path.dirname(libraryPath(item)));
+  if (await matches(target, item)) return { target, category };
+  const file = path.join(staging, item.sha256 + '.part');
+  if (!await matches(file, item)) {
+    const bytes = await fetchBytes(fetchPackage, item.url, item.size, 180000);
+    if (!valid(bytes, item)) throw new Error('下载内容与官方清单不符。');
+    await checkFolder(staging);
+    await atomicFile(file, bytes, 0o600, { beforeReplace: () => checkFolder(staging) });
+    if (!await matches(file, item)) throw new Error('暂存插件包校验失败，请重试。');
+  }
+  return { target, category, file };
+}
+
+async function selectGroup(folder, group, prepared, previous, target, next, chosen, result) {
+  const { before, after, id } = group;
+  if (!after.length) return;
+  let failed = after.find(item => prepared.get(item).error);
+  if (!failed) for (const item of after) {
+    const info = prepared.get(item);
+    if (!info.file) continue;
+    try {
+      await checkFolder(info.category);
+      await checkFolder(path.dirname(info.file));
+      await regularFile(info.target);
+      await rename(info.file, info.target);
+      if (!await matches(info.target, item)) throw new Error('新版保存后校验失败，已保留旧包。');
+    } catch (error) {
+      info.error = error;
+      failed = item;
+      break;
+    }
+  }
+  if (!failed) {
+    const existing = new Set(before.map(item => item.sha256));
+    if (after.some(item => prepared.get(item).file || !existing.has(item.sha256))) result.groups.updated++;
+    for (const item of after) {
+      chosen.set(item, receiptFor(target, item));
+      if (prepared.get(item).file) result.downloaded++;
+      else result.skipped++;
+    }
+    return;
+  }
+  result.groups.failed++;
+  let retained = before.length > 0;
+  for (const old of before) {
+    if (!next.has(old.id) || !await matches(packageFile(folder, old), old).catch(() => false)) {
+      retained = false;
+      break;
+    }
+  }
+  if (retained) {
+    result.groups.retained++;
+    result.retained = (result.retained ?? 0) + before.length;
+    for (const old of before) chosen.set(old, receiptFor(previous, old));
+  }
+  for (const item of after) result.errors.push({ name: item.name, group: id,
+    message: prepared.get(item).error?.message ?? '同组插件“' + failed.name + '”未能更新，已暂缓切换。' });
+}
+
+async function syncLibrary(folder, target, fetchPackage, progress, publicKey) {
+  const previous = await currentLibrary(folder, target, publicKey);
+  const before = previous.active?.plugins ?? [];
+  const next = new Map(target.plugins.map(item => [item.id, item]));
+  checkVersions(before, next);
+  if (previous.target) checkVersions(previous.target.plugins, next);
+  const groups = libraryGroups(before, target.plugins);
+  const total = target.plugins.length;
+  const result = { folder, total, downloaded: 0, skipped: 0, removed: 0, errors: [], cleanupErrors: [],
+    groups: { updated: 0, retained: 0, failed: 0 } };
+  if (!previous.key) await writeMarker(folder, previous.state);
+  const staging = await subfolder(folder, stagingName);
+  const prepared = new Map(), chosen = new Map();
   let completed = 0;
-  const queue = proof.plugins.values();
+  const queue = target.plugins.values();
   async function worker() {
     for (const item of queue) {
-      const { name, filename } = item;
-      progress({ completed, total, name });
-      try {
-        const category = await subfolder(folder, categoryFolder(item));
-        const target = path.join(category, filename);
-        if ((await regularFile(target))?.size === item.size && valid(await readSourceFile(target, item.size), item)) {
-          result.skipped++;
-        } else {
-          const bytes = await fetchBytes(fetchPackage, item.url, item.size, 180000);
-          if (!valid(bytes, item)) throw new Error('下载内容与官方清单不符。');
-          await checkFolder(category);
-          await atomicFile(target, bytes, 0o600, { beforeReplace: () => checkFolder(category) });
-          if (older.has(item.id) && !valid(await readSourceFile(target, item.size), item))
-            throw new Error('新版保存后校验失败，已保留旧包。');
-          result.downloaded++;
-        }
-        if (older.has(item.id)) await removePrevious(older.get(item.id), item, result);
-      } catch (error) {
-        result.errors.push({ name, message: error.message });
-      } finally {
-        progress({ completed: ++completed, total, name });
-      }
+      progress({ completed, total, name: item.name });
+      try { prepared.set(item, await prepare(folder, staging, item, fetchPackage)); }
+      catch (error) { prepared.set(item, { error }); }
+      progress({ completed: ++completed, total, name: item.name });
     }
   }
   await Promise.all([worker(), worker(), worker()]);
+  for (const group of groups) await selectGroup(folder, group, prepared, previous.active, target, next, chosen, result);
+  const changed = await commit(folder, previous, target, chosen, publicKey);
+  const inUse = await libraryInUse(folder, changed);
+  const older = await previousPackages(folder, [...chosen.keys()], publicKey, result.cleanupErrors);
+  for (const item of chosen.keys()) if (older.has(item.id)) {
+    if (inUse) {
+      for (const [file] of older.get(item.id)) {
+        if (await regularFile(file).catch(() => null)) result.deferred = (result.deferred ?? 0) + 1;
+      }
+    } else await removePrevious(older.get(item.id), item, result);
+  }
   return result;
 }
 

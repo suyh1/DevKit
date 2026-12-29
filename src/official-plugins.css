@@ -152,13 +152,18 @@
 .plugin-download-box .official-plugin-actions { justify-content: flex-end; max-width: 48%; }
 .plugin-download-box .secondary-button { color: var(--accent); }
 .plugin-download-result code { user-select: all; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
+.plugin-download-result [role=status] strong { color:var(--accent); }
 .plugin-download-result summary { cursor: pointer; color: var(--accent); width: fit-content; }
-.plugin-download-result ul { list-style: none; margin: 4px 0; padding: 0; }
+.plugin-download-result .analysis-pagination { display:flex; gap:4px; align-items:center; flex-wrap:wrap; max-width:100%; }
+.plugin-download-result .analysis-pagination :is(input, select) { min-width:0; max-width:8em; padding:4px; background:var(--surface); border:1px solid var(--line); border-radius:6px; color:inherit; }
+.plugin-download-summary:has(details[open]) { max-height:32vh; }
+.plugin-download-result ul { list-style: none; margin: 4px 0; padding: 0; max-height:15vh; overflow:auto; }
 .plugin-download-result li { padding: 5px 0; border-top: 1px solid var(--line); }
 .plugin-download-progress {
   display: grid; gap: 5px 12px; grid-template-columns: auto minmax(0,1fr); align-items: center; width: 100%;
 }
 .plugin-download-progress .file-name { color: var(--muted); }
+.plugin-download-progress small { grid-column: 1 / -1; color:var(--muted); }
 .plugin-download-progress progress { grid-column: 1 / -1; width: 100%; height: 8px; accent-color: var(--accent); }
 .offline-source, .offline-selection, .offline-selection label {
   display: flex; align-items: center; gap: 8px; font-size: 13px;
@@ -208,6 +213,8 @@ details.offline-help { display: block; margin-top: 1em; }
 .plugin-share-state { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .plugin-share-state > :is(svg, strong), .plugin-lan-source > svg { color: var(--accent); }
 .plugin-share-state small { color: var(--muted); font-size: 12px; }
+.plugin-share-state time { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.plugin-share-location [data-share=stale] { color:var(--text); }
 .plugin-share-banner code, .plugin-lan-source code { user-select: all; overflow-wrap: anywhere; }
 .plugin-share-banner details { color: var(--muted); min-width: 0; }
 .plugin-share-banner details[open] { flex-basis: 100%; max-height: 16vh; overflow: auto; }
