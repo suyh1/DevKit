@@ -18,7 +18,7 @@
     "ui:prepare": "node scripts/ui-sources.mjs",
     "prebuild": "npm run ui:prepare",
     "dev:plugins": "node scripts/dev-plugins.mjs",
-    "test:dev-plugins": "node --test server/service-bindings.check.mjs server/plugin-contract-v2.check.mjs scripts/dev-plugin-fixture.check.mjs scripts/dev-plugins.check.mjs",
+    "test:dev-plugins": "node --test server/catalog-v3.check.mjs server/service-bindings.check.mjs server/plugin-contract-v2.check.mjs scripts/dev-plugin-fixture.check.mjs scripts/dev-plugins.check.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",

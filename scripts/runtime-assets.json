@@ -104,6 +104,7 @@
     "shared/http-multipart.mjs",
     "shared/monitor-content.mjs",
     "shared/nginx.mjs",
+    "shared/plugin-catalog-v3.mjs",
     "shared/plugin-contract-v2.mjs",
     "shared/plugin-library-address.mjs",
     "shared/plugin-recovery.mjs",
