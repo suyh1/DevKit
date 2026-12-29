@@ -135,10 +135,13 @@ with tempfile.TemporaryDirectory(prefix='project-server-', dir=output) as direct
         assert bundle.testzip() is None
         assert 'dist/index.html' not in bundle.namelist()
         assert not any('tool.worker-' in name for name in bundle.namelist())
-        assert 'official-plugins.json' not in bundle.namelist()
+        plugin_data = set(policy['pluginData'])
+        for name in bundle.namelist():
+            if plugin_data.intersection(name.lower().split('/')) or name.lower().endswith('.devkit-plugin'):
+                raise ValueError(f'Plugin data found in standalone service: {name}')
         sources = {name for name in bundle.namelist() if name.startswith(('server/', 'shared/'))}
         assert sources == set(policy['sources'])
-        assert not any(name.endswith(('.devkit-plugin', '.node')) for name in bundle.namelist())
+        assert not any(name.endswith('.node') for name in bundle.namelist())
     temporary_archive.replace(archive)
 with archive.open('rb') as packaged:
     checksum = hashlib.sha256()

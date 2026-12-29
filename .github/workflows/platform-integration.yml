@@ -14,6 +14,8 @@ on:
       - 'src/PluginWorkspaces.tsx'
       - 'src/workspace-bindings.ts'
       - 'shared/plugin-contract-v2.mjs'
+      - 'shared/plugin-catalog-v3.mjs'
+      - 'server/catalog-v3*.mjs'
       - 'shared/workspace-plugins.mjs'
       - 'scripts/plugin-fixture.mjs'
       - 'scripts/sign-fixture.mjs'
@@ -44,6 +46,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit
       - uses: ./.github/actions/integration-plugins
+      - run: node --test server/catalog-v3.check.mjs server/official-plugins.check.mjs server/plugin-files.check.mjs
       - run: node --test .devkit-plugins/tests/delivery.host.mjs
       - run: npm --prefix .devkit-plugins run test:services
       - run: node --test server/lan-protocols.check.mjs server/plugin-delivery.check.mjs server/plugin-download.check.mjs server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/desktop-plugin-cli.check.mjs

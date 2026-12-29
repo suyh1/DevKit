@@ -4,7 +4,13 @@ import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
 import { checkXcap } from './xcap.mjs';
 import { desktopLocales } from './desktop-locales.mjs';
+import policy from './runtime-assets.json' with { type: 'json' };
 
+const pluginData = new Set(policy.pluginData);
+export function isPluginData(name) {
+  const lower = name.toLowerCase();
+  return pluginData.has(lower) || lower.endsWith('.devkit-plugin');
+}
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const desktopSources = ['main.cjs', 'desktop-cli.mjs', 'preload.cjs', 'desktop-message-preload.cjs', 'log-view-preload.cjs', 'xcap.cjs', 'capture-desktop.cjs', 'capture-scroll.cjs', 'capture-visibility.cjs', 'region-capture.cjs', 'region-preload.cjs', 'remote-navigation-preload.cjs', 'policy.cjs', 'desktop-preferences.cjs', 'direct-save.cjs', 'macos-cli-registration.cjs', 'security.json'];
 export async function runtimeAssets(root) {
@@ -49,7 +55,7 @@ export async function verifyReleaseSearch(root, dist) {
     allowed.add(path.relative(dist, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'));
   }
   for (const name of allowed) {
-    if (!assets.dist.includes(name) && !chunks.has(name))
+    if (name.split('/').some(isPluginData) || (!assets.dist.includes(name) && !chunks.has(name)))
       throw new Error('Optional search or plugin payload found in core: ' + name);
   }
 }
@@ -60,11 +66,8 @@ export async function verifyReleaseReadmes(root, directory) {
   }
 }
 export async function verifyDesktopResources(directory, platform, { installed = false } = {}) {
-  const roots = platform === 'darwin' ? [directory, path.join(directory, 'DevKit.app/Contents/MacOS')] : [directory];
-  for (const root of installed ? [] : roots) {
-    if ((await readdir(root).catch(error => { if (error.code !== 'ENOENT') throw error; return []; }))
-      .some(name => name.toLowerCase() === 'official-plugins')) throw Error('Installed plugin data found in desktop package');
-  }
+  if (!installed && (await readdir(directory, { recursive: true, withFileTypes: true })).some(entry => isPluginData(entry.name)))
+    throw Error('Installed plugin data found in desktop package');
   await desktopLocales(platform === 'darwin' ? path.join(directory, 'DevKit.app') : directory, platform);
   if ((await readdir(path.join(directory, 'docs'))).includes('design')) {
     throw new Error('Internal design materials found in desktop package');
@@ -122,8 +125,9 @@ export async function verifyRuntime(root, archive, version, target) {
   }
   const modules = JSON.parse(await readFile(new URL('./server-runtime.json', import.meta.url), 'utf8'));
   const optionalPayload = listPackage(archive).map(name => name.replaceAll('\\', '/').replace(/^\//, '')).find(name => {
+    if (name.split('/').some(isPluginData)) return true;
     if (allowed.has(name) || ['server', 'shared', 'dist', 'node_modules'].includes(name)) return false;
-    if (name.endsWith('.devkit-plugin') || name.endsWith('.node') || name.includes('/node_modules/')) return true;
+    if (name.endsWith('.node') || name.includes('/node_modules/')) return true;
     return !modules.some(pkg => {
       const base = 'node_modules/' + pkg;
       return name === base || name.startsWith(base + '/') || base.startsWith(name + '/');

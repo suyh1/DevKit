@@ -6,7 +6,7 @@ import { root, prepareDesktop } from './desktop-files.mjs';
 import { desktopLocales } from './desktop-locales.mjs';
 import { sha256, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { copyReadme, updateReadme } from './update-readme.mjs';
-import { cleanArtifacts } from './clean-artifacts.mjs';
+import { cleanArtifacts, containsPortableData } from './clean-artifacts.mjs';
 
 const argument = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) || fallback;
 const platform = argument('platform', process.platform), arch = argument('arch', process.arch), format = argument('format', 'dir');
@@ -36,7 +36,7 @@ try {
   const runtime = path.join(output, `DevKit-${platform}-${arch}`);
   const existing = await lstat(runtime).catch(error => { if (error.code !== 'ENOENT') throw error; });
   if (existing && (!existing.isDirectory() || path.relative(runtime, await realpath(runtime)))) throw new Error('Unsafe runtime replacement');
-  if (existing && (await readdir(runtime)).some(name => ['configs', 'official-plugins'].includes(name.toLowerCase())))
+  if (existing && await containsPortableData(runtime))
     throw new Error('为保护已有配置与插件，未覆盖此目录。' + runtime);
   const [destination] = await packager({
     dir: staging, out: output, name: 'DevKit',

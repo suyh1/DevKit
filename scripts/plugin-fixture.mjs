@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
+import { libraryName } from '../shared/plugin-catalog-v3.mjs';
 // Locally generated, non-publishable adapters exercise registration without a release catalog.
 import { pluginBase } from '../server/plugin-catalog.mjs';
 import { publicKey, signedCatalog } from './sign-fixture.mjs';
@@ -58,7 +59,7 @@ export async function localRuntime(folder) {
   zip.file('runtime.gz',gzipSync(node));
   const bytes=await zip.generateAsync({type:'nodebuffer'});
   const filename=id+'-'+version+'.devkit-plugin',archive=join(folder,filename);
-  const catalogFile=join(folder,'catalog.json');
+  const catalogFile=join(folder,libraryName);
   await writeFile(archive,bytes);
   await writeFile(catalogFile,signedCatalog({...manifest,filename,size:bytes.length,sha256:hash(bytes)}));
   return {archive,options:{catalogFile,publicKey}};

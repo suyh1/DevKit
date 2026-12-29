@@ -12,7 +12,7 @@ async function fixture(t) {
   const root = await mkdtemp(path.join(tmpdir(), 'devkit-plugin-files-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const directory = path.join(root, 'plugins'), folder = path.join(root, 'offline');
-  const catalogFile = path.join(root, 'catalog.json');
+  const catalogFile = path.join(root, 'plugin-catalog-v3.json');
   await mkdir(folder);
   async function pack(id, files) {
     const manifest = pluginManifest(id, '1.1.0', {assets:{files,web:files.filter(name=>name==='ui.css')}});

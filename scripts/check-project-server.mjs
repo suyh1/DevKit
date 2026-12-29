@@ -41,10 +41,12 @@ with zipfile.ZipFile(sys.argv[1]) as z:
  assert z.testzip() is None
  scripts=Path(sys.argv[3])/'scripts'
  modules=json.loads((scripts/'server-runtime.json').read_text(encoding='utf-8'))
- sources=json.loads((scripts/'runtime-assets.json').read_text(encoding='utf-8'))['sources']
+ policy=json.loads((scripts/'runtime-assets.json').read_text(encoding='utf-8'))
+ sources=policy['sources']
+ plugin_data=set(policy['pluginData'])
  assert sorted(name for name in z.namelist() if name.startswith(('server/','shared/'))) == sorted(sources)
- assert not any(name.endswith(('.node', '.devkit-plugin')) for name in z.namelist())
  for name in z.namelist():
+  assert not plugin_data.intersection(name.lower().split('/')) and not name.lower().endswith(('.node', '.devkit-plugin')), name
   if name.startswith('node_modules/'):
    assert '/node_modules/' not in name and any(name.startswith('node_modules/'+pkg+'/') for pkg in modules), name
  for name in z.namelist():

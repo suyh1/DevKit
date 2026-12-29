@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Download, Package, Upload, ArrowLeft, RefreshCw, ListChecks, Network, Server, Search, Sheet, Table2, Database, PenTool, Images, Type, MapPin, Code2, BookOpen, Archive, Braces } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
-import { installQueue } from './plugin-install-queue';
+import { installQueue, orderByDependencies } from './plugin-install-queue';
 import { canReplace } from './plugin-drafts';
 import { ThemeSamples } from './ThemeSamples';
 import { officialPluginStore, refreshOfficialPlugins, rememberPluginView, useOfficialPlugins } from './official-plugins';
@@ -96,7 +96,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
   const [choices,setChoices]=useState<Record<string,string>>({});
   const {categories,counts,domains,variants,results,selectedCategory,groups}=useMemo(() => directory(plugins,
     {term:query.trim().toLowerCase(),filter,category,additional,domain,language},target,choices), [plugins, query, filter, category, additional, domain, language, target, choices]);
-  const matches = useMemo(() => groups.flatMap(group => group.items), [groups]);
+  const matches = useMemo(() => orderByDependencies(groups.flatMap(group => group.items)), [groups]);
   const visible = useMemo(() => orderedPlugins(matches, order, language), [matches, order, language]);
   const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
   const candidates = matches.filter(eligible);

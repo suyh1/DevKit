@@ -55,11 +55,14 @@ test('README follows added/removed/renamed tools, categories, descriptions and v
     assert.ok(guide.includes(source === filename ? '下载全部插件' : 'Download all plugins'));
     assert.ok(guide.includes(source === filename ? '递归扫描' : 'subfolders at any depth'));
     assert.match(guide, /github\.com\/suyh1\/DevKit-Plugins/);
+    assert.match(guide, /releases\/tag\/plugin-catalog-v3\)/);
+    assert.ok(guide.includes('plugin-catalog-v3.json'));
     assert.doesNotMatch(guide, /\.devkit-plugin\]\(https:/);
     for (const command of ['plugin folder "./plugins"', 'plugin offline', 'plugin install <id> --offline', 'plugin folder --clear'])
       assert.ok(guide.includes('devkit ' + command), 'Missing offline instructions: ' + command);
   }
-  await assert.rejects(readFile(path.join(directory,'official-plugins.json')), {code:'ENOENT'});
+  for (const name of ['plugin-catalog-v3.json', 'catalog-v3.json', 'catalog-head.json'])
+    await assert.rejects(readFile(path.join(directory, name)), {code:'ENOENT'});
   assert.match(await readFile(homepage, 'utf8'), /2 offline tools in 1 categories/);
   assert.match(await readFile(homepage, 'utf8'), /href="README.zh-CN.md"/);
   assert.match(await readFile(filename, 'utf8'), /href="README.md"/);
@@ -166,7 +169,7 @@ test('desktop and collected documentation preserve guides and licenses without s
 
 async function copyPackagingScripts(directory) {
   await mkdir(path.join(directory, 'server'), { recursive: true });
-  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'xcap.mjs', 'desktop-locales.mjs', 'release-integrity.mjs', '../server/plugin-catalog.mjs', '../shared/plugin-contract-v2.mjs', '../shared/workspace-plugins.mjs', '../shared/sharing.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'runtime-assets.json', 'server-runtime.json', 'server-runtime-files.json']) {
+  for (const name of ['clean-artifacts.mjs', 'desktop-files.mjs', 'xcap.mjs', 'desktop-locales.mjs', 'release-integrity.mjs', '../server/plugin-catalog.mjs', '../shared/plugin-catalog-v3.mjs', '../shared/plugin-contract-v2.mjs', '../shared/workspace-plugins.mjs', '../shared/sharing.mjs', 'update-readme.mjs', 'package-desktop.mjs', 'package-all.mjs', 'package-project-server.mjs', 'package-project-server.py', 'runtime-assets.json', 'server-runtime.json', 'server-runtime-files.json']) {
     await cp(path.join(root, 'scripts', name), path.join(directory, 'scripts', name));
   }
 }
@@ -204,7 +207,7 @@ test('Node wrapper and direct Python server packager ship the freshly generated 
     await copyPackagingScripts(directory);
     await cp(path.join(root, 'LICENSE'), path.join(directory, 'LICENSE'));
     const policy = JSON.parse(await readFile(path.join(directory, 'scripts/runtime-assets.json'), 'utf8'));
-    policy.sources = ['shared/scrollbars.css', 'shared/focus.css', 'shared/text-controls.css', 'server/plugin-catalog.mjs'];
+    policy.sources = ['shared/scrollbars.css', 'shared/focus.css', 'shared/text-controls.css', 'server/plugin-catalog.mjs', 'shared/plugin-catalog-v3.mjs'];
     await writeFile(path.join(directory, 'scripts/runtime-assets.json'), JSON.stringify(policy));
     for (const folder of ['dist/.vite', 'dist/assets', 'server', 'shared']) await mkdir(path.join(directory, folder), { recursive: true });
     for (const sheet of ['scrollbars.css', 'focus.css', 'text-controls.css']) {
@@ -274,6 +277,8 @@ with zipfile.ZipFile(sys.argv[2]) as z:
  assert z.read("shared/scrollbars.css") == (root/"shared/scrollbars.css").read_bytes()
  assert z.read("shared/focus.css") == (root/"shared/focus.css").read_bytes()
  assert z.read("shared/text-controls.css") == (root/"shared/text-controls.css").read_bytes()
+ assert z.read("shared/plugin-catalog-v3.mjs") == (root/"shared/plugin-catalog-v3.mjs").read_bytes()
+ assert not any(Path(name).name in ('plugin-catalog-v3.json','catalog-v3.json','catalog-head.json') for name in z.namelist())
  assert "dist/transfer.html" in z.namelist()
  assert "dist/index.html" not in z.namelist()
  assert "node_modules/socks/build/index.js" in z.namelist()
@@ -290,5 +295,15 @@ print("ZIP verified")`,
       const identity = JSON.parse(await readFile(path.join(release, 'project-server.json'), 'utf8'));
       assert.equal(identity.pluginCatalogSha256, undefined);
     }
+    // A runtime allowlist mistake must not leak a catalog or replace the last good ZIP.
+    const archive = path.join(directory, 'artifacts', 'release-' + manifest.version, `DevKit_ProjectCenter_${manifest.version}_node24.zip`);
+    const good = await readFile(archive);
+    policy.sources.push('shared/plugin-catalog-v3.json');
+    await writeFile(path.join(directory, 'shared/plugin-catalog-v3.json'), 'private offline library');
+    await writeFile(path.join(directory, 'scripts/runtime-assets.json'), JSON.stringify(policy));
+    await assert.rejects(execute(python, ['scripts/package-project-server.py'], {
+      cwd: directory, windowsHide: true, env: { ...process.env, DEVKIT_NODE: process.execPath },
+    }), /Plugin data found in standalone service: shared\/plugin-catalog-v3\.json/);
+    assert.deepEqual(await readFile(archive), good);
   }, true);
 });

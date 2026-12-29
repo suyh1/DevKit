@@ -4,13 +4,24 @@
 
 主程序编译、打包和运行均不读取相邻插件源码。跨仓库测试会从已核实来源的仓库构建临时服务和搜索模块。没有相邻仓库时，独立宿主测试只验证平台接口、基础搜索和模拟签名包。完整联调请同时准备两个仓库。修改智能识别和其他插件协同时，在联调命令中同时列出搜索提供方与目标插件的目录名。
 
-## 公共契约 2.0
+## 签名目录 V3
+
+从 DevKit 4.0.0 起，桌面、命令行、独立服务及局域网库仅使用 V3。在线入口为 [catalog-head.json](https://github.com/suyh1/DevKit-Plugins/releases/download/plugin-catalog-v3/catalog-head.json)。宿主和插件仓库分别维护相同的 `shared/plugin-catalog-v3.mjs` 与 `sdk/plugin-catalog-v3.mjs`，由跨仓测试核对。候选清单和开发包只用于构建和隔离联调。
+
+1. 下载并验证入口，核对序号和先前可信的入口。低序号或同序号不同内容均拒绝。恢复错误发布时由发布方签发更高序号。
+2. 按摘要复用未变化的对象。校验整棵索引、每页的包凭证、平台、入口归属和依赖后再替换本地目录。更新失败时继续使用上一次完整通过验证的目录。
+3. 同一发布者和逻辑插件的各平台包共享一份独立签名凭证。安装与回退都保留对应凭证和包文件摘要，重启或断网时可独立核对。
+4. 离线整库的 `plugin-catalog-v3.json` 收集所需凭证。手动导入时将对应清单与包放在一起。局域网库仅共享本地已校验且实际可用的包，接收端再次验证。
+
+入口最多 16 KiB，索引节点最多 64 KiB，单页最多 256 KiB，单份凭证最多 192 KiB。当前快照预算为 10,000 个物理包、4,096 个对象、64 MiB。发布前须检查完整快照与离线清单，容量规则见共享模块的 `limits`。运行 `node --test server/catalog-v3.check.mjs` 检查协议边界。
+
+## 插件包公共契约 2.0
 
 桌面启动清单中的停用项可标记为 `verificationPending`。它只表示已读到签名声明，不能用于授权、文件访问或判断安装完整性。管理页及恢复核对会重新读取完整清单。启用时仍校验当前安装记录、文件及依赖。
 
-签名目录第二版使用独立的 plugin-catalog-v2 地址。发布者由验签公钥确定。插件声明、分组和局部入口的校验规则见 shared/plugin-contract-v2.mjs。插件仓库固定同版快照。未安装时不注册入口。目录更新独立于本地启用状态，安装时会比对包内声明。用 node --test server/plugin-contract-v2.check.mjs 检查隔离安装、权限、升级和回退。
+插件包格式独立于目录版本。发布者由验签公钥确定。插件声明、分组和局部入口的校验规则见 shared/plugin-contract-v2.mjs。插件仓库固定同版快照。未安装时不注册入口。目录更新独立于本地启用状态，安装时会比对包内声明。用 node --test server/plugin-contract-v2.check.mjs 检查隔离安装、权限、升级和回退。
 
-完整入口键由发布者、逻辑插件、入口组和局部名构成，例如 `publisher/sample/workspaces/editor`。同名的非独占入口可以共存。保存链接、收藏、草稿来源和授权时使用完整身份。短名仅在归属唯一且与历史持有者一致时可用，遇到歧义要重新选择。目录第一版只能用于识别旧安装，更新到受信任的第二版包后才能运行。
+完整入口键由发布者、逻辑插件、入口组和局部名构成，例如 `publisher/sample/workspaces/editor`。同名的非独占入口可以共存。保存链接、收藏、草稿来源和授权时使用完整身份。短名仅在归属唯一且与历史持有者一致时可用，遇到歧义要重新选择。
 
 ## 分类面板
 
@@ -144,7 +155,7 @@ A display component may receive `name`, `endpoint`, `fullscreen` and a `summaryT
 
 These presentation fields add no IPC or sharing permissions. The desktop can offer runtime preparation after a failed probe identifies a compatible package for the target architecture. Plugin Manager handles confirmation and installation. Recheck the host after returning to verify the environment.
 
-Use `publisher/logical-id/group/local-id` for saved links and references. Independent providers may share a local name. A short link only works if it resolves uniquely and still belongs to its original owner. Legacy catalogs can identify an installation, but activation requires a signed format 2 package.
+Use `publisher/logical-id/group/local-id` for saved links and references. Independent providers may share a local name. A short link only works if it resolves uniquely and still belongs to its original owner. Activation requires a signed V3 receipt and a matching format 2 package.
 
 With both checkouts ready, a successful `npm test` in either repository triggers headless checks for uncommitted plugin edits through `posttest`. Failures propagate to npm. Missing checkouts, missing dependencies or clean plugin sources produce a skip message. Use the explicit commands below if lifecycle scripts are disabled. The plugin checkout looks for a sibling named DevKit or toolkit. For a trusted fork or custom layout, set `DEVKIT_HOST_REPO` and `DEVKIT_PLUGINS_REPO` to the absolute checkout paths.
 
@@ -158,7 +169,7 @@ Each run signs its own test catalog with an ephemeral key. Release keys, public 
 
 ## 空宿主和离线验证
 
-桌面包和独立服务 ZIP 均不附带插件目录。新配置在首次获取目录前的插件列表为空。离线验证使用同一发布批次的签名清单和安装包。主程序以临时密钥和虚构包独立测试。历史签名样本与原始交付回归由插件仓库 tests/fixtures 和 tests/delivery.host.mjs 维护，仅跨仓测试使用。开发联调的密钥随隔离环境销毁。
+桌面包和独立服务 ZIP 均不附带插件目录。新配置在首次获取目录前的插件列表为空。离线验证使用同一发布批次的签名清单和安装包。主程序以临时密钥和虚构包独立测试。交付回归由插件仓库维护。开发联调的密钥随隔离环境销毁。
 
 使用 node scripts/dev-regression.mjs sharing-settings 检查独立会话中的共享授权、草稿恢复及协作。使用 npm run dev:plugins -- --smoke 加上受影响的目录名检查工作区、示例和布局。输出中的注册、实际运行以及未连接设备分开记录。
 

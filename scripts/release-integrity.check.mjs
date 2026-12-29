@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { desktopLocales } from './desktop-locales.mjs';
 import { cleanArtifacts } from './clean-artifacts.mjs';
 import { supportedPluginFor, validateCatalog } from '../server/plugin-catalog.mjs';
-import { fixtureCatalog, publicKey } from './plugin-fixture.mjs';
+import { fixtureCatalog, pluginManifest, publicKey, signedCatalog } from './plugin-fixture.mjs';
+import { libraryName } from '../shared/plugin-catalog-v3.mjs';
 
 for (const { platform, folder } of releaseTargets('1.0.0')) {
   test(folder + ' keeps Chinese and fallback locales and excludes internal design materials', async t => {
@@ -36,6 +37,12 @@ for (const { platform, folder } of releaseTargets('1.0.0')) {
     await assert.rejects(verifyDesktopResources(root, platform), /Installed plugin data/);
     await verifyDesktopResources(root, platform, { installed: true });
     await rmdir(path.join(root, 'official-plugins'));
+    for (const file of [libraryName, 'CATALOG-V3.JSON', 'catalog-head.json', '.catalog-head.json', 'sample.devkit-plugin']) {
+      const nested = path.join(root, 'docs', file);
+      await writeFile(nested, 'unexpected');
+      await assert.rejects(verifyDesktopResources(root, platform), /Installed plugin data/);
+      await rm(nested);
+    }
     await assert.rejects(readFile(file('de')), { code: 'ENOENT' });
     if (mac) {
       assert.equal(await readFile(file('zh_TW_FEMININE'), 'utf8'), 'zh_TW_FEMININE');
@@ -96,7 +103,7 @@ test('release excludes optional search payloads even when unreferenced', async (
     await put('dist/licenses/unknown.txt', 'unknown');
     await assert.rejects(verifyReleaseSearch(root, dist), /payload/);
     await rm(path.join(dist, 'licenses/unknown.txt'));
-    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'assets/future-unlisted.js', 'assets/mermaid.min-abcdefgh.js', 'private/.offline-source.json','official-plugins.json']) {
+    for (const name of ['assets/ort-wasm-test.wasm', 'assets/model.onnx', 'task-search/worker.js', 'assets/future-unlisted.js', 'assets/mermaid.min-abcdefgh.js', 'private/.offline-source.json', libraryName, 'catalog-v3.json', 'catalog-head.json', 'dev-plugins.json', 'catalog-candidate.json']) {
       await put('dist/' + name, 'stale');
       await assert.rejects(verifyReleaseSearch(root, dist), /payload/);
       await rm(path.join(dist, name));
@@ -197,6 +204,8 @@ test('runtime inspection detects stale lazy chunks, desktop source and app versi
     await writeFile(path.join(root, 'electron', 'preload.cjs'), 'new bridge');
     await assert.rejects(verifyRuntime(root, archive, '1.4.0'), /preload.cjs/);
     for (const [file, expected] of [
+      ['node_modules/ssh2/' + libraryName, /Optional plugin payload.*plugin-catalog-v3/],
+      ['node_modules/ssh2/catalog-v3.json', /Optional plugin payload.*catalog-v3/],
       ['node_modules/prettier/standalone.mjs', /Optional plugin payload.*node_modules\/prettier/],
       ['node_modules/@serialport/binding.node', /Optional plugin payload.*serialport/],
       ['node_modules/@faker-js/index.js', /Optional plugin payload.*faker-js/],
@@ -237,7 +246,13 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const currentPlugin = await put('release-1.10.0/sketch-1.0.0.devkit-plugin', 'current');
     const superseded = await put('release-1.10.0/' + pluginFile('superseded'), 'superseded');
     const changedPlugin = await put('release-1.10.0/' + pluginFile('edited'), 'unknown data');
-    await put('release-1.10.0/official-plugins.json', JSON.stringify({ plugins: [{ id: 'sketch', version: '1.0.0', filename: path.basename(currentPlugin), sha256: sha256('current') }] }));
+    const describe = (id, bytes) => ({
+      ...pluginManifest(id, '1.0.0'), filename: id + '-1.0.0.devkit-plugin',
+      sha256: sha256(bytes), size: Buffer.byteLength(bytes),
+    });
+    const current = describe('sketch', 'current');
+    const signed = signedCatalog(current);
+    const currentCatalog = await put('release-1.10.0/' + libraryName, signed);
     const echoPackage = await put('test-plugins/echo-1.0.0.devkit-plugin');
     const formatterPackage = await put('test-plugins/cleaner-1.0.0.devkit-plugin');
     const searchPackage = await put('test-plugins/matcher-1.0.0.devkit-plugin');
@@ -245,6 +260,15 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const userPackage = await put('my-offline-library/echo-1.0.0.devkit-plugin');
     const userFile = await put('test-plugins/my-test.devkit-plugin');
     const oldPlugin = await put('release-1.7.0/agent-runtime-linux-arm64-1.0.0.devkit-plugin');
+    const fixtures = [];
+    for (const file of [echoPackage, formatterPackage, searchPackage, fixturePackage, oldPlugin]) {
+      fixtures.push(describe(path.basename(file).split('-1.0.0.')[0], await readFile(file)));
+    }
+    await writeFile(path.join(fixture, libraryName), signedCatalog(...fixtures));
+    const editedFixture = await put('release-1.5.0/echo-1.0.0.devkit-plugin', 'unknown user package');
+    const historical = await put('release-1.6.0/official-plugins.json', 'unrecognized historical data');
+    const offlineCopy = await put('release-1.1.0/DevKit-linux-x64/library/' + libraryName, signed);
+    const offlineHistory = await put('release-1.0.0/DevKit-darwin-arm64/.catalogs/old/receipt.json');
     await put('release-1.10.0/DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
     const previous = await put('linux-arm64/DevKit_1.9.0-1_arm64.deb');
     const oldMac = await put('macos-arm64/DevKit_1.9.0_arm64.dmg');
@@ -266,7 +290,17 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     const customCommand = await put('user-files/check-offline.mjs');
     const testData = await put('project-server-check-AbC789/first/configs/projects.json');
     const unrecognizedVersion = await put('release-99.0.0/notes.txt');
-    const options = { pluginIds:validateCatalog(fixtureCatalog(),publicKey).map(p=>p.id), directory: fixture, includeWork: true, deduplicate: true };
+    const options = { publicKey, directory: fixture, includeWork: true, deduplicate: true };
+    for (const invalid of ['not JSON', JSON.stringify({ plugins: [current] }), signed.replace('"sketch"', '"edited"')]) {
+      await writeFile(currentCatalog, invalid);
+      assert.ok(!(await cleanArtifacts({ ...options, dryRun: true })).removed.includes(path.relative(fixture, superseded)));
+      await readFile(superseded);
+    }
+    await writeFile(currentCatalog, signed);
+    await writeFile(currentPlugin, 'changed');
+    assert.ok(!(await cleanArtifacts({ ...options, dryRun: true })).removed.includes(path.relative(fixture, superseded)));
+    await readFile(superseded);
+    await writeFile(currentPlugin, 'current');
     const preview = await cleanArtifacts({ ...options, dryRun: true });
     assert.deepEqual(preview.kept, ['1.10.0', '1.10.0-rc.1']);
     await readFile(old);
@@ -279,7 +313,7 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     for (const filename of [previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, echoPackage, formatterPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
-    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, installedData, portableData, unrecognizedVersion, currentPlugin, changedPlugin, userPackage, userFile]) await readFile(filename);
+    for (const filename of [recent, recentMac, prerelease, unrelated, unknownReleaseFile, installedData, portableData, unrecognizedVersion, currentPlugin, currentCatalog, changedPlugin, userPackage, userFile, editedFixture, historical, offlineCopy, offlineHistory]) await readFile(filename);
     assert.deepEqual((await cleanArtifacts(options)).removed, []);
 
     const linked = path.join(fixture, 'linked-project');

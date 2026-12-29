@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { root } from './desktop-files.mjs';
-import { validateCatalog } from '../server/plugin-catalog.mjs';
+import { isPluginData } from './release-integrity.mjs';
+import { libraryName } from '../shared/plugin-catalog-v3.mjs';
+import { catalogLimit, validateCatalog } from '../server/plugin-catalog.mjs';
 
 const versionPattern = '(\\d+\\.\\d+\\.\\d+(?:-[\\da-zA-Z.-]+)?)';
 const releasePattern = new RegExp(`^release-${versionPattern}$`);
@@ -17,11 +19,7 @@ const workDirectories = new Set(['desktop-runtime', 'desktop-staging', 'electron
 const targetMetadata = new Set(['docs', 'README.md', 'README.zh-CN.md', 'app-icon.svg', 'LICENSE', 'runtime-report.json', 'SHA256SUMS']);
 const builderFiles = new Set(['builder-debug.yml', 'builder-effective-config.yaml', 'latest.yml', 'latest-mac.yml']);
 const nsisPayload = new RegExp(`^DevKit-${versionPattern}-x64\\.nsis\\.(?:7z|zip)$`, 'i');
-const releaseMetadata = new Set([...targetMetadata, 'ALL-SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS', 'release.json', 'project-server.json', 'project-server-verification.json', 'official-plugins.json']);
-function knownPackages(pluginIds) {
-  const officialPluginIds = pluginIds.filter(id => /^[a-z][a-z0-9-]{0,63}$/.test(id));
-  return officialPluginIds.length ? new RegExp(String.raw`^(${officialPluginIds.join('|')})-(?:([a-f0-9]{64})|([1-9]\d*\.\d+\.\d+))\.devkit-plugin$`) : /^(?!)/;
-}
+const releaseMetadata = new Set([...targetMetadata, 'ALL-SHA256SUMS', 'PROJECT-SERVER-SHA256SUMS', 'release.json', 'project-server.json', 'project-server-verification.json']);
 
 function compareNumeric(left, right) {
   const a = BigInt(left), b = BigInt(right);
@@ -54,9 +52,9 @@ function packageVersion(folder, name) {
   return folder === expected ? version : undefined;
 }
 
-function isReleaseOutput(entry, version, officialPluginPattern) {
+function isReleaseOutput(entry, version) {
   return entry.isFile() && (entry.name.match(packagePattern)?.[1] === version
-    || entry.name === `DevKit_ProjectCenter_${version}_node24.zip` || officialPluginPattern.test(entry.name))
+    || entry.name === `DevKit_ProjectCenter_${version}_node24.zip`)
     || entry.isDirectory() && /^DevKit-(win32|linux|darwin)-(x64|arm64)$/.test(entry.name);
 }
 
@@ -76,40 +74,55 @@ async function digest(filename) {
   return hash.digest('hex');
 }
 
-async function supersededPlugins(folder, files) {
+// Historical catalogs are user files. Only a verified V3 inventory can identify
+// generated packages, and the file itself must still match its signed content.
+async function inventory(folder, publicKey) {
+  const file = path.join(folder, libraryName);
+  try {
+    const info = await lstat(file);
+    if (info.isFile() && info.size <= catalogLimit) {
+      const source = JSON.parse(await readFile(file, 'utf8'));
+      return validateCatalog(source, publicKey);
+    }
+  } catch {
+    // A missing, unreadable or untrusted catalog never authorizes cleanup.
+  }
+  return [];
+}
+
+async function matchesPackage(folder, item) {
+  const file = path.join(folder, item.filename);
+  const info = await lstat(file);
+  return info.isFile() && info.size === item.size && await digest(file) === item.sha256;
+}
+
+async function supersededPlugins(folder, files, publicKey) {
   const names = new Set(files.filter(file => file.isFile()).map(file => file.name));
-  if (!names.has('official-plugins.json')) return [];
-  let catalog;
-  try { catalog = JSON.parse(await readFile(path.join(folder, 'official-plugins.json'), 'utf8')); }
-  catch (error) { if (error instanceof SyntaxError) return []; throw error; }
-  if (!Array.isArray(catalog?.plugins)) return [];
-  const officialPluginPattern = knownPackages(catalog.plugins.map(p=>p?.id).filter(Boolean));
+  if (!names.has(libraryName)) return [];
+  const current = new Map((await inventory(folder, publicKey)).map(item => [item.id, item]));
   const superseded = [];
   for (const name of names) {
-    const match = officialPluginPattern.exec(name);
-    // Only legacy filenames carry a verifiable digest for the old file.
-    if (!match?.[2]) continue;
-    const [, id, previousHash] = match;
-    const current = catalog.plugins.find(item => item?.id === id);
-    const next = officialPluginPattern.exec(current?.filename);
-    if (next?.[1] !== id || !/^[a-f0-9]{64}$/.test(current.sha256) || !names.has(current.filename) ||
-        (next[2] ? next[2] !== current.sha256 : next[3] !== current.version) || current.filename === name) continue;
-    if (await digest(path.join(folder, current.filename)) === current.sha256 && await digest(path.join(folder, name)) === previousHash) superseded.push(path.join(folder, name));
+    // Old hash-named packages are safe to discard only alongside a verified replacement.
+    const match = /^([a-z][a-z0-9-]{0,63})-([a-f0-9]{64})\.devkit-plugin$/.exec(name);
+    if (!match) continue;
+    const item = current.get(match[1]);
+    if (item && names.has(item.filename) && await matchesPackage(folder, item) &&
+        await digest(path.join(folder, name)) === match[2]) superseded.push(path.join(folder, name));
   }
   return superseded;
 }
 
-async function containsPortableData(filename) {
+export async function containsPortableData(filename, packages = new Set()) {
   const entries = await readdir(filename, { withFileTypes: true, recursive: true });
-  return entries.some(entry => !entry.isFile() && ['configs', 'data', 'official-plugins'].includes(entry.name.toLowerCase()));
+  return entries.some(entry => {
+    if (entry.isFile() && entry.parentPath === filename && packages.has(entry.name)) return false;
+    return isPluginData(entry.name) || (!entry.isFile() && ['configs', 'data'].includes(entry.name.toLowerCase()));
+  });
 }
 
-export async function cleanArtifacts({ directory = root, includeWork = false, deduplicate = false, dryRun = false, pluginIds = [] } = {}) {
+export async function cleanArtifacts({ directory = root, includeWork = false, deduplicate = false, dryRun = false, publicKey } = {}) {
   const project = await realpath(directory);
-  // Cleanup never infers ownership from a filename alone. Old builds may
-  // have a verified local catalog. New builds do not require one.
-  const source = await maybeRead(path.join(project,'official-plugins.json'));
-  const officialPluginPattern = knownPackages(source ? validateCatalog(JSON.parse(source)).map(p=>p.id) : pluginIds);
+  const known = new Map((await inventory(project, publicKey)).map(item => [item.filename, item]));
   const base = path.join(project, 'artifacts');
   const info = await lstat(base).catch(error => { if (error.code !== 'ENOENT') throw error; });
   if (!info) return { kept: [], removed: [], protectedPaths: [] };
@@ -122,11 +135,11 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
 
   const removed = [];
   const protectedPaths = [];
-  async function remove(filename, protectPortableData = false) {
+  async function remove(filename, protectPortableData = false, packages) {
     const entry = await lstat(filename).catch(error => { if (error.code !== 'ENOENT') throw error; });
     if (!entry || entry.isSymbolicLink()) return;
     await inside(filename);
-    if (protectPortableData && entry.isDirectory() && await containsPortableData(filename)) {
+    if (protectPortableData && entry.isDirectory() && await containsPortableData(filename, packages)) {
       protectedPaths.push(path.relative(project, filename));
       return;
     }
@@ -144,8 +157,13 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
     if (version) {
       await inside(filename);
       const files = await readdir(filename, { withFileTypes: true });
-      if (files.some(item => isReleaseOutput(item, version, officialPluginPattern))) versions.add(version);
-      releases.set(entry.name, { version, files });
+      const packages = new Set();
+      for (const file of files) {
+        const item = known.get(file.name);
+        if (file.isFile() && item && await matchesPackage(filename, item)) packages.add(file.name);
+      }
+      if (files.some(item => isReleaseOutput(item, version))) versions.add(version);
+      releases.set(entry.name, { version, files, packages });
     } else if (targetPattern.test(entry.name)) {
       await inside(filename);
       const files = await readdir(filename, { withFileTypes: true });
@@ -156,12 +174,12 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
   }
 
   const kept = [...versions].sort((left, right) => compareVersions(right, left)).slice(0, 2);
-  for (const [name, { version, files }] of releases) {
+  for (const [name, { version, files, packages }] of releases) {
     if (kept.includes(version)) {
-      for (const filename of await supersededPlugins(path.join(base, name), files)) await remove(filename);
+      for (const filename of await supersededPlugins(path.join(base, name), files, publicKey)) await remove(filename);
       continue;
     }
-    if (files.every(item => isReleaseOutput(item, version, officialPluginPattern) || isReleaseMetadata(item, version))) await remove(path.join(base, name), true);
+    if (files.every(item => packages.has(item.name) || isReleaseOutput(item, version) || isReleaseMetadata(item, version))) await remove(path.join(base, name), true, packages);
     else protectedPaths.push(path.relative(project, path.join(base, name)));
   }
 
@@ -215,7 +233,8 @@ export async function cleanArtifacts({ directory = root, includeWork = false, de
       const folder = path.join(base, fixtures.name);
       await inside(folder);
       for (const file of await readdir(folder, { withFileTypes:true })) {
-        if (file.isFile() && officialPluginPattern.test(file.name)) await remove(path.join(folder, file.name));
+        const item = known.get(file.name);
+        if (file.isFile() && item && await matchesPackage(folder, item)) await remove(path.join(folder, file.name));
       }
     }
     for (const entry of entries) {

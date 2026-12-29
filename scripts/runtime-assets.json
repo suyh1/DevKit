@@ -1,5 +1,17 @@
 {
   "desktopCommand": "check-offline.mjs",
+  "pluginData": [
+    "official-plugins",
+    "official-plugins.json",
+    "catalog.json",
+    "plugin-catalog-v3.json",
+    "catalog-v3.json",
+    "catalog-head.json",
+    ".catalog-head.json",
+    ".catalogs",
+    "catalog-candidate.json",
+    "dev-plugins.json"
+  ],
   "sources": [
     "server/api-sharing-view.mjs",
     "server/api-workspace.mjs",

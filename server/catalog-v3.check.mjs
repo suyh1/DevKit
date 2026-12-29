@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {fixtureCatalog, publicKey as fixtureKey, signedCatalog} from '../scripts/plugin-fixture.mjs';
+import {validateCatalog} from './plugin-catalog.mjs';
 import {generateKeyPairSync} from 'node:crypto';
 import {buildSnapshot, fetchSnapshot, snapshotFiles, verifyCatalog, sealCatalog, objectUrl, limits} from '../shared/plugin-catalog-v3.mjs';
 
@@ -30,4 +32,10 @@ test('receipts isolate logical groups and are bounded independently of market si
   assert.throws(()=>verifyCatalog({...receipt,signature:receipt.signature+'extra'},publicKey),/签名/);
   assert.throws(()=>verifyCatalog({...receipt,plugins:receipt.plugins.slice(1)},publicKey),/签名/);
   assert.throws(()=>sealCatalog([{...plugins[0],description:'大'.repeat(limits.receipt)}],privateKey),/大小/);
+});
+
+test('different packages cannot share an offline lookup digest',()=>{
+  const [one,two] = validateCatalog(fixtureCatalog(),fixtureKey);
+  const bad = JSON.parse(signedCatalog(one,{...two,sha256:one.sha256}));
+  assert.throws(()=>validateCatalog(bad,fixtureKey),/重复使用同一包摘要/);
 });

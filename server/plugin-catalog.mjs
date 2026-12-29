@@ -144,8 +144,11 @@ export function catalogInventory(proof, publicKey = catalogKey) {
   validateVariants(plugins);
   if (plugins.some(p => p.publisher !== 'suyh1')) throw Error('签名发布者不匹配。');
   const ids = new Set();
-  const claims = new Set();
+  const claims = new Set(), archives = new Set();
   for (const item of plugins) {
+    // Offline and LAN files are looked up by digest before their ID is known.
+    if (archives.has(item.sha256)) throw Error('官方插件清单重复使用同一包摘要。');
+    archives.add(item.sha256);
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(item.id) || ids.has(item.id) ||
         /^(catalog|catalog-v3|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(item.id) ||
         !['kind','icon','categoryName','categoryEn','nameEn','capability'].every(key => typeof item[key] === 'string' && item[key].length > 0) ||
