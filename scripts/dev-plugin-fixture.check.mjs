@@ -23,7 +23,7 @@ async function fixture(t) {
   });
   const buildDir = path.join(sessionDir, '源代码构建');
   await mkdir(buildDir);
-  const catalog = (plugins, schema = 2) => writeFile(path.join(buildDir, 'dev-plugins.json'), JSON.stringify({ schema, plugins }));
+  const catalog = (plugins, schema = 3) => writeFile(path.join(buildDir, 'dev-plugins.json'), JSON.stringify({ schema, type:'development', plugins }));
   async function pack(manifest, members) {
     const files = members.map(m=>Array.isArray(m)?m[0]:m);
     manifest.assets = {files,web:files.filter(name=>name==='ui.css')};
@@ -64,7 +64,7 @@ test('each session imports a private copy with fresh keys and no release or netw
     const signed = JSON.parse(await readFile(result.catalogFile, 'utf8'));
     assert.throws(() => validateCatalog(signed), /签名/);
     const entries = validateCatalog(signed, result.publicKey);
-    assert.deepEqual(entries.find(item => item.id === 'panel'), baseline.plugins.find(item => item.id === 'panel'));
+    assert.deepEqual(entries.find(item => item.id === 'panel'), validateCatalog(baseline,publicKey).find(item => item.id === 'panel'));
     await assert.rejects(store.install('panel'), /网络下载/);
     await assert.rejects(prepare(['echo', 'duo']), { code: 'EEXIST' });
     await writeFile(path.join(buildDir, echo.filename), 'another build');
@@ -167,21 +167,21 @@ test('unmodified release contracts register new signed workers, styled panels an
   assert.equal(supportedPluginFor(upper, 'win32-x64'), true);
   assert.equal(supportedPluginFor(panel, 'win32-x64'), true);
   assert.equal(supportedPluginFor(echo, 'win32-x64'), true);
-  await assert.rejects(readFile(path.join(result.staging,'official-plugins.json')),{code:'ENOENT'});
+  await assert.rejects(readFile(path.join(result.staging,'plugin-catalog-v3.json')),{code:'ENOENT'});
   assert.notDeepEqual(JSON.parse(await readFile(result.catalogFile,'utf8')),baseline);
 });
 
 test('installed metadata, styles and ownership follow a new panel across independent releases', async t => {
   const { pack, buildDir, sessionDir } = await fixture(t);
   const catalogFile = path.join(sessionDir, 'base.json');
-  await writeFile(catalogFile, signedCatalog(baseline.plugins[0]));
+  await writeFile(catalogFile, signedCatalog(validateCatalog(baseline,publicKey)[0]));
   const options = { catalogFile, publicKey, directory: path.join(sessionDir, 'isolated') };
   const store = createOfficialPluginStore(options);
   const install = async (id, version, label, files) => {
     const entry = { group: 'workspaces', id: 'external-slot', commands: [label] };
     const item = await pack(pluginManifest('panel', version, { id, desktop: [entry],
       contributes: { workspaces: [entry.id] } }), files);
-    await writeFile(path.join(buildDir, 'official-plugins.json'), signedCatalog(item));
+    await writeFile(path.join(buildDir, 'plugin-catalog-v3.json'), signedCatalog(item));
     await store.importFile(path.join(buildDir, item.filename));
   };
   const id = 'independent';
@@ -234,7 +234,7 @@ test('development signing verifies full routes for two same-named tools and a ne
 test('logical multi-platform IDs require every target and install one local driver and all remote runtimes', async t => {
   const { pack, catalog, prepare } = await fixture(t);
   const targets = [];
-  for (const item of baseline.plugins.filter(p => ['driver', 'runtime'].includes(p.kind))) {
+  for (const item of validateCatalog(baseline,publicKey).filter(p => ['driver', 'runtime'].includes(p.kind))) {
     const files = item.kind === 'runtime' ? ['runtime.gz'] : ['server/driver.mjs', 'server/serial.cjs', 'server/binding.node'];
     if (item.kind === 'driver' && item.id.includes('-linux-')) files.push('server/binding-musl.node');
     targets.push(await pack(pluginManifest(item.id, item.version), files));
@@ -254,7 +254,7 @@ test('logical multi-platform IDs require every target and install one local driv
 test('a signed service can add a private backend, rotate, and retire without a host registration', async t => {
   const { pack, buildDir, sessionDir } = await fixture(t);
   const catalogFile = path.join(sessionDir, 'base.json');
-  await writeFile(catalogFile, signedCatalog(baseline.plugins[0]));
+  await writeFile(catalogFile, signedCatalog(validateCatalog(baseline,publicKey)[0]));
   const store = createOfficialPluginStore({ catalogFile, publicKey, directory: path.join(sessionDir, 'isolated') });
   const section = 'custom-panel', id = 'dynamic-test';
   const events = async () => (await readFile(path.join(sessionDir, 'lifecycle.log'), 'utf8')).trim().split(',').filter(Boolean);
@@ -273,7 +273,7 @@ test('a signed service can add a private backend, rotate, and retire without a h
       actions: [{ entry: 'workspaces/' + section, id: 'get', permission: 'view', surfaces: ['service', 'desktop'],
         maxBytes: 64, scope: 'shared', write: false }],
       service: { version: 1, digest } }), ['ui.js', ['server/service.mjs', corrupt ? source + ' ' : source]]);
-    await writeFile(path.join(buildDir, 'official-plugins.json'), signedCatalog(item));
+    await writeFile(path.join(buildDir, 'plugin-catalog-v3.json'), signedCatalog(item));
     await store.importFile(path.join(buildDir, item.filename));
   }
   // Use a second reader with notifications suppressed to exercise synchronous

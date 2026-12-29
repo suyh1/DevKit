@@ -59,7 +59,7 @@ test('an isolated catalog is signed and covers every supported target', async ()
     for (const kind of ['driver','tool','workspace','enhancement','renderer','protocol'])
       assert.ok(supported.some(p=>p.kind===kind),target+' missing '+kind);
   }
-  doc.plugins[0].version = '99.0.0';
+  doc.receipts[0].plugins[0].version = '99.0.0';
   assert.throws(() => validateCatalog(doc,publicKey), /签名/);
 });
 

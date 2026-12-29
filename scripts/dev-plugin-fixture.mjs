@@ -11,7 +11,7 @@ import { desktopOwner } from '../shared/workspace-plugins.mjs';
 const platform = process.platform + '-' + process.arch;
 const validName = name => typeof name === 'string' && name.length <= 64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name);
 function selectPackages(ids, catalog, official) {
-  if (catalog?.schema !== 2 || !Array.isArray(catalog.plugins) || Object.hasOwn(catalog, 'signature'))
+  if (catalog?.schema !== 3 || catalog.type !== 'development' || !Array.isArray(catalog.plugins) || Object.hasOwn(catalog, 'signature'))
     throw new Error('需要开发构建生成的 dev-plugins.json。');
   const logical = new Map();
   const requiredTargets = [...official.values()].filter(item => !item.platforms.includes('all'));
@@ -72,7 +72,7 @@ export async function prepareDevPlugins({ buildDir, sessionDir, ids, loadHost, r
     throw new Error('开发插件只能安装到独立的临时会话目录。');
   const packagesDir = path.join(session, 'packages'), userData = path.join(session, 'profile');
   const directory = path.join(userData, 'official-plugins');
-  const catalogFile = path.join(packagesDir, 'official-plugins.json');
+  const catalogFile = path.join(packagesDir, 'plugin-catalog-v3.json');
   const data = await readRegular(path.join(buildDir, 'dev-plugins.json'), catalogLimit);
   const allPackages = selectPackages(ids, JSON.parse(data.toString('utf8')),official);
   checkOwnership(allPackages,official);

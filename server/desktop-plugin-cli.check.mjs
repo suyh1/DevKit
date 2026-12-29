@@ -1,4 +1,7 @@
 import { pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
+import { onlineFixture } from '../scripts/sign-fixture.mjs';
+import { libraryName } from '../shared/plugin-catalog-v3.mjs';
+import { pluginBase } from './plugin-catalog.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -22,7 +25,7 @@ async function fixture(t) {
   for (const name of ['desktop-plugin-cli', 'desktop-plugin-directory', 'plugin-commands', 'official-plugins', 'offline-plugins', 'plugin-download',
     'plugin-library-http', 'http-listener', 'atomic-file', 'project-lock'])
     await cp(new URL('./' + name + '.mjs', import.meta.url), path.join(bin, name + '.mjs'));
-  for (const name of ['plugin-library-address', 'workspace-plugins', 'plugin-contract-v2', 'sharing'])
+  for (const name of ['plugin-library-address', 'workspace-plugins', 'plugin-contract-v2', 'plugin-catalog-v3', 'sharing'])
     await cp(new URL('../shared/' + name + '.mjs', import.meta.url), path.join(root, 'shared', name + '.mjs'));
   const module = await readFile(new URL('./plugin-catalog.mjs', import.meta.url), 'utf8');
   await writeFile(path.join(bin, 'plugin-catalog.mjs'), module.replace(/-----BEGIN PUBLIC KEY-----[^]+?-----END PUBLIC KEY-----/, publicKey.trim()));
@@ -38,11 +41,12 @@ async function fixture(t) {
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const filename = 'sketch-1.1.0.devkit-plugin';
-  const url = 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/' + filename;
-  const catalogFile = path.join(root, 'official-plugins.json');
-  await writeFile(catalogFile, signedCatalog({ ...manifest, filename, sha256, size: bytes.length, url }));
-  await mkdir(directory,{recursive:true});
-  await cp(catalogFile,path.join(directory,'catalog.json'));
+  const item = { ...manifest, filename, sha256, size: bytes.length, url: pluginBase + filename };
+  const catalogFile = path.join(root, libraryName);
+  const [receipt] = JSON.parse(signedCatalog(item)).receipts;
+  await writeFile(catalogFile, JSON.stringify(receipt));
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, 'catalog-v3.json'), JSON.stringify(onlineFixture([item]).snapshot));
   const offline = '本地 插件.devkit-plugin';
   await writeFile(path.join(root, offline), bytes);
   const cli = path.join(bin, 'desktop-plugin-cli.mjs');
@@ -59,10 +63,14 @@ test('a separate desktop CLI and live workbench share the installation directory
   await assert.rejects(run('install'), { code: 1 });
   await assert.rejects(run('enable', 'nonexistent'), { code: 1 });
   await assert.rejects(run('uninstall', 'sketch', 'extra'), { code: 1 });
-  assert.equal(JSON.parse((await run('list', '--json')).stdout)[0].status, 'available');
+  const remote = JSON.parse((await run('list', '--json')).stdout);
+  assert.deepEqual(remote.map(row => row.id), ['sketch']);
+  assert.equal(remote[0].status, 'available');
   const observed = Promise.withResolvers();
   t.after(host.onChange(() => { if (host.has('sketch')) observed.resolve(); }));
   await run('import', offline);
+  const installed = JSON.parse(await readFile(path.join(directory, 'sketch.json')));
+  assert.deepEqual(installed.proof, JSON.parse(await readFile(catalogFile)));
   const timeout = setTimeout(() => observed.reject(new Error('Host missed the external install')), 5000);
   try { await observed.promise; } finally { clearTimeout(timeout); }
   assert.equal(await readFile(host.file('sketch', 'sketch.min.js'), 'utf8'), '/* verified module */');

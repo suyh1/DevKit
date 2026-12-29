@@ -1,21 +1,20 @@
 import { adapterTypes, matchesAdapter, serviceActions, entryKey, validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
 import { desktopOwner } from '../shared/workspace-plugins.mjs';
-import { verify } from 'node:crypto';
+import { limits, verifyCatalog } from '../shared/plugin-catalog-v3.mjs';
+export { catalogUrl } from '../shared/plugin-catalog-v3.mjs';
 import { isDeepStrictEqual } from 'node:util';
 
 const releases = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
-export const pluginBase = releases + 'official-plugins/';
-export const catalogUrl = releases + 'plugin-catalog-v2/official-plugins.json';
+export const pluginBase = releases + 'plugins-20000101-000000000000/';
 export const catalogKey = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAoFU87W15BSmNPTB6nzsugq95YL1atIhybEJ35zyFWn8=
 -----END PUBLIC KEY-----
 `;
 export const archiveLimit = 80 * 1024 * 1024;
-export const catalogLimit = 256 * 1024;
+export const catalogLimit = limits.total;
 const semver = /^[1-9]\d{0,7}\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/;
 const hash = /^[0-9a-f]{64}$/;
 function officialPackageUrl(url, filename) {
-  if (url === pluginBase + filename) return true;
   if (typeof url !== 'string' || !url.startsWith(releases)) return false;
   // Compare the signed string directly. URL normalization could hide extra path components.
   const [tag, file, extra] = url.slice(releases.length).split('/', 3);
@@ -123,48 +122,32 @@ export function supportedPluginFor(item, platform, reference = []) {
   return false;
 }
 
-export const legacyNotice = '旧版插件无法在此版本运行。请更新插件和配套签名清单后重试。';
-
-function authenticate({ schema, plugins, signature }, publicKey) {
-  if (![1,2].includes(schema) || !Array.isArray(plugins) || !plugins.length || typeof signature !== 'string' ||
-      !verify(null, Buffer.from(JSON.stringify({ schema, plugins })), publicKey, Buffer.from(signature, 'base64')))
-    throw new Error('官方插件清单签名无效。');
-  if (Buffer.byteLength(JSON.stringify({schema,plugins,signature})) > catalogLimit) throw Error('插件目录超出大小限制。');
-}
-
-// Only inventory and file diagnostics need historical labels. Do not return any
-// URL, entry point, capability, permission or signed proof for these records.
-export function catalogInventory(proof, publicKey = catalogKey) {
-  if (proof.schema !== 1) {
-    validateCatalog(proof, publicKey);
-    return proof;
+// Validate the combined view: page boundaries must not conceal ownership
+// collisions. The original receipt is retained for independent local installs.
+const proofIndex = new WeakMap();
+export function receiptFor(inventory,item) {
+  if (!inventory) return;
+  let index = proofIndex.get(inventory);
+  if (!index) {
+    index = new Map();
+    for (const receipt of inventory.receipts) for (const row of receipt.plugins) index.set(row.id,receipt);
+    proofIndex.set(inventory,index);
   }
-  authenticate(proof, publicKey);
-  const ids = new Set();
-  const plugins = proof.plugins.map(({id,version,name,sha256,size,filename}) => {
-    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || ids.has(id) ||
-        /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id) ||
-        typeof name !== 'string' || typeof version !== 'string' || !semver.test(version) ||
-        typeof sha256 !== 'string' || !hash.test(sha256) || !Number.isSafeInteger(size) ||
-        size <= 0 || size > archiveLimit || filename !== id + '-' + version + '.devkit-plugin')
-      throw Error('官方插件清单格式无效。');
-    ids.add(id);
-    return {id,version,name,sha256,size,filename,legacy:true};
-  });
-  return {schema:1,plugins};
+  return index.get(item.id);
 }
 
 export function validateCatalog(proof, publicKey = catalogKey) {
-  authenticate(proof, publicKey);
-  if (proof.schema !== 2) throw Error(legacyNotice);
-  const {plugins} = proof;
+  return catalogInventory(proof, publicKey).plugins;
+}
+export function catalogInventory(proof, publicKey = catalogKey) {
+  const {plugins,receipts} = verifyCatalog(proof, publicKey);
   validateVariants(plugins);
   if (plugins.some(p => p.publisher !== 'suyh1')) throw Error('签名发布者不匹配。');
   const ids = new Set();
   const claims = new Set();
   for (const item of plugins) {
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(item.id) || ids.has(item.id) ||
-        /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(item.id) ||
+        /^(catalog|catalog-v3|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(item.id) ||
         !['kind','icon','categoryName','categoryEn','nameEn','capability'].every(key => typeof item[key] === 'string' && item[key].length > 0) ||
         !Array.isArray(item.platforms) || !item.platforms.every(p => ['all','linux-arm64','linux-x64','win32-x64','darwin-arm64'].includes(p)) || !semver.test(item.version) ||
         !Number.isInteger(item.apiVersion) || !hash.test(item.sha256) ||
@@ -184,7 +167,36 @@ export function validateCatalog(proof, publicKey = catalogKey) {
     }
     ids.add(item.id);
   }
-  return plugins;
+  if (proof.type === 'snapshot') {
+    // The order of hash buckets is unrelated to capabilities. Resolve the
+    // full graph separately for each platform before exposing a snapshot.
+    const providers = new Map();
+    for (const item of plugins) for (const offer of item.provides ?? []) {
+      if (!providers.has(offer.id)) providers.set(offer.id,[]);
+      providers.get(offer.id).push([item,offer.version]);
+    }
+    const sorted = new Set(), visiting = new Set();
+    function visit(item) {
+      if (sorted.has(item)) return;
+      if (visiting.has(item)) throw Error('插件目录存在循环依赖。');
+      visiting.add(item);
+      for (const rule of item.requires ?? []) if (!rule.optional) {
+        const candidates = providers.get(rule.id) ?? [];
+        const platforms = item.platforms.includes('all') ? ['linux-arm64','linux-x64','win32-x64','darwin-arm64'] : item.platforms;
+        for (const platform of platforms) {
+          const matches = candidates.filter(([row,v])=>v>=rule.min && v<=rule.max &&
+            (row.platforms.includes('all') || row.platforms.includes(platform)));
+          if (matches.length!==1) throw Error('插件依赖缺失或有冲突：'+rule.id);
+          visit(matches[0][0]);
+        }
+      }
+      visiting.delete(item);
+      sorted.add(item);
+    }
+    for (const item of plugins) visit(item);
+    plugins.splice(0,plugins.length,...sorted);
+  }
+  return { plugins, receipts, source:proof };
 }
 
 export async function fetchBytes(fetcher, url, limit, timeout) {

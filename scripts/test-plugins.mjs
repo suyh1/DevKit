@@ -1,4 +1,4 @@
-// Sign only trusted local V2 builds for this test process. A disposable store
+// Sign only trusted local V3 builds for this test process. A disposable store
 // receives its own proof. Never write test keys to a production path.
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -8,9 +8,9 @@ import { supportedPlugin, validateCatalog } from '../server/plugin-catalog.mjs';
 import { publicKey, signedCatalog } from './sign-fixture.mjs';
 
 export const packagesDir = path.resolve(process.env.DEVKIT_PLUGINS_REPO || path.join(import.meta.dirname,'../../DevKit-Plugins'), 'dist');
-const candidate = JSON.parse(await readFile(path.join(packagesDir,'official-plugins.json')));
-if (candidate.schema !== 2 || Object.hasOwn(candidate, 'signature'))
-  throw Error('Build V2 development packages first with npm run build in DevKit-Plugins.');
+const candidate = JSON.parse(await readFile(path.join(packagesDir,'catalog-candidate.json')));
+if (candidate.schema !== 3 || candidate.type !== 'candidate' || Object.hasOwn(candidate, 'signature'))
+  throw Error('Build V3 development packages first with npm run build in DevKit-Plugins.');
 export const signed = signedCatalog(...candidate.plugins);
 export const catalog = validateCatalog(JSON.parse(signed),publicKey);
 export async function fixtureOptions(folder) {
@@ -35,3 +35,4 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       console.log(await testPackage(item.id));
   }
 }
+export { onlineFixture } from './sign-fixture.mjs';

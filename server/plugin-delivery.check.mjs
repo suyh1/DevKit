@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import {createHash} from 'node:crypto';
-import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { createOfficialPluginStore } from './official-plugins.mjs';
-import { supportedPluginFor as supports, validateCatalog, catalogUrl } from './plugin-catalog.mjs';
+import { supportedPluginFor as supports, validateCatalog } from './plugin-catalog.mjs';
+import { onlineFixture } from '../scripts/sign-fixture.mjs';
+import { libraryName } from '../shared/plugin-catalog-v3.mjs';
 import { fixtureCatalog, publicKey, signedCatalog, pluginManifest } from '../scripts/plugin-fixture.mjs';
 
 const catalog = validateCatalog(fixtureCatalog(),publicKey);
@@ -49,7 +51,7 @@ test('tools, workspaces and local drivers install from independent signed source
   const root = await mkdtemp(path.join(tmpdir(),'devkit-signed-adapters-'));
   t.after(async () => { assert.equal(path.dirname(root),tmpdir()); await rm(root,{force:true,recursive:true,maxRetries:3}); });
   const files = new Map(), selected=[];
-  for (const row of catalog.filter(item=>supportedPlugin(item) && item.apiVersion>=3)) {
+  for (const row of catalog.filter(item => item.apiVersion >= 3)) {
     const zip=new JSZip();
     zip.file('plugin.json',JSON.stringify(pluginManifest(row.id,row.version)));
     const entry={driver:'server/driver.mjs',protocol:'server/driver.mjs',tool:'tool.js',workspace:'ui.js'}[row.kind];
@@ -58,33 +60,46 @@ test('tools, workspaces and local drivers install from independent signed source
     files.set(row.id,bytes);
     selected.push({...row,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
   }
-  assert.ok(selected.length>0);
-  const signed=signedCatalog(...selected), catalogFile=path.join(root,'catalog.json');
-  await writeFile(catalogFile,signed);
-  const offlineFolder = path.join(root,'media');
+  const compatible = selected.filter(supportedPlugin);
+  assert.equal(compatible.filter(item => item.kind === 'driver').length, 1);
+  assert.equal(selected.filter(item => item.kind === 'driver').length, targets.length);
+  const offlineFolder = path.join(root, 'media');
   await mkdir(offlineFolder);
-  const offline = createOfficialPluginStore({catalogFile,publicKey,directory:path.join(root,'offline'),fetchPackage:() => assert.fail('offline network access')});
+  const library = JSON.parse(signedCatalog(...selected));
+  await writeFile(path.join(offlineFolder, libraryName), JSON.stringify(library));
+  const offline = createOfficialPluginStore({publicKey,directory:path.join(root,'offline'),fetchPackage:() => assert.fail('offline network access')});
   await offline.setOfflineFolder(offlineFolder);
-  const online = createOfficialPluginStore({catalogFile,publicKey,directory:path.join(root,'online'),
+  const { files: objects } = onlineFixture(selected);
+  const online = createOfficialPluginStore({publicKey,directory:path.join(root,'online'),
     fetchPackage:async url => {
-      if (url === catalogUrl) return new Response(signed);
+      if (objects.has(url)) return new Response(objects.get(url));
       const item = selected.find(row => row.url === url);
+      assert.ok(item, url);
       return new Response(files.get(item.id));
     },
   });
+  async function checkReceipt(store, item) {
+    const record = JSON.parse(await readFile(path.join(store.directory, item.id + '.json')));
+    const receipt = library.receipts.find(value => value.plugins.some(entry => entry.id === item.id));
+    assert.deepEqual(record.proof, receipt);
+    const variants = selected.filter(row => row.logicalId === item.logicalId);
+    assert.deepEqual(validateCatalog(record.proof, publicKey), variants);
+  }
   const remote = await online.check();
-  for (const item of selected) {
+  for (const item of selected) await writeFile(path.join(offlineFolder,item.filename),files.get(item.id));
+  for (const item of compatible) {
     assert.ok(remote.some(row => row.online && row.id === item.id));
-    await writeFile(path.join(offlineFolder,item.filename),files.get(item.id));
     await online.install(item.id,false,true);
     assert.equal(online.current(item.id).sha256,item.sha256);
+    await checkReceipt(online, item);
   }
   const local = (await offline.scanOffline()).packages.map(row => row.plugin);
-  assert.deepEqual(local.map(item => item.id).sort(),selected.map(item => item.id).sort());
+  assert.deepEqual(local.map(item => item.id).sort(),compatible.map(item => item.id).sort());
   for (const item of local) {
     const {id} = item;
     await offline.installOffline(id,item.sha256,item.filename);
     assert.equal(offline.current(id).sha256,item.sha256);
+    await checkReceipt(offline, item);
     assert.throws(() => offline.publicFile(id,'server/driver.mjs'));
     assert.throws(() => offline.publicFile(id,'plugin.json'));
     await offline.change(id,'disable');

@@ -1,10 +1,10 @@
-import { fixtureCatalog, historicalCatalog, pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
+import { fixtureCatalog, pluginManifest, publicKey, signedCatalog } from '../scripts/plugin-fixture.mjs';
+import { onlineFixture } from '../scripts/sign-fixture.mjs';
+import { libraryName } from '../shared/plugin-catalog-v3.mjs';
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import http from 'node:http';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { listen, closeListener } from './http-listener.mjs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -17,146 +17,169 @@ import { catalogUrl, pluginBase, supportedPlugin, supportedPluginFor, validateCa
 import { runtimeInfo } from './ssh-node-runtimes.mjs';
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 
-// Recreate an actual pre-V2 installation, including its manifest and extraction hashes.
-// Production keys, remote assets and a pre-existing profile are never needed.
-async function historicalFixture(t) {
-  const root = await mkdtemp(path.join(tmpdir(), 'devkit-v1-'));
-  t.after(() => rm(root, {recursive:true, force:true, maxRetries:3}));
-  const keys = generateKeyPairSync('ed25519');
-  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-  const id = 'sample-editor', media = path.join(root,'media');
-  await mkdir(media);
-  const signCatalog = (schema, row) => {
-    const data = {schema,plugins:[row]};
-    return {...data, signature:sign(null,Buffer.from(JSON.stringify(data)),keys.privateKey).toString('base64')};
-  };
-  async function pack(schema) {
-    const version = schema + '.0.0';
-    const manifest = {id,version,name:'Sample',nameEn:'Sample',description:'fixture',icon:'test',
-      kind:'tool',apiVersion:3,capability:adapterTypes.worker,categoryName:'示例',categoryEn:'Example',
-      platforms:['all'],contributes:{tools:['inspect']},tools:['inspect'],category:'sample'};
-    if (schema === 2) Object.assign(manifest,{format:2,publisher:'suyh1',logicalId:id,
-      category:'sample.edit',taxonomyVersion:'1.0',domains:['sample'],outcome:'Edit text',
-      primaryEntry:'tools/inspect',assets:{files:['tool.js'],web:[]}});
-    const zip = new JSZip(), files = {}, contents = {'plugin.json':JSON.stringify(manifest),'tool.js':'// version ' + version};
-    for (const [name,text] of Object.entries(contents)) {
-      zip.file(name,text);
-      files[name] = {sha256:digest(text),size:Buffer.byteLength(text)};
-    }
-    const bytes = await zip.generateAsync({type:'nodebuffer'});
-    const sha256 = digest(bytes), filename = id + '-' + version + '.devkit-plugin';
-    const row = {...manifest,filename,url:pluginBase+filename,sha256,size:bytes.length};
-    const proof = signCatalog(schema,row);
-    return {row,proof,contents,bytes,record:{proof,files,sha256,status:'enabled'}};
-  }
-  const old = await pack(1), next = await pack(2);
-  const archive = path.join(media,old.row.filename), catalogFile = path.join(media,'official-plugins.json');
-  await writeFile(catalogFile,JSON.stringify(old.proof));
-  await writeFile(archive,old.bytes);
-  const directory = path.join(root,'profile'), marker = path.join(directory,id+'.json');
-  const options = {directory,publicKey:keys.publicKey,fetchPackage:() => assert.fail('unexpected network access')};
-  const open = extra => createOfficialPluginStore({...options,...extra});
-  return {root,media,id,old,next,archive,catalogFile,open,marker,directory,signCatalog,key:keys.publicKey};
-}
+const receipt = item => JSON.parse(signedCatalog(item)).receipts[0];
 
-const requiresUpdate = /旧版.*更新/;
-test('authenticate old catalogs before rejecting them on every platform and at both import endpoints', async t => {
-  const {old,key,open,catalogFile,archive,signCatalog,next} = await historicalFixture(t);
-  assert.throws(() => validateCatalog({...old.proof,plugins:[next.row]},key), /签名无效/);
-  assert.throws(() => validateCatalog(old.proof,key), requiresUpdate);
-  assert.throws(() => validateCatalog(signCatalog(1,next.row),key), requiresUpdate);
-  assert.throws(() => validateCatalog(signCatalog(2,old.row),key));
-  for (const platform of ['win32-x64','linux-x64','linux-arm64','darwin-arm64']) {
-    assert.equal(supportedPluginFor(old.row,platform),false);
-    assert.equal(supportedPluginFor(next.row,platform),true);
+test('only authenticated V3 receipts can authorize preview, import and CLI installation', async t => {
+  const { first, proof, directory } = await offlineFixture(t);
+  const open = () => createOfficialPluginStore({ directory, publicKey, fetchPackage: () => assert.fail('unexpected network access') });
+  const trusted = receipt(first.item);
+  const forged = structuredClone(trusted);
+  forged.plugins[0].name = 'Do not accept';
+  assert.throws(() => validateCatalog(forged, publicKey), /签名/);
+  for (const platform of ['win32-x64', 'linux-x64', 'linux-arm64', 'darwin-arm64']) {
+    assert.equal(supportedPluginFor({ ...first.item, format: 0 }, platform), false);
+    assert.equal(supportedPluginFor(first.item, platform), true);
   }
-  for (const store of [open(),open({catalogFile})]) {
-    await assert.rejects(store.previewImport(archive),requiresUpdate);
-    await assert.rejects(store.importFile(archive),requiresUpdate);
-    await assert.rejects(runPluginCommand(store,['import',archive]),requiresUpdate);
-    assert.deepEqual(store.snapshot().registry.tools,{});
-    assert.equal(store.has(old.row.id),false);
-  }
-});
-
-test('old files cannot be activated from offline, cached, online or LAN catalogs', async t => {
-  const {open,media,directory,id,old} = await historicalFixture(t);
-  const {proof,row} = old;
-  await mkdir(directory);
-  await writeFile(path.join(directory,'catalog.json'),JSON.stringify(proof));
-  const store = open({fetchPackage:async url => {
-    assert.equal(url,catalogUrl);
-    return new Response(JSON.stringify(proof));
-  }});
-  assert.deepEqual(store.list(),[]);
-  await assert.rejects(store.check(),requiresUpdate);
-  await assert.rejects(store.install(id),requiresUpdate);
-  await store.setOfflineFolder(media);
-  const scan = await store.scanOffline();
-  assert.equal(scan.packages.length,1);
-  assert.equal(scan.packages[0].plugin,undefined);
-  assert.match(scan.packages[0].problem,requiresUpdate);
-  await assert.rejects(store.installOffline(id,row.sha256,row.filename),requiresUpdate);
-  assert.match(await runPluginCommand(store,['offline']),requiresUpdate);
-  const server = http.createServer((req,res) => {
-    assert.equal(req.url,'/v1/index.json');
-    res.setHeader('Content-Type','application/json');
-    res.end(JSON.stringify({schema:1,catalogs:[proof],hashes:[row.sha256]}));
-  });
-  await listen(server,0,'127.0.0.1');
-  t.after(()=>closeListener(server));
-  const address = 'http://127.0.0.1:' + server.address().port;
-  await assert.rejects(store.library.scan(address),requiresUpdate);
-  await assert.rejects(store.library.install({address,id,sha256:row.sha256}),/重新读取/);
-  assert.deepEqual(store.snapshot().revisions,{});
-});
-
-test('a complete old installation stays inert and never becomes a rollback or authorization source', async t => {
-  const {root,open,marker,directory,id,old,next,archive} = await historicalFixture(t);
-  const extracted = path.join(directory,id,old.row.sha256);
-  await mkdir(extracted,{recursive:true});
-  for (const [name,content] of Object.entries(old.contents)) await writeFile(path.join(extracted,name),content);
-  await writeFile(marker,JSON.stringify({...old.record,themeAccess:{sample:['portal']}}));
+  await writeFile(first.archive, first.bytes);
+  await writeFile(proof, JSON.stringify(forged));
   const store = open();
-  assert.equal(store.has(id),false);
-  assert.equal(store.list()[0].status,'incompatible');
-  assert.equal(store.list()[0].recordedVersion,old.row.version);
-  await assert.rejects(store.change(id,'enable'),requiresUpdate);
-  await assert.rejects(store.withPlugin(id,assert.fail),requiresUpdate);
-  await assert.rejects(store.invoke(id,'run',{}, {},assert.fail),requiresUpdate);
-  assert.throws(()=>store.publicFile(id,'tool.js'));
-  const file = path.join(root,next.row.filename);
-  await writeFile(file,next.bytes);
-  await writeFile(path.join(root,'official-plugins.json'),JSON.stringify(next.proof));
-  await store.importFile(file);
-  const current = JSON.parse(await readFile(marker));
-  assert.equal(current.themeAccess,undefined);
-  assert.equal(current.rollback,undefined);
-  assert.equal(store.current(id).sha256,next.row.sha256);
-  await assert.rejects(store.importFile(archive),requiresUpdate);
-  await assert.rejects(open({fetchPackage:async()=>new Response(JSON.stringify(old.proof))}).check(),requiresUpdate);
-  await mkdir(extracted,{recursive:true});
-  for (const [name,content] of Object.entries(old.contents)) await writeFile(path.join(extracted,name),content);
-  await writeFile(marker,JSON.stringify({...current,rollback:old.record}));
-  assert.equal(store.list()[0].rollbackVersion,undefined);
-  await assert.rejects(store.change(id,'rollback'),/回退/);
-  assert.equal(open().current(id).sha256,next.row.sha256);
-  await store.change(id,'uninstall');
-  assert.equal(open().has(id),false);
+  await assert.rejects(store.previewImport(first.archive), /签名/);
+  await assert.rejects(store.importFile(first.archive), /签名/);
+  await assert.rejects(runPluginCommand(store, ['import', first.archive]), /签名/);
+  assert.deepEqual(store.snapshot().registry.tools, {});
+  await writeFile(proof, JSON.stringify(trusted));
+  const selected = await store.previewImport(first.archive);
+  assert.equal(selected.sha256, first.item.sha256);
+  await store.importFile(first.archive, selected);
+  assert.deepEqual(JSON.parse(await readFile(path.join(directory, 'sketch.json'))).proof, trusted);
+  await rm(proof);
+  assert.equal(open().current('sketch').sha256, first.item.sha256);
 });
 
-test('signed catalogs allow only exact legacy and batch asset URLs in the official release repository', () => {
+test('online discovery verifies each page before atomically replacing a large cached snapshot', async t => {
+  const { directory, first } = await offlineFixture(t);
+  const rows = Array.from({ length: 64 }, (_, i) => {
+    const id = 'sample-' + i;
+    return {
+      ...first.item, id, logicalId: id, filename: id + '-1.1.0.devkit-plugin',
+      description: '示例'.repeat(800), sha256: createHash('sha256').update(id).digest('hex'),
+    };
+  });
+  const cached = onlineFixture([first.item], 7);
+  const next = onlineFixture([first.item, ...rows], 8, cached.snapshot);
+  const cacheFile = path.join(directory, 'catalog-v3.json');
+  assert.ok(Buffer.byteLength(JSON.stringify(next.snapshot)) > 256 * 1024);
+  assert.equal(next.snapshot.head.root.type, 'index');
+  let files = cached.files;
+  const requests = [];
+  const open = () => createOfficialPluginStore({ directory, publicKey, fetchPackage: async url => {
+    requests.push(url);
+    assert.ok(files.has(url), url);
+    return new Response(files.get(url));
+  } });
+  const store = open();
+  await store.check();
+  const preserved = await readFile(cacheFile);
+  assert.deepEqual(JSON.parse(preserved), JSON.parse(JSON.stringify(cached.snapshot)));
+  const page = [...next.files].find(([, body]) => JSON.parse(body).type === 'page');
+  assert.ok(page);
+  files = new Map(next.files);
+  files.set(page[0], Buffer.alloc(page[1].length));
+  await assert.rejects(store.check(), /分片|签名/);
+  assert.deepEqual(await readFile(cacheFile), preserved);
+  assert.deepEqual(open().list().map(row => row.id), ['sketch']);
+  files = next.files;
+  requests.length = 0;
+  assert.equal((await store.check()).length, rows.length + 1);
+  assert.equal(requests[0], catalogUrl);
+  assert.ok(requests.includes(page[0]));
+  assert.deepEqual(JSON.parse(await readFile(cacheFile)), JSON.parse(JSON.stringify(next.snapshot)));
+  assert.equal(open().list().length, rows.length + 1);
+
+  // Deduplicate concurrent checks, and fetch only the head when nothing changed.
+  requests.length = 0;
+  await Promise.all([store.check(), store.check()]);
+  assert.deepEqual(requests, [catalogUrl]);
+
+  // A single metadata update changes one bucket. All remaining page bytes
+  // should come from the authenticated cache, even after reopening the store.
+  const updated = { ...rows[0], version: '1.1.1', filename: 'sample-0-1.1.1.devkit-plugin',
+    sha256: createHash('sha256').update('updated').digest('hex') };
+  const delta = onlineFixture([first.item, updated, ...rows.slice(1)], 9, next.snapshot);
+  const changed = [...delta.files.keys()].filter(url => url === catalogUrl || !next.files.has(url));
+  assert.ok(changed.length > 1 && changed.length < delta.files.size);
+  files = delta.files;
+  requests.length = 0;
+  assert.equal((await open().check()).find(item => item.id === updated.id).version, updated.version);
+  assert.deepEqual(requests.sort(), changed.sort());
+
+  const current = await readFile(cacheFile);
+  files = onlineFixture([first.item], 9).files;
+  await assert.rejects(store.check(), /过期|冲突/);
+  assert.deepEqual(await readFile(cacheFile), current);
+  files = cached.files;
+  await assert.rejects(store.check(), /过期/);
+  assert.equal(open().list().length, rows.length + 1);
+  // Evicting the snapshot must not erase the last accepted signed sequence.
+  await rm(cacheFile);
+  await assert.rejects(open().check(), /过期/);
+  assert.deepEqual(open().list(), []);
+  files = delta.files;
+  assert.equal((await open().check()).length, rows.length + 1);
+});
+
+test('an offline library or receipt cannot masquerade as a cached snapshot or online head', async t => {
+  const { directory, first } = await offlineFixture(t);
+  await mkdir(directory);
+  for (const data of [receipt(first.item), JSON.parse(signedCatalog(first.item))]) {
+    const bytes = JSON.stringify(data);
+    await writeFile(path.join(directory, 'catalog-v3.json'), bytes);
+    const store = createOfficialPluginStore({ directory, publicKey, fetchPackage: async url => {
+      assert.equal(url, catalogUrl);
+      return new Response(bytes);
+    } });
+    assert.deepEqual(store.list(), []);
+    await assert.rejects(store.check(), /目录|清单/);
+    await assert.rejects(store.install(first.item.id), /未收录/);
+    assert.deepEqual(store.snapshot().revisions, {});
+  }
+});
+
+test('a damaged receipt cannot authorize a complete extraction or a rollback after repair', async t => {
+  const { store, first, directory, pack, proof, create } = await offlineFixture(t);
+  const { id } = first.item;
+  const marker = path.join(directory, id + '.json');
+  await writeFile(first.archive, first.bytes);
+  await store.importFile(first.archive);
+  const damaged = JSON.parse(await readFile(marker));
+  damaged.proof.plugins[0].description = 'tampered';
+  damaged.themeAccess = { sample: ['portal'] };
+  await writeFile(marker, JSON.stringify(damaged));
+  const host = create();
+  assert.equal(host.has(id), false);
+  assert.equal(host.list()[0].status, 'incompatible');
+  await assert.rejects(host.change(id, 'enable'));
+  await assert.rejects(host.withPlugin(id, assert.fail));
+  await assert.rejects(host.invoke(id, 'run', {}, {}, assert.fail));
+  assert.throws(() => host.publicFile(id, 'sketch.min.js'));
+  const next = await pack('1.1.1');
+  await writeFile(next.archive, next.bytes);
+  await writeFile(proof, signedCatalog(next.item));
+  await host.importFile(next.archive);
+  const current = JSON.parse(await readFile(marker));
+  assert.equal(current.themeAccess, undefined);
+  assert.equal(current.rollback, undefined);
+  assert.deepEqual(current.proof, receipt(next.item));
+  await writeFile(marker, JSON.stringify({ ...current, rollback: damaged }));
+  assert.equal(host.list()[0].rollbackVersion, undefined);
+  await assert.rejects(host.change(id, 'rollback'), /回退/);
+  assert.equal(create().current(id).sha256, next.item.sha256);
+  await host.change(id, 'uninstall');
+  assert.equal(create().has(id), false);
+});
+
+test('signed catalogs allow only exact batch asset URLs in the official release repository', () => {
   const root = 'https://github.com/suyh1/DevKit-Plugins/releases/download/';
-  assert.equal(catalogUrl, root + 'plugin-catalog-v2/official-plugins.json');
+  assert.equal(catalogUrl, root + 'plugin-catalog-v3/catalog-head.json');
   const filename = 'sketch-1.1.0.devkit-plugin', tag = 'plugins-20261212-abcdef012345';
   const entry = { ...pluginManifest('sketch', '1.1.0'), filename, size: 12, sha256: 'a'.repeat(64) };
   const validate = url => validateCatalog(JSON.parse(signedCatalog({ ...entry, url })), publicKey);
-  const legacy = root + 'official-plugins/' + filename, batch = root + tag + '/' + filename;
-  for (const url of [legacy, batch]) assert.equal(validate(url)[0].url, url);
+  const batch = root + tag + '/' + filename;
+  assert.equal(validate(batch)[0].url, batch);
   for (const url of [
     null, [batch], batch.replace('https:', 'http:'), batch.replace('github.com', 'example.org'),
     batch.replace('suyh1/', 'other/'), batch.replace('DevKit-Plugins/', 'DevKit/'),
-    legacy + '?download=1', batch + '#file', batch + '/', batch + '/extra',
+    root + 'official-plugins/' + filename, batch + '?download=1', batch + '#file', batch + '/', batch + '/extra',
     batch.replace(filename, 'other.devkit-plugin'), batch.replace(filename, '../' + filename),
     batch.replace(tag, 'plugin-catalog'), batch.replace(tag, 'plugins-2026121-abcdef012345'),
     batch.replace(tag, 'plugins-20261212-ABCDEF012345'), batch.replace(tag, tag + 'a'),
@@ -173,8 +196,8 @@ test('official packages install online and offline, survive retries and protect 
   archive.file('sketch.min.js', '/* fixture */');
   const packed = await archive.generateAsync({ type: 'nodebuffer' });
   const sha256 = createHash('sha256').update(packed).digest('hex'), filename = 'sketch-1.1.0.devkit-plugin';
-  const url = 'https://github.com/suyh1/DevKit-Plugins/releases/download/official-plugins/' + filename;
-  const catalogFile = path.join(folder, 'official-plugins.json'), offline = path.join(folder, filename);
+  const url = pluginBase + filename;
+  const catalogFile = path.join(folder, libraryName), offline = path.join(folder, filename);
   await writeFile(catalogFile, signedCatalog({ ...manifest, size: packed.length, sha256, filename, url }));
   await writeFile(offline, packed);
   const directory = path.join(folder, 'plugins');
@@ -244,19 +267,25 @@ test('signed updates are independent, atomic, process-visible, compatible and ve
   }
   const first = await fixture('1.1.0'), next = await fixture('1.1.1'), future = await fixture('2.0.0', 2);
   await writeFile(catalogFile, first.catalog);
-  let remote = next.catalog, payload = next.bytes;
-  const options = { publicKey, catalogFile, directory, fetchPackage: async url => new Response(url === catalogUrl ? remote : payload) };
+  const published = onlineFixture([next.item], 2);
+  let remote = published.files, payload = next.bytes;
+  const options = { publicKey, catalogFile, directory, fetchPackage: async url => {
+    if (remote.has(url)) return new Response(remote.get(url));
+    assert.equal(url, pluginBase + next.item.filename);
+    return new Response(payload);
+  } };
   const cli = createOfficialPluginStore(options), host = createOfficialPluginStore(options);
   await cli.importFile(first.archive);
   const checked = JSON.parse(await runPluginCommand(cli, ['check','--json']));
   assert.equal(checked[0].updateAvailable, true);
   assert.equal(host.current('sketch').version, '1.1.0');
-  remote = next.catalog.replace('1.1.1', '9.0.0');
+  remote = new Map(published.files);
+  remote.set(catalogUrl, JSON.stringify({ ...published.snapshot.head, sequence: 9 }));
   await assert.rejects(cli.check(), /签名/);
   assert.equal(host.list()[0].version, '1.1.1');
-  remote = first.catalog;
+  remote = onlineFixture([first.item], 3).files;
   await assert.rejects(cli.check(), /过期/);
-  remote = next.catalog;
+  remote = published.files;
   payload = Buffer.alloc(next.bytes.length);
   await assert.rejects(runPluginCommand(cli, ['update']), /校验/);
   assert.equal(await readFile(host.publicFile('sketch','sketch.min.js'),'utf8'), '/* 1.1.0 */');
@@ -268,17 +297,20 @@ test('signed updates are independent, atomic, process-visible, compatible and ve
   await host.change('sketch','enable');
   assert.equal(host.current('sketch').version, '1.1.1');
   await assert.rejects(host.importFile(first.archive), /覆盖/);
-  remote = future.catalog;
+  const record = JSON.parse(await readFile(path.join(directory, 'sketch.json')));
+  assert.deepEqual(record.proof, receipt(next.item));
+  assert.deepEqual(record.rollback.proof, receipt(first.item));
+  remote = onlineFixture([future.item], 3).files;
   assert.equal((await cli.check())[0].updateAvailable, false);
   assert.equal(createOfficialPluginStore(options).current('sketch').version, '1.1.1');
   const offline = createOfficialPluginStore({ ...options, directory: path.join(root, 'offline') });
-  await assert.rejects(offline.importFile(next.archive), /official-plugins.json/);
-  await writeFile(path.join(root, 'official-plugins.json'), next.catalog);
+  await assert.rejects(offline.importFile(next.archive), /plugin-catalog-v3\.json/);
+  await writeFile(path.join(root, libraryName), next.catalog);
   await offline.importFile(next.archive);
   assert.equal(offline.current('sketch').version, '1.1.1');
-  await writeFile(path.join(root, 'official-plugins.json'), future.catalog);
+  await writeFile(path.join(root, libraryName), future.catalog);
   const unsupported = error => /兼容性校验失败/.test(error.message) &&
-    error.message.includes('插件接口 v' + future.item.apiVersion) && !error.message.includes('official-plugins.json');
+    error.message.includes('插件接口 v' + future.item.apiVersion) && !error.message.includes(libraryName);
   await assert.rejects(offline.previewImport(future.archive), unsupported);
   await assert.rejects(offline.importFile(future.archive), unsupported);
   assert.equal(offline.current('sketch').version, '1.1.1');
@@ -300,19 +332,26 @@ test('new signed search providers use the existing API online and offline, inclu
   const item = { ...manifest, filename, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
   const other = { ...pluginManifest('sketch', version), size: 1, sha256: '0'.repeat(64), filename: 'sketch-1.1.0.devkit-plugin' };
   await writeFile(catalogFile, signedCatalog(other));
-  const catalog = signedCatalog(other, item, { ...item, id: 'future', logicalId:'future', filename: 'future-1.1.0.devkit-plugin', capability: 'unknown-v1' });
-  const options = { catalogFile, publicKey, directory: path.join(root, 'online'), fetchPackage: async url => new Response(url === catalogUrl ? catalog : bytes) };
+  const items = [other, item, { ...item, id: 'future', logicalId: 'future', sha256: 'b'.repeat(64),
+    filename: 'future-1.1.0.devkit-plugin', capability: 'unknown-v1' }];
+  const catalog = signedCatalog(...items);
+  let remote = onlineFixture(items).files;
+  const options = { catalogFile, publicKey, directory: path.join(root, 'online'), fetchPackage: async url => {
+    if (remote.has(url)) return new Response(remote.get(url));
+    assert.equal(url, pluginBase + filename);
+    return new Response(bytes);
+  } };
   const store = createOfficialPluginStore(options);
   assert.equal(store.list().length, 1);
   assert.match(await runPluginCommand(store, ['check']), /【智能增强】/);
   assert.equal(store.list().length, 2);
   await store.install(id);
-  await rm(path.join(options.directory, 'catalog.json'));
+  await rm(path.join(options.directory, 'catalog-v3.json'));
   assert.equal(createOfficialPluginStore(options).searchProvider().id, id);
   assert.throws(() => store.publicFile(id, 'plugin.json'));
   const offline = createOfficialPluginStore({ ...options, directory: path.join(root, 'offline') });
   await writeFile(path.join(root, filename), bytes);
-  await writeFile(path.join(root, 'official-plugins.json'), catalog);
+  await writeFile(path.join(root, libraryName), catalog);
   const fromFolder = createOfficialPluginStore({ ...options, directory: path.join(root, 'folder-installed') });
   await fromFolder.setOfflineFolder(root);
   const local = await fromFolder.scanOffline();
@@ -321,12 +360,15 @@ test('new signed search providers use the existing API online and offline, inclu
   await fromFolder.installOffline(id, item.sha256, filename);
   assert.equal(fromFolder.searchProvider().id, id);
   // The online source follows only the latest verified remote listing.
-  const onlyRemote = createOfficialPluginStore({ ...options, directory: fromFolder.directory, fetchPackage: async () => new Response(signedCatalog(other)) });
+  remote = onlineFixture([other], 2).files;
+  const onlyRemote = createOfficialPluginStore({ ...options, directory: fromFolder.directory });
   assert.deepEqual((await onlyRemote.check()).filter(p => p.online).map(p => p.id), ['sketch']);
   assert.deepEqual((await onlyRemote.scanOffline()).packages.map(p => p.plugin.id), [id]);
   assert.equal(onlyRemote.has(id), true);
   await assert.rejects(runPluginCommand(onlyRemote, ['install', id]), /在线库/);
+  remote = onlineFixture(items, 3).files;
   assert.deepEqual((await fromFolder.check()).filter(p => p.online).map(p => p.id).sort(), [id, 'sketch']);
+  remote = onlineFixture([other], 4).files;
   assert.equal((await onlyRemote.check()).find(p => p.id === id).online, false);
   await offline.importFile(path.join(root, filename));
   assert.equal(offline.searchProvider().id, id);
@@ -343,8 +385,8 @@ for (const [id, tool] of [['echo', 'echo-inspect'], ['cleaner', 'cleaner']]) {
 async function checkToolPlugin(t, id, tool) {
   const folder = await mkdtemp(path.join(tmpdir(), 'devkit-tool-test-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
-  const catalog = fixtureCatalog();
-  const descriptor = catalog.plugins.find(p => p.id === id);
+  const catalog = validateCatalog(fixtureCatalog(), publicKey);
+  const descriptor = catalog.find(p => p.id === id);
   assert.deepEqual(descriptor.tools, [tool]);
   const archive = new JSZip();
   archive.file('plugin.json', JSON.stringify(pluginManifest(id, descriptor.version)));
@@ -354,11 +396,12 @@ async function checkToolPlugin(t, id, tool) {
   assert.ok(supportedPlugin(item));
   for (const changes of [{tools:['undeclared-fixture-tool']}, {tools:[tool,'json']}, {tools:['text']}, {tools:[]}, {id:'other'}, {apiVersion:2}, {platforms:['linux-x64']}])
     assert.equal(supportedPlugin({ ...item, ...changes }), false);
-  const catalogFile = path.join(folder, 'official-plugins.json'), offline = path.join(folder, item.filename);
+  const catalogFile = path.join(folder, libraryName), offline = path.join(folder, item.filename);
   const proof = signedCatalog(item);
   await writeFile(catalogFile, proof);
+  const { files } = onlineFixture([item]);
   const store = createOfficialPluginStore({ publicKey, catalogFile, directory:path.join(folder,'plugins'),
-    fetchPackage: async url => new Response(url === catalogUrl ? proof : bytes) });
+    fetchPackage: async url => new Response(files.get(url) ?? bytes) });
   await store.setOfflineFolder(folder);
   assert.deepEqual((await store.scanOffline()).packages, []);
   assert.ok(store.list().every(p => !p.online));
@@ -406,16 +449,16 @@ async function offlineFixture(t) {
   const create = () => createOfficialPluginStore({ directory, catalogFile, publicKey,
     fetchPackage: async () => { requests++; throw new Error('offline'); } });
   t.after(() => assert.equal(requests, 0));
-  return { folder, directory, proof:path.join(folder,'official-plugins.json'), pack, first, create, store:create() };
+  return { folder, directory, proof:path.join(folder,libraryName), pack, first, create, store:create() };
 }
 
-test('an old signed marker cannot register tools until a compatible package replaces it', async t => {
+test('a signed marker for an unsupported API cannot register tools until a compatible package replaces it', async t => {
   const { directory, first, store } = await offlineFixture(t);
-  const legacy = { ...first.item, version: '1.0.1', filename: 'sketch-1.0.1.devkit-plugin',
-    sha256: '9'.repeat(64), contributes: undefined };
+  const unsupported = { ...first.item, version: '1.0.1', filename: 'sketch-1.0.1.devkit-plugin',
+    sha256: '9'.repeat(64), apiVersion: 42 };
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, 'sketch.json'), JSON.stringify({
-    status: 'enabled', sha256: legacy.sha256, proof: JSON.parse(historicalCatalog(legacy)),
+    status: 'enabled', sha256: unsupported.sha256, proof: receipt(unsupported),
   }));
   assert.equal(store.list()[0].status, 'incompatible');
   assert.equal(store.has('sketch'), false);
@@ -476,7 +519,7 @@ test('offline installation checks changed bytes, path, plugin ID and signed cata
   await writeFile(path.join(folder, '损坏.devkit-plugin'), Buffer.alloc(first.bytes.length));
   await writeFile(proof, signedCatalog(first.item).replace('绘图','替换'));
   const result = await store.scanOffline();
-  assert.match(result.warning, /official-plugins.json/);
+  assert.match(result.warning, /plugin-catalog-v3\.json/);
   assert.equal(result.packages.length, 2);
   assert.match(result.packages.find(p => p.filename === '损坏.devkit-plugin').problem, /校验失败/);
   const { id, sha256, filename } = result.packages[0].plugin;
@@ -526,7 +569,7 @@ test('offline updates choose the highest valid package, keep disabled state and 
   assert.equal(store.list()[0].status, 'disabled');
   const next = await pack('1.1.1'), newest = await pack('1.1.2');
   await writeFile(next.archive, next.bytes);
-  await writeFile(path.join(directory,'catalog.json'), signedCatalog(next.item));
+  await writeFile(path.join(directory,'catalog-v3.json'), JSON.stringify(onlineFixture([next.item]).snapshot));
   assert.equal((await store.scanOffline()).packages[0].plugin.version, '1.1.1');
   await writeFile(newest.archive, newest.bytes);
   await writeFile(proof, signedCatalog(newest.item));
@@ -679,12 +722,11 @@ test('entry digests revoke non-empty, same-size and missing files and a verified
   assert.equal(store.list()[0].status, 'disabled');
   assert.equal(await readFile(file, 'utf8'), first.item.version);
 
-  // An earlier installation has no per-file manifest. Explicit import must
-  // replace the directory, even if its lightweight legacy checks still pass.
+  // Re-import must restore a missing file inventory before activation.
   const marker = path.join(directory, id + '.json');
-  const legacy = JSON.parse(await readFile(marker));
-  delete legacy.files;
-  await writeFile(marker, JSON.stringify(legacy));
+  const incomplete = JSON.parse(await readFile(marker));
+  delete incomplete.files;
+  await writeFile(marker, JSON.stringify(incomplete));
   await writeFile(file, 'x');
   await store.importFile(first.archive);
   assert.equal(await readFile(file, 'utf8'), first.item.version);
@@ -746,9 +788,9 @@ test('a failed marker commit restores the exact previous extraction and leaves i
 test('inventory-only markers survive catalog removal but provide no install or execution authority', async t => {
   const { first, directory } = await offlineFixture(t);
   const id = 'clockwork';
-  const removed = { ...pluginManifest(id, '1.0.2'), contributes: undefined,
+  const removed = { ...pluginManifest(id, '1.0.2'), apiVersion: 99,
     filename: id + '-1.0.2.devkit-plugin', size: 100, sha256: 'a'.repeat(64) };
-  const proof = JSON.parse(historicalCatalog(removed));
+  const proof = receipt(removed);
   await mkdir(directory);
   await writeFile(path.join(directory, id + '.json'), JSON.stringify({ status: 'disabled', sha256: removed.sha256, proof }));
   await writeFile(path.join(directory, 'duo.json'), '{');
@@ -759,18 +801,19 @@ test('inventory-only markers survive catalog removal but provide no install or e
   const foreign = process.platform === 'win32' ? 'socket-driver-linux-arm64' : 'socket-driver-win32-x64';
   const driver = { ...pluginManifest(foreign, '1.1.0'), filename: foreign + '-1.1.0.devkit-plugin', size: 100, sha256: 'd'.repeat(64) };
   await writeFile(path.join(directory, foreign + '.json'), JSON.stringify({
-    status: 'enabled', sha256: driver.sha256, proof: JSON.parse(signedCatalog(driver)),
+    status: 'enabled', sha256: driver.sha256, proof: receipt(driver),
   }));
   const damaged = { ...pluginManifest('gallery', '1.1.0'), filename: 'gallery-1.1.0.devkit-plugin', size: 100, sha256: 'e'.repeat(64) };
   await writeFile(path.join(directory, 'gallery.json'), JSON.stringify({
-    status: 'invalid', sha256: damaged.sha256, proof: JSON.parse(signedCatalog(damaged)),
+    status: 'invalid', sha256: damaged.sha256, proof: receipt(damaged),
   }));
   await mkdir(path.join(directory, 'not-a-file.json'));
   if (process.platform !== 'win32') await symlink(path.join(directory, 'duo.json'), path.join(directory, 'linked.json'));
+  const { files } = onlineFixture([first.item]);
   const store = createOfficialPluginStore({ directory, publicKey, catalogFile: path.join(directory, '..', 'base.json'),
     fetchPackage: async url => {
-      assert.equal(url, catalogUrl);
-      return new Response(signedCatalog(first.item));
+      assert.ok(files.has(url));
+      return new Response(files.get(url));
     } });
   const rows = store.list().filter(item => item.localOnly);
   assert.deepEqual(rows.map(item => item.id).sort(), [id, 'duo', 'echo', 'gallery', foreign]);

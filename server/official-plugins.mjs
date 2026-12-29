@@ -1,3 +1,4 @@
+import { fetchSnapshot, limits, libraryName, objectUrl, verifyHead } from '../shared/plugin-catalog-v3.mjs';
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { serviceActions, entryKey, entries as contributions, resolveCapabilities, validateAssets, validateTokens, themePreview, validateLayout } from '../shared/plugin-contract-v2.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
@@ -12,7 +13,7 @@ import { acquireProjectLock } from './project-lock.mjs';
 import { downloadPluginLibrary } from './plugin-download.mjs';
 import { createOfflineSource } from './offline-plugins.mjs';
 
-import { supportedPlugin, validateCatalog, catalogInventory, legacyNotice, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
+import { supportedPlugin, catalogKey, catalogInventory, receiptFor, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
 
 function appearance(directory,plugin) {
   function read(file) {
@@ -104,7 +105,7 @@ function policy(directory, plugin, files) {
 }
 
 function checkFiles(directory, plugin, files) {
-  if (plugin.format !== 2) throw Error(legacyNotice);
+  if (plugin.format !== 2) throw Error('插件包格式无效。');
   if (!lstatSync(directory).isDirectory()) throw new Error('插件目录无效。');
   if (!files || typeof files !== 'object' || Array.isArray(files)) throw new Error('插件文件清单无效。');
   for (const [name, expected] of Object.entries(files)) {
@@ -189,11 +190,17 @@ async function move(from, to) {
 }
 
 // All discovery paths require a verified catalog and a compatible host adapter.
-export function createOfficialPluginStore({ directory, catalogFile, devPackages, publicKey, fetchPackage = fetch }) {
+export function createOfficialPluginStore({ directory, catalogFile, devPackages, publicKey = catalogKey, fetchPackage = fetch }) {
   directory = path.resolve(directory);
   let baseline, watcher, refreshTimer, lastCache, cached;
   const listeners = new Set();
-  const cachePath = path.join(directory, 'catalog.json');
+  const cachePath = path.join(directory, 'catalog-v3.json');
+  const indexes = new WeakMap();
+  function lookup(inventory,id) {
+    if (!inventory) return;
+    if (!indexes.has(inventory)) indexes.set(inventory,new Map(inventory.plugins.map(p=>[p.id,p])));
+    return indexes.get(inventory).get(id);
+  }
   // Short links must never move to another publisher or logical package.
   // Pins survive uninstall. They can only restrict a spelling, never grant access.
   const aliasFile = path.join(directory,'.entry-owners.json');
@@ -216,8 +223,9 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   const marker = id => path.join(directory, id + '.json');
   const entries = () => allEntries().filter(supportedRecord);
   function readBaseline() {
-    if (!catalogFile || !existsSync(catalogFile)) return { plugins: [] };
+    if (!catalogFile || !existsSync(catalogFile)) return { plugins: [], receipts: [] };
     if (!baseline) {
+      if (lstatSync(catalogFile).size > catalogLimit) throw Error('插件目录超出大小限制。');
       const source = JSON.parse(readFileSync(catalogFile, 'utf8'));
       baseline = freezeCatalog(catalogInventory(source, publicKey));
     }
@@ -228,7 +236,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (!existsSync(directory)) return [];
     return readdirSync(directory, { withFileTypes: true }).flatMap(file => {
       const id = file.isFile() && file.name.match(/^([a-z][a-z0-9-]{0,63})\.json$/)?.[1];
-      if (!id || /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)) return [];
+      if (!id || /^(catalog|catalog-v3|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)) return [];
       return typeof catalogFile === 'string' && marker(id) === path.resolve(catalogFile) ? [] : [id];
     });
   }
@@ -247,7 +255,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         // Inventory only. Never expose a URL, executable contribution or
         // package digest for installation from an unsupported marker.
         unavailable.push({
-          id, name: recorded?.name || id, description: recorded?.legacy ? legacyNotice : '本机安装记录需要核对。',
+          id, name: recorded?.name || id, description: '本机安装记录需要核对。',
           version: recorded?.version ?? '', filename: '', size: 0, online: false, localOnly: true,
           status: 'incompatible', recordedVersion: recorded?.version, recordedSha256: data.sha256,
           preference: data.status === 'incompatible' ? undefined : data.status,
@@ -258,16 +266,14 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   function byId(id) {
     if (typeof id!=='string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id) ||
-        /^(catalog|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)) return;
-    return entries().find(p=>p.id===id) || readCache()?.plugins.find(p=>p.id===id && supportedRecord(p))
+        /^(catalog|catalog-v3|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id)) return;
+    const base = lookup(readBaseline(),id), online = lookup(readCache(),id);
+    return (supportedRecord(base) && base) || (supportedRecord(online) && online)
       || signedEntry({id}, state({id}));
   }
   function baseEntry(id) {
     const item = byId(id);
     if (!item) {
-      const historical = localMarkers().includes(id) && recordedEntry({id},state({id}))?.legacy;
-      if (historical || allEntries().some(p=>p.id===id && p.legacy) || readCache()?.plugins.some(p=>p.id===id && p.legacy))
-        throw Error('当前版本未收录此官方插件。' + legacyNotice);
       throw new Error('当前版本未收录此官方插件。');
     }
     return item;
@@ -275,10 +281,12 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   function readCache() {
     try {
       const info = lstatSync(cachePath, { bigint:true, throwIfNoEntry:false });
-      if (!info?.isFile()) return;
+      if (!info?.isFile() || info.size > BigInt(catalogLimit)) return;
       const key = fileIdentity(info);
       if (lastCache !== key) {
-        cached = freezeCatalog(catalogInventory(JSON.parse(readFileSync(cachePath, 'utf8')), publicKey));
+        const source = JSON.parse(readFileSync(cachePath, 'utf8'));
+        if (source?.type !== 'snapshot') return;
+        cached = freezeCatalog(catalogInventory(source, publicKey));
         lastCache = key;
       }
       return cached;
@@ -319,6 +327,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   function verifiedEntry(proof,id,digest,record) {
     // Cache verification by the full signed bytes. The marker preference
     // and every installed file are still checked separately on each use.
+    if (proof?.type !== 'receipt') return;
     const key = digestOf(JSON.stringify(proof));
     if (!proofs.has(key)) {
       const {plugins:entries}=catalogInventory(proof,publicKey);
@@ -326,8 +335,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       proofs.set(key,{proof:freezeCatalog(proof), byId:new Map(entries.map(p=>[p.id,p]))});
     }
     const verified = proofs.get(key);
-    // Identical signed catalogs in installation/rollback records share one
-    // in-memory copy. Preserve the self-contained on-disk format.
+    // Keep a self-contained receipt for this revision and its platform variants.
     if (record) record.proof = verified.proof;
     const item=verified.byId.get(id);
     if (item?.sha256===digest) return structuredClone(item);
@@ -451,12 +459,13 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   function resolve(plugin, proof = readCache(), deferDisabled = false) {
     const data = state(plugin);
     const { marked, installed, metadata } = installation(plugin, data, deferDisabled);
-    const available = proof?.plugins.find(p => p.id === plugin.id && supportedRecord(p));
+    const row = lookup(proof,plugin.id);
+    const available = supportedRecord(row) ? row : undefined;
     let latest = plugin;
     for (const item of [marked, available]) {
       if (item && (compareVersion(item.version, latest.version) > 0 || (item === available && item.sha256 === latest.sha256 && item.category))) latest = item;
     }
-    return { latest, installed, metadata, proof: latest === available ? proof : latest.sha256 === marked?.sha256 ? data.proof : undefined };
+    return { latest, installed, metadata, proof: latest === available ? receiptFor(proof,latest) : latest.sha256 === marked?.sha256 ? data.proof : undefined };
   }
   function snapshot({deferDisabled = false} = {}) {
     const enabled = [];
@@ -554,7 +563,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   function enabledRevisions(dependencyOf) {
     const enabled = [];
-    for (const plugin of discovered().values()) {
+    for (const id of localMarkers()) {
+      const plugin = { id };
       const data = state(plugin);
       if (data?.status !== 'enabled') continue;
       const candidate = signedEntry(plugin, data);
@@ -594,24 +604,58 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (!safeMember(name)) throw new Error('插件文件名无效。');
     return path.join(directory, id, plugin.sha256, name);
   }
+  let pendingRefresh;
+  const headPath = path.join(directory,'.catalog-head.json');
+  function checkSequence(next,prior) {
+    if (prior && (prior.sequence > next.sequence ||
+        (prior.sequence === next.sequence && prior.signature !== next.signature)))
+      throw Error('发现过期或版本冲突的插件清单。');
+  }
+  async function refresh() {
+    const previous = readCache()?.source;
+    const bytes = await fetchBytes(fetchPackage,catalogUrl,limits.head,15000);
+    const head = verifyHead(JSON.parse(bytes.toString('utf8')),publicKey);
+    checkSequence(head,previous?.head);
+    const unchanged = previous?.head.signature === head.signature;
+    const next = unchanged ? previous : await fetchSnapshot(head,publicKey,ref=>{
+      const known = previous?.objects[ref.sha256];
+      return known ? Buffer.from(JSON.stringify(known)) : fetchBytes(fetchPackage,objectUrl(ref),ref.size,30000);
+    });
+    const inventory = unchanged ? undefined : catalogInventory(next,publicKey);
+    await locked('catalog',async()=>{
+      const current = readCache();
+      checkSequence(head,current?.source.head);
+      // Keep a signed high water mark even if the user clears the page cache.
+      const info = lstatSync(headPath,{throwIfNoEntry:false});
+      if (info) {
+        if (!info.isFile() || info.size>limits.head) throw Error('本机目录版本记录损坏。');
+        checkSequence(head,verifyHead(JSON.parse(readFileSync(headPath,'utf8')),publicKey));
+      }
+      if (current?.source.head.signature===head.signature) return;
+      const byId = new Map((inventory ?? catalogInventory(next,publicKey)).plugins.map(p=>[p.id,p]));
+      const before = [...allEntries(), ...(current?.plugins ?? [])];
+      for (const id of localMarkers()) {
+        const item = signedEntry({id},state({id}));
+        if (item) before.push(item);
+      }
+      for (const old of before) {
+        const plugin = byId.get(old.id);
+        if (!plugin) continue;
+        const order = compareVersion(plugin.version,old.version);
+        if (order < 0 || (order===0 && plugin.sha256!==old.sha256) ||
+            old.publisher !== plugin.publisher || old.logicalId !== plugin.logicalId)
+          throw Error('发现过期或版本冲突的插件清单。');
+      }
+      await atomicFile(headPath,JSON.stringify(head));
+      await atomicFile(cachePath,JSON.stringify(next));
+    });
+    if (!unchanged) notify();
+    return next;
+  }
   async function refreshCatalog() {
     try {
-      const bytes = await fetchBytes(fetchPackage, catalogUrl, catalogLimit, 15000);
-      const proof = JSON.parse(bytes.toString('utf8'));
-      validateCatalog(proof, publicKey);
-      await locked('catalog', async () => {
-        const before = [...list().filter(p => p.sha256), ...allEntries(), ...(readCache()?.plugins ?? [])];
-        for (const next of proof.plugins) {
-          for (const old of before) {
-            if (old.id !== next.id) continue;
-            const order = compareVersion(next.version, old.version);
-            if (order < 0 || (order === 0 && next.sha256 !== old.sha256)) throw new Error('发现过期或版本冲突的插件清单。');
-          }
-        }
-        await atomicFile(cachePath, JSON.stringify(proof));
-      });
-      notify();
-      return proof;
+      pendingRefresh ??= refresh().finally(()=>{pendingRefresh=undefined;});
+      return await pendingRefresh;
     } catch (error) { throw new Error('检查插件更新失败，已保留原有版本。' + error.message); }
   }
   async function check() {
@@ -708,8 +752,9 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     }
   }
   async function activate(bytes, plugin, proof, updating = false, source = 'online', expected) {
-    proof ??= readBaseline();
-    if (proof.schema !== 2 || plugin.format !== 2) throw Error(legacyNotice);
+    proof ??= receiptFor(readBaseline(),plugin);
+    if (proof?.receipts) proof = receiptFor(proof,plugin);
+    if (proof?.type !== 'receipt' || plugin.format !== 2) throw Error('插件安装凭证无效。');
     const verified = verifiedEntry(proof,plugin.id,plugin.sha256);
     if (!supportedPlugin(verified) || !isDeepStrictEqual(plugin,verified)) throw Error('插件版本与签名清单不匹配。');
     if (bytes.length !== plugin.size || digestOf(bytes) !== plugin.sha256)
@@ -793,20 +838,18 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const proof = readCache();
     const cached = match(proof);
     if (cached) return { bytes, plugin: cached, proof };
-    const sibling = path.join(path.dirname(filename), 'official-plugins.json');
+    const sibling = path.join(path.dirname(filename), libraryName);
     if (existsSync(sibling)) {
       if ((await stat(sibling)).size > catalogLimit) throw new Error('官方插件清单过大。');
-      const offline = JSON.parse(await readFile(sibling, 'utf8'));
-      validateCatalog(offline, publicKey);
+      const offline = catalogInventory(JSON.parse(await readFile(sibling, 'utf8')), publicKey);
       const found = match(offline);
       if (found) return { bytes, plugin: found, proof: offline };
     }
     if (incompatible) {
-      if (incompatible.legacy) throw Error(legacyNotice);
       const { id, apiVersion } = incompatible;
       throw new Error(`插件兼容性校验失败。${id} 需要插件接口 v${apiVersion}。请更新 DevKit 或选择与当前平台和接口兼容的插件包。`);
     }
-    throw new Error('插件校验失败。离线更新请将匹配的 official-plugins.json 和插件包放在同一目录。');
+    throw new Error('插件校验失败。离线更新请将匹配的 plugin-catalog-v3.json 和插件包放在同一目录。');
   }
   async function previewImport(filename) {
     const { plugin } = await inspectFile(filename);
@@ -879,8 +922,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         if (recordedEntry(base, previous)) await rm(path.join(control, previous.sha256), { recursive: true, force: true });
       } else {
         const active = usable(signedEntry(plugin, previous), previous.files);
-        if (!active) throw new Error(recordedEntry(plugin,previous)?.legacy
-          ? legacyNotice + '请选择与当前 DevKit 匹配的插件包。' : '请安装与当前 DevKit 匹配的插件版本。');
+        if (!active) throw new Error('请安装与当前 DevKit 匹配的插件版本。');
         if (action === 'enable') { checkSlots(active); checkDependencies(id,active); }
         await atomicFile(marker(id), JSON.stringify({ ...previous, status: action === 'enable' ? 'enabled' : 'disabled' }));
       }

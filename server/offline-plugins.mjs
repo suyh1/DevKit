@@ -4,10 +4,10 @@ import { lstat, mkdir, open, opendir, readFile, realpath, unlink } from 'node:fs
 import path from 'node:path';
 import { createPluginLibraryServer, fetchLibraryIndex, fetchLibraryPackage } from './plugin-library-http.mjs';
 import { atomicFile } from './atomic-file.mjs';
-import { archiveLimit, catalogLimit, catalogInventory, legacyNotice, compareVersion, supportedPlugin, supportedPluginFor, validateCatalog } from './plugin-catalog.mjs';
+import { archiveLimit, catalogLimit, catalogInventory, receiptFor, compareVersion, supportedPlugin, supportedPluginFor, validateCatalog } from './plugin-catalog.mjs';
 
 const folderError = '无法读取离线插件文件夹。请检查目录、连接和读取权限，或重新选择文件夹。';
-const unknown = '插件校验失败。请检查下载是否完整，并将匹配的 official-plugins.json 放在所选文件夹或其子文件夹内。';
+const unknown = '插件校验失败。请检查下载是否完整，并将匹配的 plugin-catalog-v3.json 放在所选文件夹或其子文件夹内。';
 const changed = '离线插件包已变化或不可用，请重新扫描后再安装。';
 const packageName = name => typeof name === 'string' && /\.devkit-plugin$/i.test(name) &&
   !path.win32.isAbsolute(name) && !name.includes('\0') && (process.platform !== 'win32' || !name.includes(':')) &&
@@ -27,7 +27,7 @@ async function inventory(folder) {
         if (entry.isSymbolicLink()) continue;
         if (entry.isDirectory()) pending.push(filename);
         else if (entry.isFile()) {
-          if (entry.name.toLowerCase() === 'official-plugins.json') catalogs.push(filename);
+          if (entry.name.toLowerCase() === 'plugin-catalog-v3.json') catalogs.push(filename);
           else if (packageName(filename)) names.push(filename);
         }
       }
@@ -131,9 +131,9 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     const index = (items, proof) => {
       for (const plugin of items) {
         if (byHash.has(plugin.sha256)) continue;
-        const conflict = !plugin.legacy && byName.has(plugin.filename);
-        byHash.set(plugin.sha256, { plugin, proof, conflict });
-        if (!conflict && !plugin.legacy) byName.set(plugin.filename, plugin);
+        const conflict = byName.has(plugin.filename);
+        byHash.set(plugin.sha256, { plugin, proof: proof.receipts ? receiptFor(proof,plugin) : proof, conflict });
+        if (!conflict) byName.set(plugin.filename, plugin);
         sizes.add(plugin.size);
       }
     };
@@ -157,14 +157,14 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     // Batch installs normally have a signed baseline, cached or root catalog.
     // Only walk the tree again if the requested digest still needs a nested proof.
     if (targetHash) {
-      if (!byHash.has(targetHash)) await loadCatalog('official-plugins.json');
+      if (!byHash.has(targetHash)) await loadCatalog('plugin-catalog-v3.json');
       if (byHash.has(targetHash)) return { byHash, sizes };
     }
     const { names, catalogs, unreadable } = await inventory(folder);
     if (unreadable) warnings.push('无法读取 ' + unreadable + ' 个子文件夹，已跳过。请检查连接和读取权限后重新扫描。');
     let invalid = 0;
     for (const filename of catalogs) if (!await loadCatalog(filename)) invalid++;
-    if (invalid) warnings.push('无法验证 ' + invalid + ' 份 official-plugins.json，已忽略。请重新下载官方签名清单。');
+    if (invalid) warnings.push('无法验证 ' + invalid + ' 份 plugin-catalog-v3.json，已忽略。请重新下载官方签名清单。');
     return { byHash, sizes, warnings, names };
   }
 
@@ -177,7 +177,6 @@ export function createOfflineSource({ directory, readBaseline, readCache, public
     }
     const match = catalog.byHash.get(createHash('sha256').update(bytes).digest('hex'));
     if (!match || match.plugin.size !== bytes.length) throw new Error(unknown);
-    if (match.plugin.legacy) throw new Error(legacyNotice);
     if (match.conflict) throw new Error('插件包与已有的同版本官方清单冲突。');
     if (!supportedPlugin(match.plugin)) {
       if (!match.plugin.platforms?.some(platform => platform !== 'all' && supportedPluginFor(match.plugin, platform)))

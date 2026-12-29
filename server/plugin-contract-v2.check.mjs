@@ -1,21 +1,21 @@
+import { limits, sealCatalog } from '../shared/plugin-catalog-v3.mjs';
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import test from 'node:test';
 import http from 'node:http';
 import { listen,closeListener } from './http-listener.mjs';
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { ZipWriter, Uint8ArrayWriter, TextReader } from '@zip.js/zip.js';
 import { createOfficialPluginStore } from './official-plugins.mjs';
-import { catalogLimit, pluginBase, validateCatalog } from './plugin-catalog.mjs';
+import { pluginBase, validateCatalog } from './plugin-catalog.mjs';
 import { filterCatalog, validateAssets, validateVariants, validateDeclaration } from '../shared/plugin-contract-v2.mjs';
 
 const {publicKey,privateKey} = generateKeyPairSync('ed25519');
 function proof(...plugins) {
-  const data = {schema:2,plugins};
-  return {...data,signature:sign(null,Buffer.from(JSON.stringify(data)),privateKey).toString('base64')};
+  return sealCatalog(plugins,privateKey);
 }
 const id = 'sample-' + createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex').slice(0,10);
 const entry = 'tools/'+id;
@@ -50,7 +50,7 @@ test('signed namesakes have independent routes, revisions and grants in either o
     const store=createOfficialPluginStore({directory:path.join(dir,'profile'),publicKey,fetchPackage:()=>assert.fail()});
     const catalog=proof(...order.map(p=>p.item));
     assert.equal(validateCatalog(catalog,publicKey).length,2);
-    await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(catalog));
+    await writeFile(path.join(dir,'plugin-catalog-v3.json'),JSON.stringify(catalog));
     for(const {item,bytes} of order) {
       const file=path.join(dir,item.filename);
       await writeFile(file,bytes);
@@ -83,13 +83,13 @@ test('signed namesakes have independent routes, revisions and grants in either o
   }
 });
 
-test('a V2 LAN install verifies the unmodified signed manifest after displaying local status', async t=>{
+test('a V3 LAN install verifies the unmodified signed manifest after displaying local status', async t=>{
   const dir = await mkdtemp(path.join(os.tmpdir(),'lan-contract-'));
   const host = createOfficialPluginStore({directory:path.join(dir,'host'),publicKey,fetchPackage:()=>assert.fail()});
   const client = createOfficialPluginStore({directory:path.join(dir,'client'),publicKey,fetchPackage:()=>assert.fail()});
   t.after(async()=>{await host.library.stop(); await rm(dir,{recursive:true,force:true});});
   const {bytes,item}=await build('1.0.0');
-  await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(proof(item)));
+  await writeFile(path.join(dir,'plugin-catalog-v3.json'),JSON.stringify(proof(item)));
   await writeFile(path.join(dir,item.filename),bytes);
   await host.setOfflineFolder(dir);
   const socket=http.createServer(), ip='127.0.0.1';
@@ -105,13 +105,13 @@ test('a V2 LAN install verifies the unmodified signed manifest after displaying 
   assert.equal((await client.library.scan(address)).packages[0].plugin.status,'enabled');
 });
 
-test('signed v2 offline installation, live authorization, upgrade, rollback and uninstall without a local catalog', async t=>{
+test('signed V3 offline installation, live authorization, upgrade, rollback and uninstall without a local catalog', async t=>{
   const dir = await mkdtemp(path.join(os.tmpdir(),'contract-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const store = createOfficialPluginStore({directory:path.join(dir,'profile'),publicKey,fetchPackage:()=>assert.fail()});
   assert.deepEqual(store.list(),[]);
   async function install(pkg,item=pkg.item) {
-    await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(proof(item)));
+    await writeFile(path.join(dir,'plugin-catalog-v3.json'),JSON.stringify(proof(item)));
     const file = path.join(dir,item.filename);
     await writeFile(file,pkg.bytes);
     return store.importFile(file);
@@ -157,14 +157,14 @@ test('signed v2 offline installation, live authorization, upgrade, rollback and 
   assert.deepEqual(store.list(),[]);
 });
 
-test('v2 rejects forged metadata, invalid categories and catalogs above 256 KiB',async()=>{
+test('V3 rejects forged metadata, invalid categories and oversized receipts',async()=>{
   const {item}=await build('1.0.0');
   const data=proof(item);
-  data.plugins[0].name='changed';
+  data.receipts[0].plugins[0].name='changed';
   assert.throws(()=>validateCatalog(data,publicKey),/签名/);
   for (const bad of [{category:'parent'},{primaryEntry:'tools/other'},{publisher:'unknown'},{entryOverrides:{other:{}}}])
     assert.throws(()=>validateCatalog(proof({...item,...bad}),publicKey));
-  const pad='x'.repeat(catalogLimit-Buffer.byteLength(JSON.stringify(proof({...item,description:''}))));
+  const pad='x'.repeat(limits.receipt-Buffer.byteLength(JSON.stringify(proof({...item,description:''}).receipts[0])));
   assert.equal(validateCatalog(proof({...item,description:pad}),publicKey).length,1);
   assert.throws(()=>validateCatalog(proof({...item,description:pad+'x'}),publicKey),/大小/);
 });
@@ -212,7 +212,7 @@ test('signed capabilities guard upgrades, removal, cycles and optional entries',
       desktop:tools.map(id=>({id,group:'tools',name:id})),permissions:[],actions:[],...extra});
     const file=path.join(dir,item.filename);
     await writeFile(file,bytes);
-    await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(proof(item)));
+    await writeFile(path.join(dir,'plugin-catalog-v3.json'),JSON.stringify(proof(item)));
     await store.importFile(file);
   }
   const provided={provides:[{id:'palette',version:3}]};
@@ -320,7 +320,7 @@ test('browser palette consent is per entry, bound to one installed digest, and n
     const bytes=await writer.close();
     const filename=key+'-'+version+'.devkit-plugin';
     const item={...manifest,filename,url:pluginBase+filename,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
-    await writeFile(path.join(dir,'official-plugins.json'),JSON.stringify(proof(item)));
+    await writeFile(path.join(dir,'plugin-catalog-v3.json'),JSON.stringify(proof(item)));
     await writeFile(path.join(dir,filename),bytes);
     await store.importFile(path.join(dir,filename));
     return item.sha256;
@@ -369,7 +369,7 @@ test('only installed revisions describe config files, including disabled package
   for (const invalid of [{folder:'../demo'}, {title:'x\ncommand'}, {files:{'../x':'bad'}}, {restoreNotice:'x'.repeat(241)}]) {
     assert.throws(()=>validateDeclaration({...item,configGuide:[{...guide,...invalid}]}),/configGuide/);
   }
-  const catalogFile = path.join(dir,'official-plugins.json');
+  const catalogFile = path.join(dir,'plugin-catalog-v3.json');
   await writeFile(catalogFile,JSON.stringify(proof(item)));
   const store = createOfficialPluginStore({directory:path.join(dir,'store'),catalogFile,publicKey});
   const supplied = () => configGuide(store.list()).filter(g=>g.provider === id);

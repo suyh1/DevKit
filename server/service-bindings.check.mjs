@@ -72,7 +72,7 @@ async function fixture(t, names = ['panel'], options = {}) {
     entries.push({ ...manifest, filename, url: pluginBase + filename, size: bytes.length, sha256: digest(bytes) });
     await writeFile(path.join(directory, filename), bytes);
   }
-  await writeFile(path.join(directory, 'official-plugins.json'), signedCatalog(...entries));
+  await writeFile(path.join(directory, 'plugin-catalog-v3.json'), signedCatalog(...entries));
   const plugins = createOfficialPluginStore({ directory: path.join(directory, 'profile'), publicKey, fetchPackage: () => assert.fail() });
   for (const { filename } of entries) await plugins.importFile(path.join(directory, filename));
   return { plugins, directory };

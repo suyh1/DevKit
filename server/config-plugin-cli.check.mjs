@@ -11,7 +11,7 @@ import { configRestoreDirectory } from './config-archive.mjs';
 import { pendingConfigRestore, prepareConfigRestore, readRestoredPlugins } from './config-restore.mjs';
 
 const run = promisify(execFile);
-import {fixtureCatalog, publicKey} from '../scripts/plugin-fixture.mjs';
+import {fixtureCatalog, onlineFixture, publicKey} from '../scripts/plugin-fixture.mjs';
 import {catalogKey} from './plugin-catalog.mjs';
 const inventory = [
   { id: 'duo', version: '1.0.0', enabled: true },
@@ -26,7 +26,7 @@ async function fixture(t, plugins) {
   const project = path.join(configs, 'projects', 'demo.json');
   await mkdir(path.dirname(project), { recursive: true });
   await mkdir(store);
-  const signed = Buffer.from(JSON.stringify(fixtureCatalog()));
+  const signed = Buffer.from(JSON.stringify(onlineFixture(fixtureCatalog().receipts.flatMap(r=>r.plugins)).snapshot));
   // The child process uses the real CLI with a disposable catalog trust root.
   for(const dir of ['server','shared'])await cp(fileURLToPath(new URL('../'+dir+'/',import.meta.url)),path.join(root,dir),{
     recursive:true,filter:file=>!file.endsWith('.check.mjs')
@@ -34,7 +34,7 @@ async function fixture(t, plugins) {
   await symlink(fileURLToPath(new URL('../node_modules/',import.meta.url)),path.join(root,'node_modules'),'junction');
   const start=path.join(root,'server/start.mjs'), verifier=path.join(root,'server/plugin-catalog.mjs');
   await writeFile(verifier,(await readFile(verifier,'utf8')).replaceAll('\r\n','\n').replace(catalogKey,publicKey));
-  await writeFile(path.join(store,'catalog.json'),signed);
+  await writeFile(path.join(store,'catalog-v3.json'),signed);
   await writeFile(project, '{"name":"original"}');
   await writeFile(path.join(store, 'sentinel.txt'), 'untouched');
   const zip = new JSZip();
@@ -51,8 +51,8 @@ async function fixture(t, plugins) {
   };
   async function checkState(name) {
     assert.equal(await readFile(project, 'utf8'), JSON.stringify({ name }));
-    assert.deepEqual((await readdir(store)).sort(), ['catalog.json','sentinel.txt']);
-    assert.deepEqual(await readFile(path.join(store,'catalog.json')),signed);
+    assert.deepEqual((await readdir(store)).sort(), ['catalog-v3.json','sentinel.txt']);
+    assert.deepEqual(await readFile(path.join(store,'catalog-v3.json')),signed);
     assert.equal(await readFile(path.join(store, 'sentinel.txt'), 'utf8'), 'untouched');
     await assert.rejects(readFile(path.join(configs, '.devkit-plugin-inventory.json')), { code: 'ENOENT' });
   }

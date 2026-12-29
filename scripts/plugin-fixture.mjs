@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 // Locally generated, non-publishable adapters exercise registration without a release catalog.
 import { pluginBase } from '../server/plugin-catalog.mjs';
 import { publicKey, signedCatalog } from './sign-fixture.mjs';
 export { publicKey, signedCatalog };
-export { historicalCatalog } from './sign-fixture.mjs';
+export { onlineFixture } from './sign-fixture.mjs';
 
 const targets=['win32-x64','linux-x64','linux-arm64','darwin-arm64'];
 const entries=new Map();
@@ -38,7 +39,7 @@ export function pluginManifest(id,version,overrides={}) {
 export function fixtureCatalog() {
   return JSON.parse(signedCatalog(...[...entries.keys()].map(id=>{
     const version='1.2.0',filename=id+'-'+version+'.devkit-plugin';
-    return {...pluginManifest(id,version),filename,sha256:'e'.repeat(64),size:42,url:pluginBase+filename};
+    return {...pluginManifest(id,version),filename,sha256:createHash('sha256').update(id).digest('hex'),size:42,url:pluginBase+filename};
   })));
 }
 
