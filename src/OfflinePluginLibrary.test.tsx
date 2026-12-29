@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import ResultPager from './ResultPager';
-import { availablePackages, PluginDownloads, PluginDownloadSummary } from './OfflinePluginLibrary';
+import { availablePackages, PluginDownloads, PluginDownloadSummary, useLibraryPackages } from './OfflinePluginLibrary';
 import { PluginShareBanner } from './PluginSharing';
 import { PackageInfo } from './PluginDirectory';
 import type { OfficialPlugin, PluginDownloadResult } from './official-plugins';
@@ -115,4 +115,26 @@ it('keeps the catalog page control bounded for very large plugin libraries', () 
   expect(page(72)).toContain('第 72 页');
   expect(page(10000)).toContain('inputMode="numeric"');
   expect(page(10000)).not.toContain('<option');
+});
+
+it('never offers installation commands or LAN advice for a withdrawn package', () => {
+  const plugin = { id: 'archive-demo', filename: 'archive-demo.devkit-plugin', online: false, listing: 'withdrawn' } as OfficialPlugin;
+  for (const view of ['offline', 'local', 'lan'] as const) {
+    const html = renderToStaticMarkup(<PackageInfo plugin={plugin} location="/demo" view={view} checkUpdates={async () => []} />);
+    expect(html).not.toContain('devkit plugin install');
+    expect(html).not.toContain('局域网选择');
+    if (view === 'local') expect(html).toContain('重新核对');
+    else expect(html).toContain('历史插件包');
+  }
+});
+
+it('uses the verified source listing independently of the installed version and its older catalog', () => {
+  function Source() {
+    const local = { id: 'sample', status: 'disabled', listing: 'withdrawn', installedVersion: '1.0.0', installedSha256: 'old' } as OfficialPlugin;
+    const media = { ...local, version: '2.0.0', sha256: 'new', listing: 'listed' as const };
+    const { plugins } = useLibraryPackages([{ plugin: media, filename: 'sample.devkit-plugin' }], [local]);
+    const [row] = plugins;
+    return <span>{row.listing} · {row.status} · {row.installedVersion} → {row.version}</span>;
+  }
+  expect(renderToStaticMarkup(<Source />)).toContain('listed · disabled · 1.0.0 → 2.0.0');
 });

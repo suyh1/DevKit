@@ -179,6 +179,10 @@ Open **官方插件** (Official plugins) in the desktop sidebar or run `devkit p
 
 **Installed locally** lists plugins even when offline. You can disable or remove them here, or reimport a package to repair damaged files. Updates, repairs and repeat imports preserve a disabled state. Batch installations continue after leaving the page. Return to see each result. Review a changed online version before installing it.
 
+**When a plugin is withdrawn**, it leaves the online catalog. Open **本机已安装** to manage your existing copy. You can still enable, disable, roll back to a verified version or uninstall it. If a newer version is listed again, check for updates. DevKit keeps your enablement choice.
+
+**Older offline packages** can still carry a valid signature. If the host cannot verify the current listing, it shows **无法确认当前上架状态**. A missing file or network outage does not establish withdrawal. Once the host knows a plugin has been withdrawn, bulk and LAN installation are unavailable. To import a trusted historical package, select the individual file with its matching V3 catalog, review the source and version, then choose **仍要导入**.
+
 **Repairing an old installation.** Open **查看详情** to compare the local version with the available online version. If DevKit cannot verify the old record, it shows the local version as unknown. Choose **在线修复** when a matching package is available or **导入修复** with a signed package. **仅移除记录** removes the record and keeps unverified files. Use **查看保留位置** to locate the plugin folder.
 
 **Linked updates and rollbacks.** When enabled plugins depend on each other, review the names, versions, permissions and affected tasks before confirming the whole group. DevKit never enables another plugin to satisfy a dependency. Use the online catalog, a complete offline library or a LAN library for linked updates. A single-file import repairs or installs only the selected package.

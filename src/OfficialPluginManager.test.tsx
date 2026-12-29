@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { ChangeReview, InstallRecords, PluginVersions, installationReport, linkedChanges, switchResult } from './OfficialPluginManager';
+import { ChangeReview, ImportReview, InstallRecords, listingNotice, PluginVersions, installationReport, linkedChanges, switchResult } from './OfficialPluginManager';
 import { officialPluginStore, snapshotKey, type OfficialPlugin } from './official-plugins';
 import { createInstallQueue } from './plugin-install-queue';
 import { skippedUpdate } from './plugin-directory';
@@ -123,4 +123,44 @@ it('walks one shared 10,000-member group once per operation, including when the 
   expect(switches).toBe(1);
   expect(result).toHaveLength(rows.length);
   expect(iterations).toBeLessThanOrEqual(4);
+});
+
+it('reports withdrawal only from a confirmed listing, with the actual installation state', () => {
+  const p = { ...records(1, 0).plugins[0], online: false, listing: 'withdrawn' as const, installedVersion: '1.0.0' };
+  for (const [status, message] of [
+    ['enabled', '已下架，本机仍可使用'], ['disabled', '已下架，本机已停用，仍可启用'], ['incompatible', '已下架，本机安装需要修复'],
+  ] as const) {
+    const html = renderToStaticMarkup(<PluginVersions plugin={{ ...p, status }} view="local" />);
+    expect(html).toContain(message);
+    expect(html).not.toContain('在线可用');
+  }
+  for (const view of ['local', 'offline', 'lan'] as const) {
+    expect(listingNotice({ ...p, listing: 'unknown' }, view)).toContain('无法确认当前上架状态');
+    expect(listingNotice({ ...p, listing: undefined }, view)).not.toContain('已下架');
+    expect(listingNotice({ ...p, listing: 'listed' }, view)).toBe('');
+  }
+  expect(listingNotice(p, 'lan')).toContain('无法从局域网安装');
+  expect(listingNotice(p, 'offline')).toContain('仅可单独确认导入');
+});
+
+it('explains signed historical media and never treats an unknown listing as withdrawn', () => {
+  const p = records(1, 0).plugins[0];
+  const preview = (listing: OfficialPlugin['listing']) => renderToStaticMarkup(
+    <ImportReview plugin={{ ...p, listing }} location="/demo/archive" />);
+  expect(preview('withdrawn')).toContain('此插件已下架');
+  expect(preview('withdrawn')).toContain('/demo/archive');
+  expect(preview('withdrawn')).toContain(p.filename);
+  expect(preview('unknown')).toContain('无法确认当前上架状态');
+  expect(preview('unknown')).not.toContain('已下架');
+  expect(preview('listed')).not.toContain('无法确认当前上架状态');
+});
+
+it('excludes withdrawn selections and their linked updates from retries while allowing a later listing', () => {
+  const { plugins, batch } = records(4, 4);
+  const peer = { ...plugins[1], listing: 'withdrawn' as const, sha256: plugins[1].sha256!,
+    installedVersion: '0.9.0', recordedSha256: 'old', preference: 'enabled' as const };
+  const rows = [{ ...plugins[0], linkedUpdates: [peer], status: 'enabled' as const, updateAvailable: true }, peer,
+    { ...plugins[2], listing: 'unknown' as const }, { ...plugins[3], listing: 'listed' as const }];
+  expect([...installationReport(batch, rows, true).retryable.keys()]).toEqual(['demo-2', 'demo-3']);
+  expect(listingNotice(rows[0], 'local')).toContain('关联插件已下架');
 });

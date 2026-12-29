@@ -11,14 +11,17 @@ import { createPluginRegistry, type PluginRegistry } from '../shared/workspace-p
 import { useSyncExternalStore } from 'react';
 
 export type PluginStatus = 'available' | 'enabled' | 'disabled' | 'incompatible';
+type PluginListing = 'listed' | 'unknown' | 'withdrawn';
 type OperationRisk = 'read' | 'write' | 'destructive';
 type PluginPermission = { id: string; label: string; risk: OperationRisk; detail?: string };
 export type LinkedPluginChange = {
+  listing?: PluginListing;
   id: string; name: string; version: string; sha256: string;
   installedVersion: string; recordedSha256: string; preference: 'enabled' | 'disabled';
   permissions?: PluginPermission[]; skipVersion?: string;
 };
 export type OfficialPlugin = {
+  listing?: PluginListing;
   permissions?: PluginPermission[]; rollbackPermissions?: PluginPermission[];
   linkedUpdates?: LinkedPluginChange[]; linkedRollbacks?: LinkedPluginChange[];
   rollbackProblem?: string; skipVersion?: string; recordOnly?: boolean;

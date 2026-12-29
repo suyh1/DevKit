@@ -261,7 +261,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         unavailable.push({
           id, name: recorded?.name || id, description: '本机安装记录需要核对。',
           version: recorded?.version ?? '', filename: '', size: 0, online: false, localOnly: true,
-          status: 'incompatible', recordOnly:!recordedEntry({id},data), recordedVersion: recorded?.version, recordedSha256: data.sha256,
+          status: 'incompatible', listing:recorded ? listing(recorded,proof) : 'unknown', recordOnly:!recordedEntry({id},data), recordedVersion: recorded?.version, recordedSha256: data.sha256,
           preference: data.status === 'incompatible' ? undefined : data.status,
         });
       }
@@ -305,6 +305,66 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   }
   function savedSnapshot(file) {
     try { return localFile(file); } catch { return undefined; }
+  }
+  // Compact negative evidence only. The local ledger cannot authorize an
+  // install. Tombstones survive uninstall and a restart between releases.
+  const withdrawalPath=path.join(directory,'.catalog-withdrawals.json');
+  let withdrawals;
+  function history() {
+    const info=lstatSync(withdrawalPath,{bigint:true,throwIfNoEntry:false});
+    if (!info) return new Map();
+    if (!info.isFile() || info.size>BigInt(catalogLimit)) throw Error('本机插件下架历史已损坏。');
+    const key=fileIdentity(info);
+    if (withdrawals?.key===key) return withdrawals.rows;
+    const data=JSON.parse(readFileSync(withdrawalPath,'utf8'));
+    if (data?.schema!==3 || !Array.isArray(data.withdrawn)) throw Error('本机插件下架历史无效。');
+    const rows=new Map();
+    for (const item of data.withdrawn) {
+      if (!item?.id || !item.publisher || !item.logicalId || rows.has(item.id) ||
+          !/^\d+\.\d+\.\d+$/.test(item.version) || !Number.isSafeInteger(item.sequence))
+        throw Error('本机插件下架记录无效。');
+      rows.set(item.id,item);
+    }
+    withdrawals={key,rows};
+    return rows;
+  }
+  function listing(plugin,cache=readCache()) {
+    if (!cache) return 'unknown';
+    const current=lookup(cache,plugin.id);
+    if (current?.sha256===plugin.sha256) return 'listed';
+    try {
+      const old=history().get(plugin.id);
+      if (old?.sequence<=cache.source.head.sequence && old.publisher===plugin.publisher && old.logicalId===plugin.logicalId &&
+          (!current || compareVersion(plugin.version,old.version)<=0)) return 'withdrawn';
+      if (current && current.publisher===plugin.publisher && current.logicalId===plugin.logicalId) return 'listed';
+    } catch { /* A damaged local ledger never establishes a listing. */ }
+    return 'unknown';
+  }
+  async function checkReappearances(current,next,sequence) {
+    const rows=new Map(history());
+    const byKey=new Map();
+    for (const old of rows.values()) {
+      if (old.sequence>(current?.source.head.sequence ?? sequence)) continue;
+      const item=next.get(old.id);
+      if (item && (old.publisher!==item.publisher || old.logicalId!==item.logicalId ||
+          compareVersion(item.version,old.version)<=0)) throw Error('重新上架必须使用原插件身份和更高版本。');
+      byKey.set(old.publisher+'/'+old.logicalId,old);
+    }
+    for (const item of next.values()) {
+      const old=byKey.get(item.publisher+'/'+item.logicalId);
+      if (old && compareVersion(item.version,old.version)<=0) throw Error('重上架版本不得低于或等于下架前版本。');
+    }
+    let changed=false;
+    for (const old of current?.plugins ?? []) if (!next.has(old.id)) {
+      const {id,publisher,logicalId,version}=old;
+      rows.set(id,{id,publisher,logicalId,version,sequence});
+      changed=true;
+    }
+    if (changed) {
+      const bytes=Buffer.from(JSON.stringify({schema:3,withdrawn:[...rows.values()]}));
+      if (bytes.length>catalogLimit) throw Error('本机插件下架历史过大，已保留原有目录。');
+      await atomicFile(withdrawalPath,bytes);
+    }
   }
   function readCache() {
     needsSync = false;
@@ -536,7 +596,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       // Full service contracts and desktop guides remain in the verified
       // store. The renderer receives live entries separately for enabled tools.
       const { desktop, assets, actions, portalAccess, featureViews, sessionProfiles, ...card } = latest;
-      const display = { ...(summary ? card : latest), installedGuide: installed?.configGuide, online: online.get(latest.id) === latest.sha256, ...metadata,
+      const display = { ...(summary ? card : latest), installedGuide: installed?.configGuide, listing:listing(latest,cache), online: online.get(latest.id) === latest.sha256, ...metadata,
         updateAvailable: !!installed && compareVersion(latest.version, installed.version) > 0 };
       if (display.online && display.updateAvailable) upgrades.push({plugin:latest,display});
       if (rollback) backups.push({plugin:rollback,display});
@@ -717,6 +777,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       const bytes = Buffer.from(JSON.stringify(next));
       await atomicFile(pendingPath,bytes);
       if (!readFileSync(pendingPath).equals(bytes)) throw Error('暂存的插件目录已变化，请重试。');
+      await checkReappearances(current,byId,head.sequence);
       await atomicFile(headPath,JSON.stringify(head));
       await move(pendingPath,cachePath);
       localCatalog.delete(pendingPath);
@@ -840,10 +901,12 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const groups=planChanges(live,rows.map(r=>r.plugin),field==='linkedRollbacks');
     const current=new Map(live.map(p=>[p.id,p]));
     const links=new Map();
+    // A mounted managed snapshot can be newer than the online cache.
+    const listings=new Map(rows.map(({plugin,display})=>[plugin.id,display.listing]));
     for (const {plugin,display} of rows) {
       const group=groups.get(plugin.id);
       if (!group) continue;
-      if (!links.has(group)) links.set(group,group.map(item=>linkedItem(item,current.get(item.id))));
+      if (!links.has(group)) links.set(group,group.map(item=>({...linkedItem(item,current.get(item.id)),listing:listings.get(item.id)})));
       // Structured clone preserves shared references, including over desktop IPC.
       const members=links.get(group);
       display[field]=members.length>64 ? members : members.filter(item=>item.id!==plugin.id);
@@ -985,7 +1048,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       throw new Error('插件校验失败，请重新下载与当前 DevKit 版本匹配的官方插件包。');
     return proof;
   }
-  async function activate(bytes, plugin, proof, updating = false, source = 'online', expected, relatedSource) {
+  async function activate(bytes, plugin, proof, updating = false, source = 'online', expected, relatedSource, checkSource) {
     proof=verifyPackage(bytes,plugin,proof);
     const current=installedRevision(plugin.id);
     if (current && current.sha256!==plugin.sha256 && [current,plugin].some(p=>p.requires?.length || p.provides?.length)) {
@@ -1003,6 +1066,9 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       const { marked, installed, metadata } = installation(discovered().get(plugin.id) || plugin, previous);
       assertSelection(expected, plugin, metadata);
       const checkOnline = () => {
+        checkSource?.();
+        if (source==='import' && listing(plugin)==='withdrawn' && expected?.listing!=='withdrawn')
+          throw Error('该插件已下架，请重新查看来源并确认导入。');
         if (source === 'online' && !readCache()?.plugins.some(p => p.id === plugin.id &&
             p.version === plugin.version && p.sha256 === plugin.sha256 && supportedPlugin(p)))
           throw new Error('在线库已变化，请重新检查更新。');
@@ -1093,7 +1159,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   async function previewImport(filename) {
     const { plugin } = await inspectFile(filename);
     const { metadata } = installation(discovered().get(plugin.id) || plugin);
-    return structuredClone({ ...plugin, ...metadata });
+    return structuredClone({ ...plugin, ...metadata, listing:listing(plugin) });
   }
   async function importFile(filename, expected) {
     const { bytes, plugin, proof } = await inspectFile(filename);
@@ -1223,7 +1289,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     if (!active?.assets?.web.includes(name)) throw new Error('未知插件资源。');
     return checkedFile(id, name, active);
   }
-  const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate, describeGroups });
+  const offline = createOfflineSource({ directory, readBaseline, readCache, publicKey, list, activate, describeGroups, listing });
   const entryOwner = (group, local) => aliases()[group + '/' + local];
   return { directory, warm, activationStamp, entryOwner, serviceAction, shareTheme, invoke, searchProvider:()=>structuredClone(searchProvider()), list, recordedConfigGuides, snapshot, runtime:()=>runtime(), current:id=>structuredClone(current(id)), check, downloadAll, has, file, publicFile, withPlugin, install, previewImport, importFile, change, onChange, ...offline };
 }

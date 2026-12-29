@@ -49,7 +49,7 @@ SSH 终端支持多会话标签、调整尺寸、交互式命令和断线重连�
 - **端口监控**在主机卡片点“启用端口监控”，使用已保存的 SSH 或共享端口，从运行 DevKit 的主机发起直接 TCP 检测。卡片显示最近状态、时间和耗时，“监控历史”打开同一监控的记录。
 - **网络唤醒** 填写设备 MAC 后，可向设备所在直连 IPv4 网段发出唤醒包，目标设备需在硬件和系统设置中启用 Wake-on-LAN。
 
-远程托管先复用目标机上已校验的便携运行时，再检查同一 SSH 账号的 `node --version` 是否为 v24 或更高版本。两者均不可用时，可在目标机安装 Node.js 24+，也可以在管理主机的 **侧栏 → 官方插件** 在线安装对应 Windows x64、Linux x64 或 Linux ARM64 运行时，内网环境可从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)取得与本机目录匹配的文件离线导入。诊断后可直接重试，普通 SSH 终端和 SFTP 独立可用。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
+远程托管先复用目标机上已校验的便携运行时，再检查同一 SSH 账号的 `node --version` 是否为 v24 或更高版本。两者均不可用时，可在目标机安装 Node.js 24+，也可以在管理主机的 **侧栏 → 官方插件** 在线安装对应 Windows x64、Linux x64 或 Linux ARM64 运行时，内网环境可从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v3)取得与本机目录匹配的文件离线导入。诊断后可直接重试，普通 SSH 终端和 SFTP 独立可用。自动识别以远端的实际系统和架构为准，优先用 SFTP 传输，也可通过 SSH 命令的二进制标准输入传输。目标机可离线部署。Node 按版本缓存在目标用户的 `~/.devkit-ssh/runtimes/`，脚本位于 `~/.devkit-ssh/workspaces/`，注册表和备份位于 `~/.devkit-ssh/managed/`。旧运行时保留给已启动的守护进程及自启项。
 
 Linux x64 和 ARM64 使用官方 glibc 发行版，适用于满足官方系统库要求的麒麟 ARM64。Windows 使用系统 PowerShell 和 CIM，SSH 账号需能查询和创建本机进程。macOS Apple Silicon 使用目标机已安装的 Node.js 24+，会搜索 SSH 环境的 PATH 和常见的 Homebrew 目录。 [Node.js 24 平台要求](https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list)
 
@@ -95,10 +95,14 @@ macOS 首次从安装位置启动后，在“官方插件 → 从命令行管理
 
 **本机已安装** 独立于这三种来源，断网或忘记文件夹后也可查看、启停、修复或卸载。重新导入会核对已选择的包和本机状态，版本或摘要有变化时需要重新选择。离开管理页后批量安装仍会继续，返回可查看成功与失败项。更新离线库时，平台变体及必需依赖一起校验。下载中断会保留未完成组原来的可用版本。刷新共享前请核对生效范围。历史凭证和未完成的下载不参与自动分发。复制时请保留整个目录和隐藏文件。
 
-1. 打开 **在线安装 → 下载全部插件**，选择保存位置。主程序获取最新签名清单，把全平台的包按用途保存到 `DevKit-Plugins` 下。可在原位置重试以复用校验通过的文件。点击“使用此离线库”或将整个文件夹复制到离线主机。也可单独下载 [官方插件包及配套签名清单](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)，把所需文件放在同一文件夹，复制到主机。内置或已缓存签名清单收录的包也可以单独使用。
+1. 打开 **在线安装 → 下载全部插件**，选择保存位置。主程序获取最新签名清单，把全平台的包按用途保存到 `DevKit-Plugins` 下。可在原位置重试以复用校验通过的文件。点击“使用此离线库”或将整个文件夹复制到离线主机。也可单独下载 [官方插件包及配套签名清单](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v3)，把所需文件放在同一文件夹，复制到主机。请随包保留配套的 `plugin-catalog-v3.json`。
 2. 打开 **离线安装 → 选择文件夹**，或执行 `devkit plugin folder "./plugins"`。扫描会查找所有层级的插件包和签名清单，跳过目录链接。新版包内的 `plugin.json` 记录双语说明、分类与平台。目录可以改名，文件可以混放，插件的归类依据是与包摘要匹配的官方签名信息。同一插件仅显示最高可用版，未通过校验的文件可展开查看原因。用 `devkit plugin offline --json` 可读取清单、文件名和问题。
 3. 在对应卡片点击“离线安装”，或勾选多个后“安装所选”。全选仅包括当前筛选结果中可安装或更新的项目，修改筛选会清空勾选。独立服务可依次执行 `node server/start.mjs --plugins folder "./plugins"`、`node server/start.mjs --plugins offline` 和 `node server/start.mjs --plugins install <id> --offline`。文件夹路径按命令运行时的工作目录解析。桌面与独立服务各自保存设置，访客无法读取主机目录。
 4. 安装前会再次校验文件，失败时保留已有版本。缺包、文件变化或移动盘断开时，请补齐文件或恢复连接后点“重新扫描”。忘记文件夹或执行 `devkit plugin folder --clear` 只清除来源设置，已安装的插件可继续使用。
+
+**上架状态**　下架后，在线目录和完成同步的受管离线库停止提供该插件。共享端同步后请刷新共享，接收端重新连接或刷新。本机仍可启停、回退到可校验的上一版或卸载。插件重新上架更高版本后，检查更新即可核对，原有停用选择仍保留。
+
+**历史介质**　文件夹缺包或主机断网都不能说明插件已经下架。单份有效签名只能证明该包曾由官方发布，缺少可核对的上架信息时会提示“无法确认当前上架状态”。已知下架的包不能批量安装、联动更新或通过局域网安装。确需恢复时，可在自带离线文件夹中选择“导入此历史包”或直接导入单个包。请核对包名、版本和来源后再选择“仍要导入”。
 
 ### 通过局域网共享插件库
 
@@ -109,17 +113,17 @@ macOS 首次从安装位置启动后，在“官方插件 → 从命令行管理
 3. 增删文件后，共享端点击 **刷新共享**，接收端点击 **刷新**。更新失败时原安装仍可用。连接失败时，检查共享是否开启、地址和端口是否正确，以及内网是否允许访问该端口。端口已被占用时，换一个空闲端口并复制新地址。
 4. 接收端可随时断开，已安装的插件保存在接收端。共享端可在插件页或侧栏 **停止共享**，再更换文件夹。隐藏窗口到托盘期间共享仍可用。退出桌面程序会结束由该程序开启的共享，下次启动不会自动开放。
 
-**访问范围**　仅使用可信局域网。HTTP 明文传输，无密码，能访问该地址的内网设备均可读取。支持 `10.x.x.x`、`172.16.x.x` 至 `172.31.x.x`、`192.168.x.x` 和本机回环地址。只提供签名清单和校验过的官方插件包，不能浏览目录、读取配置或上传文件。共享端可同时提供不同平台的包。接收端独立验证官方签名、兼容性、大小和 SHA-256，只从输入的主机下载所选包，失败后不会改从外网下载。
+**访问范围**　仅使用可信局域网。HTTP 明文传输，无密码，能访问该地址的内网设备均可读取。支持 `10.x.x.x`、`172.16.x.x` 至 `172.31.x.x`、`192.168.x.x` 和本机回环地址。只提供签名清单和校验过的官方插件包，不能浏览目录、读取配置或上传文件。共享端可同时提供不同平台的包。接收端独立验证官方签名、兼容性、大小和 SHA-256，只从输入的主机下载所选包及已确认的联动更新，失败后不会改从外网下载。
 
 **命令行**　在共享端先执行 `devkit plugin folder "./plugins"`，再用本机实际 IPv4 地址执行 `devkit plugin share 192.168.1.10 48731`。保持终端运行，按 Ctrl+C 停止。目录变化时重新运行共享命令。在接收端执行 `devkit plugin lan 192.168.1.10:48731 --json` 或 `devkit plugin install excel --lan 192.168.1.10:48731`。独立服务将前缀 `devkit plugin` 换为 `node server/start.mjs --plugins`。各进程分别控制自己开启的共享。
 
 ### 单包导入与更新
 
-无外网的主机可以先运行 `devkit plugin list --json` 或 `node server/start.mjs --plugins list --json`，按清单中的 `filename` 从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog)下载对应文件，带到主机后执行 `import`。例如在下载目录运行 `devkit plugin import "./<filename>.devkit-plugin"`，将引号内的文件名替换为实际名称。
+无外网的主机可以先运行 `devkit plugin list --json` 或 `node server/start.mjs --plugins list --json`，按清单中的 `filename` 从[官方插件发布页](https://github.com/suyh1/DevKit-Plugins/releases/tag/plugin-catalog-v3)下载对应文件，带到主机后执行 `import`。例如在下载目录运行 `devkit plugin import "./<filename>.devkit-plugin"`，将引号内的文件名替换为实际名称。
 
 DevKit 与插件分别管理版本。请根据运行平台选择文件。单包导入时将对应的 `plugin-catalog-v3.json` 置于同一目录。DevKit 会校验签名、接口版本、文件大小和 SHA-256。未获可信签名时不能安装。
 
-打开 **侧栏 → 官方插件 → 检查更新**，确认目标版本后选择“更新插件”。终端可运行 `devkit plugin check --json` 查看已安装版本和最新兼容版本，使用 `devkit plugin update <id>` 更新单个插件，或 `devkit plugin update` 更新所有已安装插件。独立服务使用 `node server/start.mjs --plugins check` 和 `node server/start.mjs --plugins update [ID]`。更新不会开启已停用的插件。正在处理任务时请稍后重试。清单、下载或解包失败时保留原版本。早期未支持独立更新的 DevKit 仍按原内置目录工作。
+打开 **侧栏 → 官方插件 → 检查更新**，确认目标版本后选择“更新插件”。终端可运行 `devkit plugin check --json` 查看已安装版本和最新兼容版本，使用 `devkit plugin update <id>` 更新单个插件，或 `devkit plugin update` 更新所有已安装插件。独立服务使用 `node server/start.mjs --plugins check` 和 `node server/start.mjs --plugins update [ID]`。更新不会开启已停用的插件。正在处理任务时请稍后重试。清单、下载或解包失败时保留原版本。回退到已核验的上一版可用 `devkit plugin rollback <id>` 或 `node server/start.mjs --plugins rollback <id>`。批量更新跳过回退前的确切版本及需要该版本的关联组。使用 `update <id>` 可显式重新安装该版本。
 
 使用 `disable` 停用插件，`enable` 重新启用，`uninstall` 移除插件文件。参数都是 `list` 列出的插件 ID。请先保存编辑中的内容。应用保留配置，支持草稿的页面会提示恢复或导出。
 

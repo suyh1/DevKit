@@ -7,6 +7,14 @@ export type CatalogOrder = 'catalog' | 'name' | 'name-desc' | 'updates';
 
 // Host snapshots share a single immutable member list for a large group.
 const skippedGroups = new WeakMap<NonNullable<OfficialPlugin['linkedUpdates']>, boolean>();
+const withdrawnGroups = new WeakMap<NonNullable<OfficialPlugin['linkedUpdates']>, boolean>();
+export function withdrawnUpdate(p: OfficialPlugin) {
+  if (p.listing === 'withdrawn') return true;
+  const group = p.linkedUpdates;
+  if (!group?.length) return false;
+  if (!withdrawnGroups.has(group)) withdrawnGroups.set(group, group.some(member => member.listing === 'withdrawn'));
+  return withdrawnGroups.get(group)!;
+}
 export function skippedUpdate(p: OfficialPlugin) {
   if (!p.updateAvailable) return false;
   if (p.skipVersion === p.version) return true;
@@ -15,7 +23,7 @@ export function skippedUpdate(p: OfficialPlugin) {
   if (!skippedGroups.has(group)) skippedGroups.set(group, group.some(member => member.skipVersion === member.version));
   return skippedGroups.get(group)!;
 }
-export const needsUpdate = (p: OfficialPlugin) => (p.status === 'incompatible' || !!p.updateAvailable) && !skippedUpdate(p);
+export const needsUpdate = (p: OfficialPlugin) => (p.status === 'incompatible' || !!p.updateAvailable) && !skippedUpdate(p) && !withdrawnUpdate(p);
 
 export function orderedPlugins(rows: OfficialPlugin[], order: CatalogOrder, language: CatalogLanguage) {
   // The package list also determines batch installation order. Only sort a display copy.

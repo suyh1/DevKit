@@ -18,6 +18,7 @@ const concurrency = 4;
 const isHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const unavailable = '插件包已变化或不可用，请刷新共享插件库后重试。';
+const withdrawn = '共享范围已变化，插件已下架或暂不可用。请联系共享方刷新插件库后重试。';
 const busy = '共享插件库正在处理其他下载，请稍后重试。';
 const invalidIndex = '共享插件库的清单无效，请联系共享方刷新后重试。';
 
@@ -142,7 +143,8 @@ export function createPluginLibraryServer({ getIndex, readPackage, publicKey }) 
   async function openSnapshot(folder) {
     const index = await getIndex(folder);
     try {
-      return { ...snapshot(index,publicKey), release: index.release, needsRefresh: index.needsRefresh, refreshedAt: Date.now() };
+      return { ...snapshot(index,publicKey), release: index.release, needsRefresh: index.needsRefresh,
+        authorize: index.authorize, refreshedAt: Date.now() };
     } catch (error) { await index.release?.(); throw error; }
   }
   async function replaceSnapshot(next) {
@@ -168,9 +170,10 @@ export function createPluginLibraryServer({ getIndex, readPackage, publicKey }) 
       return fail(405, '共享插件库仅允许读取。');
     }
     const current = context.snapshot;
-    if (request.url === indexPath) return send(200, current.index);
-    const chunk = current.chunks.get(request.url);
-    if (chunk) return send(200, chunk);
+    const allowed = async hash => (!current.authorize || await current.authorize(hash)) &&
+      active === context && current === context.snapshot;
+    const chunk = request.url === indexPath ? current.index : current.chunks.get(request.url);
+    if (chunk) return await allowed() ? send(200, chunk) : fail(409,withdrawn);
     // Match the raw request target. Do not resolve paths, query strings or percent escapes.
     const item = request.url.startsWith(packagePrefix) && current.files.get(request.url.slice(packagePrefix.length));
     if (!item) return fail(404, '此插件包未共享。');
@@ -179,8 +182,10 @@ export function createPluginLibraryServer({ getIndex, readPackage, publicKey }) 
     if (sending >= concurrency) return fail(503, busy);
     sending++;
     try {
+      if (!await allowed(item.sha256)) return fail(409,withdrawn);
       const bytes = await readPackage(current.folder, item);
       if (response.destroyed) return;
+      if (!await allowed(item.sha256)) return fail(409,withdrawn);
       if (active !== context || current !== context.snapshot || !Buffer.isBuffer(bytes) ||
           !bytes.length || bytes.length > archiveLimit || digest(bytes) !== item.sha256) return fail(409, unavailable);
       const closed = new Promise(resolve => response.once('close', resolve));
@@ -257,6 +262,7 @@ async function receive(address, path, limit, type, timeout, cancellation, snapsh
     const { headers, statusCode } = response;
     if (statusCode >= 300 && statusCode < 400) throw new LibraryError('共享插件库不允许重定向，请核对地址。');
     if (statusCode === 503) throw new LibraryError(busy);
+    if (statusCode === 409) throw new LibraryError(withdrawn);
     if (statusCode !== 200 || headers['content-type']?.split(';')[0].trim().toLowerCase() !== type ||
         headers['content-encoding'] && headers['content-encoding'] !== 'identity') {
       throw new LibraryError(path.startsWith(packagePrefix) ? unavailable : invalidIndex);

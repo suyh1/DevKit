@@ -4,6 +4,7 @@ import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -78,6 +79,144 @@ async function share(t, store, folder) {
 
 const active = async folder => catalogInventory(JSON.parse(await readFile(path.join(folder,libraryName))),publicKey,{ complete:true }).plugins;
 const hashes = rows => rows.map(row=>row.sha256).sort();
+
+test('a synchronized managed library revokes withdrawn files on an already running listener with no local catalog',async t=>{
+  const { store, root, config, latest, driver, files } = await fixture(t);
+  const { folder } = await store.downloadAll(root);
+  const isolated = name => createOfficialPluginStore({publicKey,directory:path.join(root,name),
+    fetchPackage:()=>assert.fail('Offline reader attempted an online refresh')});
+  const host=isolated('sender'), recipient=isolated('recipient');
+  const address=await share(t,host,folder);
+  const before=await fetchLibraryIndex(address,undefined,publicKey);
+  const {plugin}= (await recipient.library.scan(address)).packages.find(p=>p.plugin?.id===latest.id);
+  assert.equal(plugin.listing,'unknown');
+  const read = item=>fetchLibraryPackage(address,item.sha256,item.size,before.snapshot);
+  assert.deepEqual(await read(latest),files.get(latest.filename));
+  config.publish(driver);
+  await store.downloadAll(root);
+  assert.deepEqual(await readFile(packagePath(folder,latest)),files.get(latest.filename));
+  await assert.rejects(read(latest),/下架.*刷新/);
+  await assert.rejects(recipient.library.install({address,id:plugin.id,sha256:plugin.sha256,expected:plugin}),/下架.*刷新/);
+  assert.equal(recipient.current(plugin.id),undefined);
+  await assert.rejects(fetchLibraryIndex(address,undefined,publicKey),/下架.*刷新/);
+  assert.equal(host.library.status().needsRefresh,true);
+  assert.deepEqual(await read(driver),files.get(driver.filename));
+  await host.library.refresh();
+  assert.deepEqual((await fetchLibraryIndex(address,undefined,publicKey)).hashes,[driver.sha256]);
+  assert.equal(host.library.status().needsRefresh,false);
+});
+
+test('known withdrawals block automatic and LAN installs, but allow confirmed single imports from independent media',async t=>{
+  const { store, root, config, latest, driver, files }=await fixture(t);
+  const { folder }=await store.downloadAll(root);
+  const media=path.join(root,'手工介质');
+  await mkdir(media);
+  for (const p of [latest,driver]) await writeFile(path.join(media,p.filename),files.get(p.filename));
+  await writeFile(path.join(media,libraryName),signedCatalog(latest,driver));
+  const other=createOfficialPluginStore({publicKey,directory:path.join(root,'independent'),
+    fetchPackage:()=>assert.fail('Independent media must remain offline')});
+  const independent=await share(t,other,media);
+  assert.equal((await other.scanOffline()).packages[0].plugin.listing,'unknown');
+  const address=await share(t,store,media);
+  const stale=(await store.scanOffline()).packages[0].plugin;
+  assert.equal(stale.listing,'listed');
+  const before=await store.library.scan(independent);
+  const old=before.packages[0].plugin;
+  assert.equal(old.listing,'listed');
+  config.publish(driver);
+  await store.check();
+  await assert.rejects(fetchLibraryIndex(address,undefined,publicKey),/下架.*刷新/);
+  assert.equal(store.library.status().needsRefresh,true);
+  await store.library.refresh();
+  assert.deepEqual((await fetchLibraryIndex(address,undefined,publicKey)).hashes,[driver.sha256]);
+  await assert.rejects(store.library.install({address:independent,id:old.id,sha256:old.sha256,expected:old}),/下架/);
+  const current=(await store.library.scan(independent)).packages[0].plugin;
+  assert.equal(current.listing,'withdrawn');
+  await assert.rejects(store.library.install({address:independent,id:old.id,sha256:old.sha256,expected:current}),/下架/);
+  await store.library.stop();
+  await store.setOfflineFolder(folder);
+  assert.ok(!(await store.scanOffline()).packages.some(row=>row.plugin?.id===latest.id));
+  await assert.rejects(store.installOffline(latest.id,latest.sha256,latest.categoryName+'/'+latest.filename,
+    {...stale,listing:'withdrawn'}),/下架/);
+  await store.setOfflineFolder(media);
+  const historical=(await store.scanOffline()).packages[0].plugin;
+  assert.equal(historical.listing,'withdrawn');
+  await assert.rejects(store.installOffline(latest.id,latest.sha256,latest.filename,stale),/下架/);
+  await assert.rejects(store.installOffline(latest.id,latest.sha256,latest.filename),/下架/);
+  await store.installOffline(latest.id,latest.sha256,latest.filename,historical);
+  assert.equal(store.current(latest.id).sha256,latest.sha256);
+});
+
+test('a newer signed managed library can restore a plugin after a withdrawal in an older local catalog',async t=>{
+  const { store, root, config, latest, driver, files, pack }=await fixture(t);
+  await store.check();
+  config.publish(driver);
+  await store.check();
+  const restored=await pack(latest.id,latest.categoryName,'2.0.0');
+  config.publish(restored,driver);
+  const sender=createOfficialPluginStore({publicKey,directory:path.join(root,'newer'),fetchPackage:async url=>
+    new Response(config.release.files.get(url) ?? files.get(path.basename(url)))});
+  const {folder}=await sender.downloadAll(root);
+  const address=await share(t,store,folder);
+  const item=(await store.scanOffline()).packages.find(p=>p.plugin?.id===latest.id);
+  assert.equal(item.plugin.listing,'listed');
+  assert.equal(item.plugin.version,restored.version);
+  assert.ok((await fetchLibraryIndex(address,undefined,publicKey)).hashes.includes(restored.sha256));
+  await store.installOffline(restored.id,restored.sha256,item.filename,item.plugin);
+  assert.equal(store.current(restored.id).sha256,restored.sha256);
+});
+
+test('a listener idle throughout withdrawal and reintroduction cannot revive its earlier package',async t=>{
+  const {store,root,latest,driver,config,pack,files}=await fixture(t);
+  const {folder}=await store.downloadAll(root);
+  const address=await share(t,store,folder);
+  const original=await fetchLibraryIndex(address,undefined,publicKey);
+  config.publish(driver);
+  await store.downloadAll(root);
+  const replacement=await pack(latest.id,latest.categoryName,'2.0.0');
+  config.publish(replacement,driver);
+  await store.downloadAll(root);
+  await assert.rejects(fetchLibraryPackage(address,latest.sha256,latest.size,original.snapshot),/下架.*刷新/);
+  await store.library.refresh();
+  const current=await fetchLibraryIndex(address,undefined,publicKey);
+  assert.ok(!current.hashes.includes(latest.sha256));
+  assert.deepEqual(await fetchLibraryPackage(address,replacement.sha256,replacement.size,current.snapshot),
+    files.get(replacement.filename));
+});
+
+test('an idle listener cannot bridge a withdrawal and return synchronized by a different process',async t=>{
+  const {store,root,latest,driver,config,pack,files}=await fixture(t);
+  const {folder}=await store.downloadAll(root);
+  const host=createOfficialPluginStore({publicKey,directory:path.join(root,'detached'),fetchPackage:()=>assert.fail()});
+  const address=await share(t,host,folder);
+  const first=await fetchLibraryIndex(address,undefined,publicKey);
+  config.publish(driver);
+  const withdrawn=config.release.snapshot;
+  const restored=await pack(latest.id,latest.categoryName,'2.0.0');
+  config.publish(restored,driver);
+  // A separate downloader has no access to the listener's in-memory leases.
+  // It receives only pre-signed fixtures, the public key and the one new ZIP.
+  execFileSync(process.execPath,['--input-type=module','-e',`
+    import {readFileSync} from 'node:fs';
+    import {downloadPluginLibrary} from './plugin-download.mjs';
+    const {root,publicKey,snapshots,payload}=JSON.parse(readFileSync(0));
+    for (const snapshot of snapshots) {
+      const result=await downloadPluginLibrary(root,snapshot,
+        async()=>new Response(Buffer.from(payload,'base64')),()=>{},publicKey);
+      if (result.errors.length) throw Error(JSON.stringify(result.errors));
+    }
+  `],{cwd:import.meta.dirname,timeout:30000,windowsHide:true,input:JSON.stringify({
+    root,publicKey,snapshots:[withdrawn,config.release.snapshot],payload:files.get(restored.filename).toString('base64'),
+  })});
+  assert.equal(host.library.status().needsRefresh,true);
+  assert.deepEqual(await readFile(packagePath(folder,latest)),files.get(latest.filename));
+  await assert.rejects(fetchLibraryPackage(address,latest.sha256,latest.size,first.snapshot),/刷新/);
+  await assert.rejects(fetchLibraryIndex(address,undefined,publicKey),/刷新/);
+  await host.library.refresh();
+  const current=await fetchLibraryIndex(address,undefined,publicKey);
+  assert.deepEqual(current.hashes.sort(),hashes([restored,driver]));
+  assert.deepEqual(await fetchLibraryPackage(address,restored.sha256,restored.size,current.snapshot),files.get(restored.filename));
+});
 
 test('managed libraries bind moved archives to active digests without borrowing history, staging or another library',async t=>{
   const { store, root, config, files, pack } = await fixture(t);
@@ -416,7 +555,7 @@ test('online installs require the selected version and the same local state befo
   const { id } = latest;
   const selected = (await store.check()).find(p => p.id === id);
   const next = await pack(id, latest.categoryName, '1.1.2');
-  config.publish(next);
+  config.publish(next,driver);
   await store.check();
   await assert.rejects(store.install(id, false, true, selected), /版本已变化/);
   assert.equal(store.has(id), false);
@@ -430,13 +569,17 @@ test('online installs require the selected version and the same local state befo
   await assert.rejects(concurrent.install(id, false, true, updated), /在线库已变化/);
   assert.equal(store.has(id), false);
   config.publish(next);
+  await assert.rejects(store.check(),/重新上架/);
+  const higher=await pack(id,latest.categoryName,'1.1.3');
+  config.publish(higher,driver);
   await store.check();
-  await store.install(id, false, true, updated);
+  await assert.rejects(store.install(id,false,true,updated),/版本已变化/);
+  await store.install(id,false,true,store.list().find(p=>p.id===id));
   const stale = store.list()[0];
   await concurrent.change(id, 'disable');
   await assert.rejects(store.install(id, false, true, stale), /启停状态已变化/);
   assert.equal(store.list()[0].status, 'disabled');
-  assert.equal(store.list()[0].installedSha256, next.sha256);
+  assert.equal(store.list()[0].installedSha256, higher.sha256);
 });
 
 test('partial library download retains the previous signed snapshot for a fresh disconnected receiver', async t => {
@@ -650,4 +793,46 @@ test('cleanup never follows a linked former category and can retry without downl
   });
   assert.deepEqual(requests, [catalogUrl]);
   await assert.rejects(lstat(packagePath(folder, latest)), {code:'ENOENT'});
+});
+
+test('ordinary withdrawal keeps local control and persists the last identity after uninstall',async t=>{
+  const {store,config,latest,driver,files,root,pack}=await fixture(t);
+  const {id}=latest;
+  const online=(await store.check()).find(p=>p.id===id);
+  assert.equal(online.listing,'listed');
+  await store.install(id,false,true,online);
+  const file=path.join(root,latest.filename);
+  await writeFile(file,files.get(latest.filename));
+  await writeFile(path.join(root,libraryName),signedCatalog(latest));
+  const preview=await store.previewImport(file);
+  config.publish(driver);
+  const absent=(await store.check()).find(p=>p.id===id);
+  assert.equal(absent.listing,'withdrawn');
+  assert.equal(absent.online,false);
+  assert.equal(store.current(id).sha256,latest.sha256);
+  await assert.rejects(store.importFile(file,preview),/下架/);
+  await store.change(id,'disable',absent);
+  await store.change(id,'enable');
+  await store.change(id,'uninstall');
+  const reopen=()=>createOfficialPluginStore({directory:store.directory,publicKey,
+    fetchPackage:async url=>new Response(config.release.files.get(url))});
+  const fresh=reopen();
+  assert.equal(fresh.list().some(p=>p.id===id),false);
+  const selected=await fresh.previewImport(file);
+  assert.equal(selected.listing,'withdrawn');
+  await assert.rejects(fresh.importFile(file),/下架/);
+  await fresh.importFile(file,selected);
+  await fresh.change(id,'uninstall');
+  for (const invalid of [latest,await pack(id,latest.categoryName,'1.0.0'),
+      await pack(id,latest.categoryName,'1.1.1',{name:'changed'}),
+      await pack(id,latest.categoryName,'1.1.2',{logicalId:'borrowed'})]) {
+    config.publish(invalid,driver);
+    await assert.rejects(reopen().check(),/重新上架/);
+  }
+  const higher=await pack(id,latest.categoryName,'1.2.0');
+  config.publish(higher,driver);
+  assert.equal((await reopen().check()).find(p=>p.id===id).listing,'listed');
+  assert.equal((await reopen().previewImport(file)).listing,'withdrawn');
+  const disconnected=createOfficialPluginStore({directory:path.join(root,'new'),publicKey});
+  assert.equal((await disconnected.previewImport(file)).listing,'unknown');
 });

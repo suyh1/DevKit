@@ -14,11 +14,17 @@ function inventoryJson(value) {
   },2);
 }
 function localStatus(item) {
+  if (item.listing==='withdrawn') return '已下架，本机'+statusNames[item.status];
   if (item.skipVersion===item.version) return statusNames[item.status]+'，批量更新跳过 v'+item.version;
   if (item.dependencyError) return '依赖不可用：'+item.dependencyError;
   if (item.status !== 'incompatible') return statusNames[item.status];
   const preference = item.preference ? statusNames[item.preference] : '启停未知';
   return '需修复或更新（原选择：' + preference + '）';
+}
+function listingNote(item) {
+  if (item.listing==='withdrawn') return '\n已下架，使用了明确指定的历史介质。';
+  if (item.listing==='unknown') return '\n无法确认当前上架状态。';
+  return '';
 }
 function localVersion(item) {
   if (item.status === 'available') return item.version;
@@ -109,26 +115,28 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
       return [lan ? '局域网插件库：' + scan.address : '离线插件文件夹：' + scan.folder, scan.warning,
         scan.packages.length ? 'ID\t状态\t版本\t文件' : '未找到 .devkit-plugin 文件。',
         ...scan.packages.map(({plugin: p, filename, problem}) => p && !problem
-          ? [p.id, p.updateAvailable ? '可更新' : statusNames[p.status], p.version, filename].join('\t')
+          ? [p.id, (p.listing==='withdrawn' ? '已下架，' : p.listing==='unknown' ? '无法确认当前上架状态，' : '')+
+            (p.updateAvailable ? '可更新' : statusNames[p.status]), p.version, filename].join('\t')
           : ['—', problem, '—', filename].join('\t'))].filter(Boolean).join('\n');
     }
     const item = scan.packages.find(row => !row.problem && row.plugin?.id === value);
     if (!item && lan) throw new Error('没有找到可用的局域网插件包。请运行 ' + command + ' lan ' + scan.address + ' 查看插件和校验结果。');
     if (!item) throw new Error('没有找到可用的离线插件包。请运行 ' + command + ' offline 查看文件和校验结果。');
     const { plugin } = item;
+    if (lan && plugin.listing==='withdrawn') throw Error('插件已下架，无法通过局域网安装。');
     if (lan) await plugins.library.install({ id: plugin.id, sha256: plugin.sha256, address: scan.address, expected: plugin });
     else await plugins.installOffline(plugin.id, plugin.sha256, item.filename, plugin);
     const installed = plugins.list().find(p => p.id === value);
     if (!installed || installed.installedSha256 !== plugin.sha256) throw new Error('插件状态已变化，请重新扫描。');
     const source = lan ? scan.address : path.join(scan.folder, item.filename);
-    return installed.name + ' (' + value + ') v' + installed.installedVersion + ' ' + statusNames[installed.status] + '\n来源：' + source + reminder(installed);
+    return installed.name + ' (' + value + ') v' + installed.installedVersion + ' ' + statusNames[installed.status] + '\n来源：' + source + listingNote(plugin) + reminder(installed);
   }
   if (['list','check'].includes(action) && (args.length <= 1 || args.length === 2 && value === '--json')) {
     const entries = action === 'check' ? await plugins.check() : plugins.list();
     if (value === '--json') return inventoryJson(entries);
     return Object.entries(Object.groupBy(entries, p => p.categoryName || '其他')).map(([name, group]) =>
       ['【' + name + '】', 'ID\t状态\t版本\t插件', ...group.map(p =>
-        [p.id, localStatus(p) + (!p.online && p.status !== 'available' ? '，暂无在线版本可核对' : ''), localVersion(p), p.name].join('\t'))]
+        [p.id, localStatus(p) + (!p.online && p.listing!=='withdrawn' && p.status !== 'available' ? '，暂无在线版本可核对' : ''), localVersion(p), p.name].join('\t'))]
         .join('\n')).join('\n\n');
   }
   if (action === 'update' && (args.length === 1 || args.length === 2 && value && !value.startsWith('-'))) {
@@ -180,10 +188,12 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
   if (!actions.includes(action) || args.length !== 2 || !value || value.startsWith('-'))
     throw new Error('命令或参数无效。\n' + pluginHelp(command));
   const removed = action === 'uninstall' && plugins.list().find(item => item.id === value);
-  let id;
+  let id, note='';
   if (action === 'import' || action === 'install' && path.extname(value).toLowerCase() === '.devkit-plugin') {
     const filename = path.resolve(value);
-    id = await plugins.importFile(filename, await plugins.previewImport(filename));
+    const preview=await plugins.previewImport(filename);
+    note='\n来源：'+filename+listingNote(preview);
+    id = await plugins.importFile(filename,preview);
   } else if (action === 'install') {
     const item = (await plugins.check()).find(p => p.id === value && p.online);
     if (!item) throw new Error('在线库未收录此插件。');
@@ -200,5 +210,5 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
   } else id = await plugins.change(value, action,removed || undefined);
   if (removed?.recordOnly) return value+' 仅移除了安装记录，未核验的文件已保留。\n插件目录：'+plugins.directory;
   const plugin = removed || plugins.list().find(item => item.id === id);
-  return `${plugin.name} (${id}) ${action === 'uninstall' ? '已卸载' : statusNames[plugin.status]}\n插件目录：${plugins.directory}` + (['import', 'install'].includes(action) ? reminder(plugin) : '');
+  return `${plugin.name} (${id}) ${action === 'uninstall' ? '已卸载' : statusNames[plugin.status]}\n插件目录：${plugins.directory}` + note + (['import', 'install'].includes(action) ? reminder(plugin) : '');
 }

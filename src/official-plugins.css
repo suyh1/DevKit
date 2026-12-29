@@ -33,6 +33,7 @@
 .plugin-identity { display:flex; gap:12px; align-items:center; min-width:0; }
 .plugin-identity > div { min-width:0; }
 .plugin-identity h3 { margin:0 0 3px; font-size:15px; line-height:1.4; font-weight:620; }
+.plugin-identity .plugin-listing { display:block; margin-top:3px; color:var(--text); }
 .plugin-identity > .plugin-card-options { margin-inline-start:auto; align-self:start; flex:none; }
 .plugin-mark {
   flex:none; width:51px; height:51px; border-radius:13px; display:grid; place-items:center;
@@ -115,7 +116,10 @@
 .plugin-offline-notice span { overflow-wrap:anywhere; flex:1 1 220px; }
 @container (min-width: 740px) {
   .official-plugin-list[data-layout=list] .official-plugin-group.plugin-grid > section { display:grid; grid-template-columns:minmax(220px,1fr) minmax(160px,1.35fr) auto; align-items:center; gap:16px; }
-  .official-plugin-list[data-layout=list] .official-plugin-actions { margin:0; }
+  .official-plugin-list[data-layout=list] .official-plugin-actions { grid-area:1 / 3; margin:0; }
+  .official-plugin-list[data-layout=list] .official-plugin-group > section > :is(.plugin-variant, p:not(.plugin-purpose)) {
+    grid-column:2 / -1; margin:0; min-width:0;
+  }
   .official-plugin-list[data-layout=list] .plugin-mark { width:40px; height:40px; }
 }
 .official-plugin-list p { margin: 8px 0; font-size: 13px; line-height: 1.6; }

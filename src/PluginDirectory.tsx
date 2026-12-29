@@ -111,21 +111,22 @@ export function DirectoryFilters({ categories, counts, domains, language, catego
   </>;
 }
 
-function LocalVersion({ id, checkUpdates }: { id: string; checkUpdates?: () => Promise<OfficialPlugin[] | undefined> }) {
+function LocalVersion({ plugin, checkUpdates }: { plugin: OfficialPlugin; checkUpdates?: () => Promise<OfficialPlugin[] | undefined> }) {
   const [checking, setChecking] = useState(false);
   const [feedback, setFeedback] = useState('');
   async function check() {
     if (checking || !checkUpdates) return;
     setChecking(true);
     const entries = await checkUpdates();
-    const item = entries?.find(entry => entry.id === id);
-    setFeedback(item ? '在线目录版本 v' + item.version + '，返回列表可查看更新状态。' :
-      entries ? '目录中暂无匹配的在线版本，本机安装不受影响。' : '暂时无法核对，请返回列表查看原因。');
+    const item = entries?.find(entry => entry.id === plugin.id);
+    setFeedback(item?.listing === 'withdrawn' ? '已下架，仍可在本机管理。' :
+      item?.online ? '在线目录版本 v' + item.version + '，返回列表可查看更新状态。' :
+      entries ? '暂无匹配的在线版本，请返回列表核对本机状态。' : '暂时无法核对，请返回列表查看原因。');
     setChecking(false);
   }
   return <details>
-    <summary>离线版本</summary>
-    <p role="status">{feedback || '暂无在线版本可核对。可以从离线文件夹或局域网选择匹配的安装包。'}</p>
+    <summary>核对上架状态</summary>
+    <p role="status">{feedback || (plugin.listing === 'withdrawn' ? '当前已下架。重新上架后可在此核对。' : '暂无在线版本可核对。')}</p>
     {checkUpdates && <button type="button" className="text-button" aria-disabled={checking} onClick={() => void check()}>
       {checking ? '正在核对…' : '重新核对'}
     </button>}
@@ -148,7 +149,9 @@ export function PackageInfo({ plugin, view, location, checkUpdates }: {
   </span>;
   return <div className="plugin-package-info">
     {line(plugin.id)}
-    {view === 'local' && !plugin.online ? <LocalVersion id={plugin.id} checkUpdates={checkUpdates} /> :
+    {view === 'local' && (!plugin.online || plugin.listing === 'withdrawn') ? <LocalVersion plugin={plugin} checkUpdates={checkUpdates} /> :
+      plugin.listing === 'withdrawn' ? <><strong>历史插件包</strong>{line(plugin.filename)}
+        {view === 'offline' && location && line(location)}</> :
       view === 'lan' ? <><strong>共享插件包</strong>{line(location)}{line(plugin.filename)}<p>安装时会重新校验插件包。若共享内容有变，请刷新后重试。</p></> :
       <details><summary>安装命令与离线包</summary>
         <strong>安装命令</strong>{line(command)}

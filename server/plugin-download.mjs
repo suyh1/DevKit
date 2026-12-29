@@ -267,7 +267,10 @@ async function syncLibrary(folder, target, fetchPackage, progress, publicKey) {
   await Promise.all([worker(), worker(), worker()]);
   for (const group of groups) await selectGroup(folder, group, prepared, previous.active, target, next, chosen, result);
   const changed = await commit(folder, previous, target, chosen, publicKey);
-  const inUse = await libraryInUse(folder, changed);
+  // An existing listener must not revive a withdrawn file if the plugin
+  // returns at a higher version before that listener's next request.
+  const retired = before.filter(item => !next.has(item.id)).map(item => item.id);
+  const inUse = await libraryInUse(folder, changed, retired);
   const older = await previousPackages(folder, [...chosen.keys()], publicKey, result.cleanupErrors);
   for (const item of chosen.keys()) if (older.has(item.id)) {
     if (inUse) {
