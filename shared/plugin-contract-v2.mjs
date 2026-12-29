@@ -341,27 +341,37 @@ export function resolveCapabilities(packages) {
     const item = offers.get(r.id);
     if (item && r.min <= item.version && item.version <= r.max) return item.provider;
   }
-  function visit(p) {
-    if (blocked.has(p.id) || done.has(p.id)) return;
-    if (visiting.has(p.id)) {
-      blocked.set(p.id, '循环依赖：' + [...visiting, p.id].join(' → '));
-      return;
-    }
-    visiting.add(p.id);
-    for (const r of p.format===2 ? p.requires ?? [] : []) {
-      if (r.optional) continue;
+  // An installed dependency chain can be as deep as the catalog. Keep
+  // traversal state on the heap and propagate the first failed prerequisite.
+  const stack = [];
+  function enter(item) {
+    visiting.add(item.id);
+    stack.push({item, next:0, rules:item.format===2 ? item.requires ?? [] : []});
+  }
+  for (const root of packages) {
+    if (done.has(root.id) || blocked.has(root.id)) continue;
+    enter(root);
+    while (stack.length) {
+      const frame = stack.at(-1), p = frame.item;
+      if (frame.next === frame.rules.length || blocked.has(p.id)) {
+        visiting.delete(p.id);
+        done.add(p.id);
+        stack.pop();
+        continue;
+      }
+      const r = frame.rules[frame.next];
+      if (r.optional) { frame.next++; continue; }
       const owner = provider(r);
-      if (owner) visit(owner);
       if (!owner || blocked.has(owner.id)) {
         blocked.set(p.id, owner ? blocked.get(owner.id) :
           p.name + ' 需要能力 ' + r.id + '（接口版本 ' + r.min + '–' + r.max + '）。请先启用匹配的提供方。');
-        break;
-      }
+      } else if (visiting.has(owner.id)) {
+        blocked.set(p.id, '循环依赖：' + [...visiting, owner.id].join(' → '));
+      } else if (done.has(owner.id)) {
+        frame.next++;
+      } else enter(owner);
     }
-    visiting.delete(p.id);
-    done.add(p.id);
   }
-  for (const p of packages) visit(p);
   const active = [];
   for (const p of packages) {
     if (blocked.has(p.id)) continue;
@@ -397,7 +407,7 @@ export function filterCatalog(items, {categories=[],domains=[],visible=()=>true}
 }
 
 export function validateVariants(items) {
-  const targets = new Set(), identities = new Map(), routeOwners = new Map(), grantOwners = new Map();
+  const targets = new Map(), identities = new Map(), routeOwners = new Map(), grantOwners = new Map();
   for (const item of items) {
     validateDeclaration(item);
     const identity = item.publisher + '/' + item.logicalId;
@@ -417,11 +427,13 @@ export function validateVariants(items) {
     }
     if (identities.has(identity) && identities.get(identity) !== signature) throw Error(identity + ': conflicting contributions');
     identities.set(identity,signature);
+    // Only the platforms already claimed by this logical plugin can conflict.
+    const claimed = targets.get(identity) ?? new Set();
+    targets.set(identity,claimed);
     for (const platform of item.platforms) {
-      const key = identity + '/' + platform;
-      if (targets.has(key) || targets.has(identity+'/all') || (platform==='all' && [...targets].some(k=>k.startsWith(identity+'/'))))
-        throw Error(key + ': duplicate platform');
-      targets.add(key);
+      if (claimed.has(platform) || claimed.has('all') || (platform==='all' && claimed.size))
+        throw Error(identity + '/' + platform + ': duplicate platform');
+      claimed.add(platform);
     }
   }
 }

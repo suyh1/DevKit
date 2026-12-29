@@ -185,6 +185,12 @@ export function verifyCatalog(input, publicKey) {
 // Walk only authenticated references. Do not schedule unbounded requests from
 // an index and never expose a partial result to the store.
 export async function fetchSnapshot(head, publicKey, read) {
+  return (await fetchInventory(head,publicKey,read)).source;
+}
+
+// Keep the verified rows together with their snapshot so consumers can
+// validate local policies without repeating every signature verification.
+export async function fetchInventory(head, publicKey, read) {
   verifyHead(head,publicKey);
   const objects = Object.create(null), accept = budget();
   let queue = [head.root];
@@ -208,6 +214,5 @@ export async function fetchSnapshot(head, publicKey, read) {
     queue=next;
   }
   const snapshot = {schema:3,type:'snapshot',head,objects};
-  verifyCatalog(snapshot,publicKey);
-  return snapshot;
+  return {source:snapshot, ...verifyCatalog(snapshot,publicKey)};
 }

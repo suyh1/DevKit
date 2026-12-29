@@ -888,3 +888,21 @@ test('queued background activation is cancelled after disable, uninstall or repl
   assert.equal(await pending, undefined);
   assert.equal(opens, 2);
 });
+
+test('bulk CLI update reads final service consent once and preserves the result order',async()=>{
+  const plugins=Array.from({length:1000},(_,i)=>({
+    id:'sample-'+i, name:'Sample '+i, version:'2.0.0', online:true, updateAvailable:true,
+    status:'disabled', service:{consent:{enable:'Check service permissions.'}},
+  }));
+  let scans=0, installed=0;
+  const result=await runPluginCommand({
+    check:async()=>plugins, install:async()=>{ installed++; },
+    list:()=>{ scans++; return plugins.toReversed(); },
+  },['update']);
+  assert.equal(installed,1000);
+  assert.equal(scans,1);
+  const lines=result.split('\n');
+  assert.equal(lines.length,2000);
+  assert.match(lines[1],/enable sample-0。/);
+  assert.match(lines.at(-1),/enable sample-999。/);
+});

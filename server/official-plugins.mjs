@@ -1,4 +1,4 @@
-import { fetchSnapshot, limits, libraryName, objectUrl, verifyHead } from '../shared/plugin-catalog-v3.mjs';
+import { limits, libraryName, objectUrl, verifyHead } from '../shared/plugin-catalog-v3.mjs';
 import { adapterTypes } from '../shared/plugin-contract-v2.mjs';
 import { serviceActions, entryKey, entries as contributions, resolveCapabilities, validateAssets, validateTokens, themePreview, validateLayout } from '../shared/plugin-contract-v2.mjs';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
@@ -13,7 +13,7 @@ import { acquireProjectLock } from './project-lock.mjs';
 import { downloadPluginLibrary } from './plugin-download.mjs';
 import { createOfflineSource } from './offline-plugins.mjs';
 
-import { supportedPlugin, catalogKey, catalogInventory, receiptFor, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
+import { supportedPlugin, catalogKey, catalogInventory, fetchCatalogInventory, receiptFor, compareVersion, archiveLimit, catalogLimit, catalogUrl, fetchBytes } from './plugin-catalog.mjs';
 
 function appearance(directory,plugin) {
   function read(file) {
@@ -65,7 +65,8 @@ function digestKey(info, expected) {
   return fileIdentity(info) + '/' + expected.sha256;
 }
 function rememberDigest(file, key) {
-  if (fingerprints.size >= 2048) fingerprints.clear();
+  if (fingerprints.size >= limits.count * 8 && !fingerprints.has(file))
+    fingerprints.delete(fingerprints.keys().next().value);
   fingerprints.set(file, key);
 }
 function verifyFile(file, expected) {
@@ -99,7 +100,7 @@ function policy(directory, plugin, files) {
   const table = digest ? JSON.parse(source) : {};
   if (digest && JSON.stringify(table) !== source) throw Error('后台操作声明格式无效。');
   const rules = serviceActions(plugin, table);
-  if (policies.size >= 256) policies.clear();
+  if (policies.size >= 1024) policies.delete(policies.keys().next().value);
   policies.set(key, rules);
   return rules;
 }
@@ -248,8 +249,8 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       if (known.has(id)) continue;
       const data = state({ id });
       if (!data) continue;
-      const match = item => item.id === id && item.sha256 === data.sha256;
-      const recorded = allEntries().find(match) || proof?.plugins.find(match) || recordedEntry({ id }, data);
+      const recorded = [lookup(readBaseline(),id),lookup(proof,id)].find(row=>row && row.sha256===data.sha256)
+        ?? recordedEntry({id},data);
       if (data.status !== 'incompatible' && supportedRecord(recorded)) known.set(id, recorded);
       else if (unavailable) {
         // Inventory only. Never expose a URL, executable contribution or
@@ -295,6 +296,15 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
   // Marker records and their signed entries stay private. Their identity is
   // reused only after checking the file itself, including in-place rewrites.
   const records = new Map(), signed = new WeakMap(), inventories = new WeakMap();
+  // Keep typical installations hot without allowing large or damaged
+  // markers to grow the cache without bound. Count rollback data as well.
+  let recordBytes = 0;
+  function forgetRecord(id) {
+    const old = records.get(id);
+    if (!old) return;
+    recordBytes -= old.size;
+    records.delete(id);
+  }
   function state(plugin, writing = false, preload) {
     try {
       const file = marker(plugin.id);
@@ -314,8 +324,14 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       // preference still prevents discovery or activation through this record.
       if (typeof data?.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(data.sha256)) return { status };
       if (status === 'incompatible') data = { status, sha256: data.sha256, proof: data.proof };
-      if (records.size >= 256) records.delete(records.keys().next().value);
-      records.set(plugin.id, { key, data });
+      const size = Number(info.size);
+      forgetRecord(plugin.id);
+      if (size <= limits.total) {
+        while (records.size >= limits.count || recordBytes + size > 2 * limits.total)
+          forgetRecord(records.keys().next().value);
+        records.set(plugin.id, { key, data, size });
+        recordBytes += size;
+      }
       return data;
     } catch (error) {
       if (error.code === 'ENOENT') return null;
@@ -351,7 +367,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       if (!entry) {
         // A same-size repair may share the rejected file's timestamps. Only
         // evict that exact marker, never a newer record or a rollback parent.
-        if (records.get(plugin.id)?.data === data) records.delete(plugin.id);
+        if (records.get(plugin.id)?.data === data) forgetRecord(plugin.id);
         return;
       }
       signed.set(data, { id:plugin.id, entry });
@@ -475,6 +491,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     const online = new Map(cache?.plugins.filter(supportedRecord).map(p => [p.id, p.sha256]));
     const unavailable = [];
     const ids = new Set(localMarkers());
+    for (const id of records.keys()) if (!ids.has(id)) forgetRecord(id);
     const plugins = [...discovered(cache, unavailable, ids).values()].map(plugin => {
       const { latest, installed, metadata } = resolve(plugin, cache, deferDisabled, ids.has(plugin.id));
       if (metadata.status === 'enabled') enabled.push(installed);
@@ -620,16 +637,16 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       throw Error('发现过期或版本冲突的插件清单。');
   }
   async function refresh() {
-    const previous = readCache()?.source;
+    const prior = readCache(), previous = prior?.source;
     const bytes = await fetchBytes(fetchPackage,catalogUrl,limits.head,15000);
     const head = verifyHead(JSON.parse(bytes.toString('utf8')),publicKey);
     checkSequence(head,previous?.head);
     const unchanged = previous?.head.signature === head.signature;
-    const next = unchanged ? previous : await fetchSnapshot(head,publicKey,ref=>{
+    const inventory = unchanged ? prior : await fetchCatalogInventory(head,publicKey,ref=>{
       const known = previous?.objects[ref.sha256];
       return known ? Buffer.from(JSON.stringify(known)) : fetchBytes(fetchPackage,objectUrl(ref),ref.size,30000);
     });
-    const inventory = unchanged ? undefined : catalogInventory(next,publicKey);
+    const next = inventory.source;
     await locked('catalog',async()=>{
       const current = readCache();
       checkSequence(head,current?.source.head);
@@ -640,7 +657,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
         checkSequence(head,verifyHead(JSON.parse(readFileSync(headPath,'utf8')),publicKey));
       }
       if (current?.source.head.signature===head.signature) return;
-      const byId = new Map((inventory ?? catalogInventory(next,publicKey)).plugins.map(p=>[p.id,p]));
+      const byId = new Map(inventory.plugins.map(p=>[p.id,p]));
       const before = [...allEntries(), ...(current?.plugins ?? [])];
       for (const id of localMarkers()) {
         const item = signedEntry({id},state({id}));
@@ -655,7 +672,15 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
           throw Error('发现过期或版本冲突的插件清单。');
       }
       await atomicFile(headPath,JSON.stringify(head));
-      await atomicFile(cachePath,JSON.stringify(next));
+      const bytes = Buffer.from(JSON.stringify(next));
+      await atomicFile(cachePath,bytes);
+      // Associate the in-memory result only with the exact file just
+      // published. Future readers still check its identity on every access.
+      const diskInfo = lstatSync(cachePath,{bigint:true,throwIfNoEntry:false});
+      if (diskInfo?.isFile() && diskInfo.size===BigInt(bytes.length) && readFileSync(cachePath).equals(bytes)) {
+        cached = freezeCatalog(inventory);
+        lastCache = fileIdentity(diskInfo);
+      }
     });
     if (!unchanged) notify();
     return next;

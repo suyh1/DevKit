@@ -1,6 +1,6 @@
 import { adapterTypes, matchesAdapter, serviceActions, entryKey, validateDeclaration, validateVariants } from '../shared/plugin-contract-v2.mjs';
 import { desktopOwner } from '../shared/workspace-plugins.mjs';
-import { limits, verifyCatalog } from '../shared/plugin-catalog-v3.mjs';
+import { fetchInventory, limits, verifyCatalog } from '../shared/plugin-catalog-v3.mjs';
 export { catalogUrl } from '../shared/plugin-catalog-v3.mjs';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -140,7 +140,12 @@ export function validateCatalog(proof, publicKey = catalogKey) {
   return catalogInventory(proof, publicKey).plugins;
 }
 export function catalogInventory(proof, publicKey = catalogKey) {
-  const {plugins,receipts} = verifyCatalog(proof, publicKey);
+  return checkInventory({source:proof,...verifyCatalog(proof,publicKey)});
+}
+export async function fetchCatalogInventory(head, publicKey, read) {
+  return checkInventory(await fetchInventory(head,publicKey,read));
+}
+function checkInventory({source:proof,plugins,receipts}) {
   validateVariants(plugins);
   if (plugins.some(p => p.publisher !== 'suyh1')) throw Error('签名发布者不匹配。');
   const ids = new Set();
@@ -179,10 +184,19 @@ export function catalogInventory(proof, publicKey = catalogKey) {
       providers.get(offer.id).push([item,offer.version]);
     }
     const sorted = new Set(), visiting = new Set();
-    function visit(item) {
-      if (sorted.has(item)) return;
-      if (visiting.has(item)) throw Error('插件目录存在循环依赖。');
+    // Use an explicit stack so even a long chain can be checked without
+    // consuming one JavaScript call frame per package.
+    const pending = plugins.slice().reverse();
+    while (pending.length) {
+      const item = pending.at(-1);
+      if (sorted.has(item)) { pending.pop(); continue; }
+      if (visiting.has(item)) {
+        visiting.delete(item);
+        sorted.add(pending.pop());
+        continue;
+      }
       visiting.add(item);
+      const dependencies = new Set();
       for (const rule of item.requires ?? []) if (!rule.optional) {
         const candidates = providers.get(rule.id) ?? [];
         const platforms = item.platforms.includes('all') ? ['linux-arm64','linux-x64','win32-x64','darwin-arm64'] : item.platforms;
@@ -190,13 +204,13 @@ export function catalogInventory(proof, publicKey = catalogKey) {
           const matches = candidates.filter(([row,v])=>v>=rule.min && v<=rule.max &&
             (row.platforms.includes('all') || row.platforms.includes(platform)));
           if (matches.length!==1) throw Error('插件依赖缺失或有冲突：'+rule.id);
-          visit(matches[0][0]);
+          const [provider] = matches[0];
+          if (visiting.has(provider)) throw Error('插件目录存在循环依赖。');
+          if (!sorted.has(provider)) dependencies.add(provider);
         }
       }
-      visiting.delete(item);
-      sorted.add(item);
+      pending.push(...[...dependencies].reverse());
     }
-    for (const item of plugins) visit(item);
     plugins.splice(0,plugins.length,...sorted);
   }
   return { plugins, receipts, source:proof };

@@ -121,7 +121,7 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
     const all = await plugins.check();
     const targets = all.filter(item => item.status !== 'available' && (!value || item.id === value));
     if (value && !targets.length) throw new Error('未找到已安装的插件，请先运行 ' + command + ' list。');
-    const results = [];
+    const results = [], updated = [];
     let failed = false;
     for (const item of targets) {
       if (!item.online) {
@@ -134,8 +134,13 @@ export async function runPluginCommand(plugins, args, command = 'devkit plugin')
       if (!item.updateAvailable && item.status !== 'incompatible') continue;
       try {
         await plugins.install(item.id, true, true, item);
-        results.push(item.name + ' 已更新到 ' + item.version + reminder(plugins.list().find(p => p.id === item.id)));
+        if (item.service?.consent) updated.push([results.length,item.id]);
+        results.push(item.name + ' 已更新到 ' + item.version);
       } catch (error) { failed = true; results.push(item.name + ' 更新失败。' + error.message); }
+    }
+    if (updated.length) {
+      const installed = new Map(plugins.list().map(item=>[item.id,item]));
+      for (const [index,id] of updated) results[index] += reminder(installed.get(id));
     }
     if (failed) throw new Error(results.join('\n'));
     return results.join('\n') || (targets.length ? '在线库可核对的已安装插件均为最新兼容版本。' : '本机尚未安装插件。');

@@ -47,6 +47,64 @@ function pluginSummary(plugin: OfficialPlugin) {
   return { entries: [...entries], permissions: [...permissions] };
 }
 
+type InstallBatch = NonNullable<ReturnType<typeof installQueue.snapshot>>;
+const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
+const recordsPerPage = 20;
+
+export function installationReport(batch: InstallBatch | undefined, plugins: OfficialPlugin[], sameSource: boolean) {
+  const errors: InstallBatch['results'] = [], successes: InstallBatch['results'] = [];
+  const failures = new Map<string, string>(), retryable = new Map<string, OfficialPlugin>();
+  for (const row of batch?.results ?? []) {
+    if (row.error) {
+      errors.push(row);
+      if (sameSource) failures.set(row.plugin.id, row.error);
+    } else successes.push(row);
+  }
+  if (sameSource && !batch?.current && errors.length) {
+    const failedHashes = new Map(errors.map(row => [row.plugin.id, row.plugin.sha256]));
+    for (const plugin of plugins) {
+      if (eligible(plugin) && plugin.sha256 && failedHashes.get(plugin.id) === plugin.sha256) retryable.set(plugin.id, plugin);
+    }
+  }
+  return { errors, successes, failures, retryable };
+}
+
+export function InstallRecords({ batch, report, page, onPage, locked, retry }: {
+  batch: InstallBatch; report: ReturnType<typeof installationReport>; page: number; onPage: (page: number) => void;
+  locked: boolean; retry: (plugins: OfficialPlugin[]) => void;
+}) {
+  const { errors, successes, retryable } = report;
+  const pages = Math.ceil(batch.results.length / recordsPerPage);
+  const current = Math.max(0, Math.min(page, pages - 1));
+  const start = current * recordsPerPage, end = start + recordsPerPage;
+  const failed = errors.slice(start, end);
+  const completed = successes.slice(Math.max(0, start - errors.length), Math.max(0, end - errors.length));
+  return <details className="plugin-batch">
+    <summary>{batch.current ? '正在安装 ' + batch.current.name + ' · ' + (batch.results.length + 1) + ' / ' + batch.total
+      : '上次安装共 ' + batch.total + ' 项，成功 ' + successes.length + ' 项，失败 ' + errors.length + ' 项'}</summary>
+    <p>{batch.source === 'lan' ? '局域网' : '离线文件夹'} · {batch.location}</p>
+    {!batch.current && <>
+      {!!errors.length && (retryable.size
+        ? <button className="text-button" disabled={locked} onClick={() => retry([...retryable.values()])}>
+          {pages > 1 ? '重试全部可重试项（' + retryable.size + '）' : '重试失败的 ' + retryable.size + ' 项'}</button>
+        : <p>请返回原安装来源，重新扫描或连接后重试。已更换版本的插件请重新选择。</p>)}
+      <button className="text-button" onClick={installQueue.dismiss}>关闭安装结果</button>
+    </>}
+    <ResultPager page={current} pages={pages} onPage={onPage} label="安装记录分页" jumpLabel="跳转到安装记录页" />
+    <ul key={current} aria-label="批量安装记录" tabIndex={0}>
+      {!!failed.length && <li><strong>失败 · {errors.length}</strong></li>}
+      {failed.map(({ plugin, error }) => <li key={plugin.id}>
+        <details><summary>{plugin.name} v{plugin.version} · 查看失败原因</summary><p role="alert">{error}</p></details>
+        {retryable.has(plugin.id) && <button type="button" className="text-button" disabled={locked}
+          onClick={() => retry([retryable.get(plugin.id)!])}>重试此项</button>}
+      </li>)}
+      {batch.current && <li><strong>进行中</strong> · {batch.current.name} v{batch.current.version}</li>}
+      {!!completed.length && <li><strong>已完成 · {successes.length}</strong></li>}
+      {completed.map(({ plugin }) => <li key={plugin.id}>{plugin.name} v{plugin.version} · 安装成功</li>)}
+    </ul>
+  </details>;
+}
+
 export default function OfficialPluginManager({ taskCounts, taskImpacts, active, target, view, intent, share, onView, onBack, onTryTheme }: {
   taskImpacts?: ReadonlyMap<string, {text:number;files:number;running:number;names:string[]}>;
   taskCounts: ReadonlyMap<string, number>;
@@ -81,9 +139,10 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
   const sharing = !!share.status?.running || share.busy === 'share-start';
   const selectionKey = (p: OfficialPlugin) => p.id + '/' + p.sha256;
   const [picked, setPicked] = useState(new Set<string>());
-  const errors = batch?.results.filter(row => row.error) ?? [];
+  const [recordPage, setRecordPage] = useState(0);
   const sameSource = batch?.source === view && batch.location === location;
-  const failures = new Map(sameSource ? errors.map(row => [row.plugin.id, row.error]) : []);
+  const report = useMemo(() => installationReport(batch, plugins, sameSource), [batch, plugins, sameSource]);
+  const { errors, failures } = report;
   const confirm = useConfirmation();
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all');
   const [language,setLanguage] = useState<CatalogLanguage>(() => {
@@ -98,14 +157,11 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
     {term:query.trim().toLowerCase(),filter,category,additional,domain,language},target,choices), [plugins, query, filter, category, additional, domain, language, target, choices]);
   const matches = useMemo(() => orderByDependencies(groups.flatMap(group => group.items)), [groups]);
   const visible = useMemo(() => orderedPlugins(matches, order, language), [matches, order, language]);
-  const eligible = (p: OfficialPlugin) => p.status === 'available' || p.status === 'incompatible' || !!p.updateAvailable;
   const candidates = matches.filter(eligible);
   const chosen = candidates.filter(p => picked.has(selectionKey(p)));
   const all = !!candidates.length && chosen.length === candidates.length;
   useEffect(() => { setPicked(new Set()); }, [query, filter, category, additional, domain, choices, view, active, target, intent, location]);
   function resetFilters() { setQuery(''); setCategory(''); setAdditional(''); setDomain(''); setChoices({}); setFilter('all'); }
-  const failedHashes = new Map(errors.map(row => [row.plugin.id, row.plugin.sha256]));
-  const retryable = plugins.filter(p => sameSource && eligible(p) && failedHashes.has(p.id) && failedHashes.get(p.id) === p.sha256);
   const [selected, setSelected] = useState(''), [operation, setBusy] = useState(''), [message, setMessage] = useState('');
   const busy = operation || batch?.current?.id;
   const imported = useRef('');
@@ -347,6 +403,7 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
     if (started !== visit.current) return;
     setMessage('');
     try {
+      setRecordPage(0);
       const results = await installQueue.start(lan ? 'lan' : 'offline', location, rows, async p => {
         if (!p.sha256) throw new Error('缺少校验信息，请重新扫描。');
         if (!await canReplace(p.id)) throw new Error('已取消变更，请先处理该插件中未保存的编辑。');
@@ -616,29 +673,8 @@ export default function OfficialPluginManager({ taskCounts, taskImpacts, active,
           {!command.installed && <button type="button" className="text-button" disabled={registering} onClick={() => void checkCommand(true)}>重试注册</button>}</p>}
       </details>
 
-      {batch && (batch.current || batch.total > 1 || errors.length > 0) && <details className="plugin-batch">
-        <summary>{batch.current ? '正在安装 ' + batch.current.name + ' · ' + (batch.results.length + 1) + ' / ' + batch.total
-          : '上次安装共 ' + batch.total + ' 项，成功 ' + (batch.results.length - errors.length) + ' 项，失败 ' + errors.length + ' 项'}</summary>
-        <p>{batch.source === 'lan' ? '局域网' : '离线文件夹'} · {batch.location}</p>
-        {!batch.current && <>
-          {!!errors.length && (retryable.length
-            ? <button className="text-button" disabled={!!busy || loading} onClick={() => void installFromLibrary(retryable)}>重试失败的 {retryable.length} 项</button>
-            : <p>请返回原安装来源，重新扫描或连接后重试。已更换版本的插件请重新选择。</p>)}
-          <button className="text-button" onClick={installQueue.dismiss}>关闭安装结果</button>
-        </>}
-        <ul aria-label="批量安装记录" tabIndex={0}>
-          {!!errors.length && <li><strong>失败 · {errors.length}</strong></li>}
-          {errors.map(({ plugin, error }) => <li key={plugin.id}>
-          <details><summary>{plugin.name} v{plugin.version} · 查看失败原因</summary><p role="alert">{error}</p></details>
-          {error && retryable.some(item => item.id === plugin.id) && <button type="button" className="text-button" disabled={!!busy || loading}
-            onClick={() => void installFromLibrary([plugin])}>重试此项</button>}
-        </li>)}
-          {batch.current && <li><strong>进行中</strong> · {batch.current.name} v{batch.current.version}</li>}
-          {batch.results.length > errors.length && <li><strong>已完成 · {batch.results.length - errors.length}</strong></li>}
-          {batch.results.filter(row => !row.error).map(({ plugin }) =>
-            <li key={plugin.id}>{plugin.name} v{plugin.version} · 安装成功</li>)}
-        </ul>
-      </details>}
+      {batch && (batch.current || batch.total > 1 || errors.length > 0) && <InstallRecords
+        batch={batch} report={report} page={recordPage} onPage={setRecordPage} locked={!!busy || loading} retry={installFromLibrary} />}
       <span role="status">
         {message || (loading ? loadingLabel + '…' : busy ? '正在处理，请稍候…' : lan && !network.address ? '未连接共享库' : view === 'catalog' && onlineError && !plugins.length ? '目录暂不可用'
         : visible.length ? `第 ${start + 1}–${start + pageItems.length} 项，共 ${visible.length} 个插件` : '没有匹配的插件')}</span>
