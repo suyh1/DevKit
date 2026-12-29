@@ -2,11 +2,12 @@ import { Modal } from './project-components';
 import { ArrowLeft, ChevronRight, FileJson, Files, ListChecks, Plus } from 'lucide-react';
 import './recipes.css';
 import { TaskBeam } from './SurfaceEffects';
-import { useConfirmation } from './Confirmation';
+import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { TextInput, TextArea } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
 import { defaultOptions, tools, type ToolId } from './tools';
-import { validCases, type RegressionCase } from './analysis/Cases';
+import { encodeLocalRecipe, identifyStep, readLocalRecipe, recipeConflict, recipeCopyName, recipePrefix as prefix,
+  reviseSteps, targetIndex, type RecipeCase, type RecipeStep, type SavedRecipe } from './recipe-library';
 import ToolOptions from './ToolOptions';
 import { MotionDetails, MotionButton } from './Motion';
 import { copyText } from './motion-primitives';
@@ -19,8 +20,7 @@ import { localFileTimestamp } from '../shared/file-timestamp.mjs';
 const previewLimit = 8192;
 const previewLength = (text: string) =>
   text.length > previewLimit ? `（预览前 ${previewLimit.toLocaleString()} / 共 ${text.length.toLocaleString()} 字符）` : '';
-const prefix = 'devkit:recipe:';
-const makeStep = (tool: ToolId): Step => ({ tool, options: { ...defaultOptions[tool] } });
+const makeStep = (tool: ToolId) => identifyStep({ tool, options: { ...defaultOptions[tool] } });
 const label = (id: ToolId) => tools.find((t) => t.id === id)!.name;
 
 type Scene = 'editor' | 'files' | 'batch' | 'samples';
@@ -40,8 +40,10 @@ export default function ToolRecipes({ input }: { input: string }) {
 
 function RecipePanel({ input, open, close }: { input: string; open: boolean; close: () => void }) {
   const [failedCases, setFailedCases] = useState<Set<number>>(new Set());
-  const [cases, setCases] = useState<RegressionCase[]>([]);
-  const [steps, setSteps] = useState<Step[]>([makeStep('json')]);
+  const [cases, setCases] = useState<RecipeCase[]>([]);
+  const [steps, setSteps] = useState(() => [makeStep('json')]);
+  const [baseline, setBaseline] = useState<SavedRecipe>({ name: '', raw: null, steps, cases });
+  const [affected, setAffected] = useState<Set<number>>(new Set());
   const [name, setName] = useState(''),
     [names, setNames] = useState<string[]>([]);
   const [report, setReport] = useState<{ name: string; input: string; output: string; error?: string }[]>([]);
@@ -54,6 +56,7 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
   const [filename, setFilename] = useState('');
   const stepType = useRef<HTMLSelectElement>(null);
   const caseInput = useRef<HTMLTextAreaElement>(null);
+  const binding = useRef<HTMLSelectElement>(null);
   const addSample = useRef<HTMLButtonElement>(null);
   const actions = useRef<HTMLDivElement>(null);
   const queue = useRef<HTMLInputElement>(null),
@@ -109,50 +112,117 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
     }
   }
   useEffect(() => {
-    if (open) refresh();
+    if (!open) return;
+    refresh();
+    function changed(event: StorageEvent) {
+      if (event.key === null || event.key.startsWith(prefix)) refresh();
+    }
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
   }, [open]);
-  function change(next: Step[]) {
+  const [batch, setBatch] = useState<BatchItem[]>([]);
+  const [batchSaved, setBatchSaved] = useState(false);
+  const [batchStale, setBatchStale] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [pending, setPending] = useState<Step[]>();
+  const successes = batch.filter((item) => item.output !== undefined).length;
+  const unsavedBatch = !batchSaved && successes > 0;
+  const dirty = steps !== baseline.steps || name.trim() !== baseline.name || cases !== baseline.cases;
+  const unbound = cases.filter(item => targetIndex(steps, item) < 0).length;
+  useBeforeUnload(dirty || unsavedBatch);
+  function change(next: RecipeStep[]) {
+    const revision = reviseSteps(steps, next, cases);
     setSteps(next);
-    setBatch([]);
+    setCases(revision.updated);
+    setAffected(new Set([...affected, ...revision.affected]));
+    if (batch.length) setBatchStale(true);
     setFailedCases(new Set());
     setCaseResults([]);
     setMessage('');
     setReport([]);
   }
-  function load(key: string) {
-    if (!key) return;
+  function install(next: RecipeStep[], checks: RecipeCase[], key: string, raw: string | null) {
+    setSteps(next);
+    setCases(checks);
+    setName(key);
+    setBaseline({ name: key, raw, steps: raw === null ? [] : next, cases: checks });
+    setPending(undefined);
+    selectCase(0);
+    selectStep(0);
+    setBatch([]);
+    setBatchSaved(false);
+    setBatchStale(false);
+    setFailedCases(new Set());
+    setAffected(new Set());
+    setCaseResults([]);
+    setReport([]);
+    switchScene('editor');
+    requestAnimationFrame(() => stepType.current?.focus());
+  }
+  async function save(loading?: string) {
     try {
-      const saved = JSON.parse(localStorage.getItem(prefix + key) || 'null');
-      const data: Step[] = Array.isArray(saved) ? saved : saved?.steps;
-      const checks = Array.isArray(saved) ? [] : saved?.cases;
-      if (!validCases(checks)) throw Error('流程样例无效');
-      if (
-        !Array.isArray(data) ||
-        !data.length ||
-        data.length > 12 ||
-        data.some(
-          (step) =>
-            !allowed.includes(step?.tool) ||
-            !step.options ||
-            typeof step.options !== 'object' ||
-            Object.values(step.options).some((v) => typeof v !== 'string'),
-        )
-      )
-        throw new Error('流程文件无效');
-      setPending(undefined);
-      selectCase(0);
-      selectStep(0);
-      setCases(checks);
-      change(data);
+      const read = (key: string) => localStorage.getItem(prefix + key);
+      let key = name.trim();
+      const copyName = recipeCopyName(key, value => read(value) !== null);
+      if (!key || key === loading) key = copyName;
+      let previous = read(key);
+      const conflict = recipeConflict(key, previous, baseline);
+      if (conflict) {
+        let copy = false;
+        if (!(await confirm({
+          title: conflict === 'changed' ? '已存流程已在别处更改' : '已有同名流程',
+          detail: <><strong>{key}</strong><p>本次保存包含 {steps.length} 步和 {cases.length} 条样例。
+            {previous === null ? '原流程已被删除。' : '覆盖将替换已保存的步骤、参数与回归样例。'}</p></>,
+          confirm: previous === null ? '重新保存' : '覆盖已存流程', cancel: '取消',
+          alternative: previous !== null ? { label: '另存副本', choose: () => { copy = true; } } : undefined,
+        }))) return false;
+        if (copy) { key = copyName; previous = null; }
+      }
+      const raw = encodeLocalRecipe(steps, cases);
+      if (read(key) !== previous) throw new Error('流程再次更改，请核对后重试。');
+      localStorage.setItem(prefix + key, raw);
+      setBaseline({ name: key, raw, steps, cases });
       setName(key);
-      setMessage('');
-    } catch (error) {
-      setMessage(String(error));
+      refresh();
+      setMessage('已保存「' + key + '」· ' + cases.length + ' 条样例');
+      return true;
+    } catch {
+      setMessage('未能保存流程，编辑稿已保留。请检查同名流程或本机存储空间后重试。');
+      return false;
     }
   }
-  const [batch, setBatch] = useState<BatchItem[]>([]);
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [pending, setPending] = useState<Step[]>();
+  async function canReplace(count: number, key?: string) {
+    if (key && !dirty && !unsavedBatch) return true;
+    let keep = false;
+    const verb = key ? '载入' : '导入';
+    if (!(await confirm({
+      title: key ? '载入「' + key + '」？' : '替换当前编辑的流程？',
+      detail: <>
+        <strong>{name.trim() || '未命名流程'}{dirty ? ' · 未保存' : ''}</strong>
+        <p>当前 {steps.length} 步将替换为 {count} 步，清空 {cases.length} 条回归样例和 {successes} 份批量结果。</p>
+        {dirty && (!name.trim() || name.trim() === key) && <p>保存时将为当前草稿创建独立副本。</p>}
+        {unsavedBatch && <p>保存时将先另存结果与清单 ZIP。取消另存会保留当前内容。</p>}
+      </>,
+      confirm: dirty || unsavedBatch ? '放弃并' + verb : '替换流程', cancel: '取消',
+      alternative: dirty || unsavedBatch ? { label: '保存当前并' + verb, choose: () => { keep = true; } } : undefined,
+    }))) return false;
+    if (keep && unsavedBatch && !(await saveCollection())) return false;
+    return !keep || !dirty || await save(key);
+  }
+  async function load(key: string) {
+    if (!key) return;
+    try {
+      const raw = localStorage.getItem(prefix + key);
+      if (!raw) throw Error('未找到流程，请重新选择。');
+      const saved = readLocalRecipe(raw);
+      if (!(await canReplace(saved.steps.length, key))) return;
+      if (localStorage.getItem(prefix + key) !== raw) throw Error('要载入的流程已更改，请重新选择。');
+      install(saved.steps, saved.cases, key, raw);
+      setMessage('已载入「' + key + '」');
+    } catch (error) {
+      setMessage('未能载入，当前编辑稿已保留。' + String(error));
+    }
+  }
   async function importRecipe(file: File) {
     setBusy(true);
     setPending(undefined);
@@ -167,7 +237,8 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
     }
   }
   async function runBatch(retryIndex?: number) {
-    if (busy) return;
+    if (busy || (batchStale && retryIndex !== undefined)) return;
+    if (retryIndex === undefined && !(await clearCollection())) return;
     const { execute, close } = createRecipeExecutor();
     cancel.current = close;
     interrupted.current = false;
@@ -175,6 +246,8 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
     setBatchRunning(true);
     setReport([]);
     setMessage('');
+    setBatchSaved(false);
+    setBatchStale(false);
     if (retryIndex === undefined) setBatch([]);
     try {
       const items = await runFileBatch(
@@ -214,7 +287,7 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
     }
   }
   async function saveCollection() {
-    if (busy) return;
+    if (busy) return false;
     setBusy(true);
     try {
       const { default: JSZip } = await import('jszip');
@@ -233,30 +306,46 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
           2,
         ),
       );
-      setMessage(await saveBlob(await zip.generateAsync({ type: 'blob' }), '工具流程结果-' + localFileTimestamp() + '.zip'));
+      const message = await saveBlob(await zip.generateAsync({ type: 'blob' }), '工具流程结果-' + localFileTimestamp() + '.zip');
+      setMessage(message);
+      if (message === '已取消保存') return false;
+      setBatchSaved(true);
+      return true;
     } catch (error) {
       setMessage((error as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
   }
-  async function run(regression = false, retryOnly = false) {
-    if (busy) return;
+  async function clearCollection() {
+    if (!unsavedBatch) return true;
+    let keep = false;
+    if (!(await confirm({
+      title: '替换上次批量结果？', detail: '还有 ' + successes + ' 份结果没有另存，继续将清空结果和处理清单。',
+      confirm: '放弃并继续', cancel: '取消', alternative: { label: '另存 ZIP 并继续', choose: () => { keep = true; } },
+    }))) return false;
+    return !keep || await saveCollection();
+  }
+  async function run(regression = false, subset?: Set<number>) {
+    if (busy || (regression && unbound)) return;
     const { execute, close } = createRecipeExecutor();
     cancel.current = close;
-    const failures = new Set<number>();
+    const failures = new Set<number>(subset ? failedCases : []);
     const results = [];
     interrupted.current = false;
-    const notices: string[] = retryOnly ? [...caseResults] : [];
+    const notices: string[] = subset ? [...caseResults] : [];
     setBusy(true);
     if (!regression) setReport([]);
     setMessage('');
     try {
       let retained = 0;
-      for (const [index, test] of (regression ? cases : [{ input, expected: '', step: undefined }]).entries()) {
+      for (const [index, test] of (regression ? cases : [{ input, expected: '' }]).entries()) {
         if (interrupted.current) break;
-        if (retryOnly && !failedCases.has(index)) continue;
+        if (subset && !subset.has(index)) continue;
+        failures.delete(index);
         let value = test.input;
+        const destination = targetIndex(steps, test);
         for (const [si, step] of steps.entries()) {
           try {
             const output = await execute(step, value);
@@ -265,7 +354,7 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
               results.push({ name: label(step.tool), input: value, output });
             }
             value = output;
-            if (regression && si + 1 === (test.step ?? steps.length)) {
+            if (regression && si === destination) {
               let mismatch = 0;
               if (output !== test.expected) {
                 failures.add(index);
@@ -296,16 +385,15 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
             break;
           }
         }
-        if (regression && test.step && test.step > steps.length) {
-          failures.add(index);
-          notices[index] = '样例 ' + (index + 1) + ' 指定的步骤不存在';
-        }
       }
       if (regression && !interrupted.current) {
         setFailedCases(failures);
         setCaseResults(notices);
+        setAffected(new Set());
         if (failures.size) selectCase([...failures][0]);
-        setMessage(`${cases.length - failures.size} 项通过 · ${failures.size} 项失败`);
+        const count = notices.filter(Boolean).length;
+        setMessage(`${count - failures.size} 项通过 · ${failures.size} 项失败` +
+          (count < cases.length ? ' · ' + (cases.length - count) + ' 项未运行' : ''));
       } else if (interrupted.current) {
         setMessage('已取消流程。');
       } else {
@@ -323,58 +411,77 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
   const step = steps[stepIndex],
     test = cases[caseIndex],
     result = report[stepIndex];
-  const successes = batch.filter((item) => item.output !== undefined).length;
-  function editCases(next: RegressionCase[], current = caseIndex) {
+  function editCases(next: RecipeCase[], current = caseIndex) {
     setCases(next);
+    setAffected(next.length === cases.length ? new Set([...affected, current]) : new Set());
     selectCase(current);
     setFailedCases(new Set());
     setCaseResults([]);
     setMessage('');
   }
-  function patchCase(value: Partial<RegressionCase>) {
+  function patchCase(value: Partial<RecipeCase>) {
     editCases(cases.map((c, i) => (i === caseIndex ? { ...c, ...value } : c)));
   }
-  function chooseFiles(files: File[]) {
+  async function chooseFiles(files: File[]) {
     if (!files.length) return;
     if (files.length > 50 || files.reduce((n, file) => n + file.size, 0) > 16 * 1024 * 1024) {
       setMessage('请选择 1 至 50 个文本文件，总计最多 16 MiB。原队列已保留。');
       return;
     }
+    if (!(await clearCollection())) return;
     setSelectedFiles(files);
     setBatch([]);
+    setBatchStale(false);
+    setBatchSaved(false);
     setMessage('');
   }
   async function replace() {
-    if (
-      !pending ||
-      !(await confirm({
-        title: '替换当前编辑的流程？',
-        detail: (
-          <>
-            <strong>{name.trim() || '未命名流程'}</strong>
-            <p>
-              当前 {steps.length} 步将替换为 {pending.length} 步，清空 {cases.length} 条回归样例。
-            </p>
-            已存流程会保留。
-          </>
-        ),
-        confirm: '替换流程',
-        cancel: '取消',
-        primary: true,
-      }))
-    )
-      return;
-    change(pending);
-    selectStep(0);
-    editCases([], 0);
-    setName('');
-    setPending(undefined);
-    switchScene('editor');
+    if (!pending || !(await canReplace(pending.length))) return;
+    install(pending.map(identifyStep), [], '', null);
     setMessage('已导入编辑稿，请核对步骤后再运行。');
-    requestAnimationFrame(() => stepType.current?.focus());
+  }
+  function reviewSample(index: number) {
+    switchScene('samples');
+    selectCase(index);
+    requestAnimationFrame(() => binding.current?.focus());
+  }
+  async function reviseStep(replacement?: ToolId) {
+    if (replacement === step.tool) return;
+    const next = replacement
+      ? steps.map((item, i) => i === stepIndex ? makeStep(replacement) : item)
+      : steps.filter((_, i) => i !== stepIndex);
+    const revision = reviseSteps(steps, next, cases);
+    const verb = replacement ? '替换' : '移除';
+    if (revision.affected.length && !(await confirm({
+      title: verb + '第 ' + (stepIndex + 1) + ' 步后如何检查？',
+      detail: <>
+        <strong>{label(step.tool)}{replacement && ' → ' + label(replacement)}</strong>
+        <p>共 {cases.length} 条样例，其中 {revision.affected.length} 条受影响。请核对预期值，再重新运行。</p>
+        <div className="confirm-affected">
+          <ul>
+            {revision.affected.map(i => {
+              const item = cases[i], before = targetIndex(steps, item), after = targetIndex(next, item);
+              return <li key={i}>样例 {i + 1} · {item.stepId === undefined ? '仍验证最终输出'
+                : after < 0 ? '待绑定，请重新指定验证位置'
+                : label(next[after].tool) + ' · 第 ' + (before + 1) + ' 步' +
+                  (before === after ? '，序号不变' : ' → 第 ' + (after + 1) + ' 步')}</li>;
+            })}
+          </ul>
+        </div>
+        {!!revision.unbound.length && <p>重新指定 {revision.unbound.length} 条样例的验证位置后，才能运行回归。</p>}
+      </>,
+      confirm: verb + '并检查样例', cancel: '取消',
+    }))) return;
+    change(next);
+    selectStep(Math.min(next.length - 1, stepIndex));
+    if (revision.affected.length) reviewSample(revision.unbound[0] ?? revision.affected[0]);
+    else requestAnimationFrame(() => stepType.current?.focus());
   }
   async function remove() {
     const key = name.trim();
+    let previous: string | null;
+    try { previous = localStorage.getItem(prefix + key); }
+    catch { setMessage('无法读取已存流程。'); return; }
     if (
       !(await confirm({
         title: '删除流程',
@@ -390,7 +497,12 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
     )
       return;
     try {
+      if (localStorage.getItem(prefix + key) !== previous) {
+        setMessage('已存流程刚刚被更改，请核对后重试。');
+        return;
+      }
       localStorage.removeItem(prefix + key);
+      if (baseline.name === key) setBaseline({ name: '', raw: null, steps: [], cases: [] });
       refresh();
       setMessage('已删除保存的流程。');
       requestAnimationFrame(() => stepType.current?.focus());
@@ -404,7 +516,7 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
       <div className="recipe-library">
         <label>
           已存流程
-          <select value="" onChange={(e) => load(e.target.value)}>
+          <select value="" onChange={(e) => void load(e.target.value)}>
             <option value="">载入流程…</option>
             {names.map((n) => (
               <option key={n}>{n}</option>
@@ -413,21 +525,13 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
         </label>
         <div className="recipe-save">
           <label>
-            流程名称
+            流程名称{dirty && ' · 未保存'}
             <TextInput maxLength={80} value={name} placeholder="未命名流程" onChange={(e) => setName(e.target.value)} />
           </label>
           <button
             className="secondary-button"
             disabled={!name.trim()}
-            onClick={() => {
-              try {
-                localStorage.setItem(prefix + name.trim(), JSON.stringify({ version: 2, steps, cases }));
-                refresh();
-                setMessage('已保存步骤和参数 · ' + cases.length + ' 条样例');
-              } catch (error) {
-                setMessage(String(error));
-              }
-            }}
+            onClick={() => void save()}
           >
             保存流程
           </button>
@@ -471,7 +575,7 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
                 value={step.tool}
                 ref={stepType}
                 data-modal-focus
-                onChange={(e) => change(steps.map((s, i) => (i === stepIndex ? makeStep(e.target.value as ToolId) : s)))}
+                onChange={(e) => void reviseStep(e.target.value)}
               >
                 {allowed.map((id) => (
                   <option key={id} value={id}>
@@ -484,17 +588,13 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
               className="text-button"
               aria-label={`移除步骤 ${stepIndex + 1}`}
               disabled={steps.length === 1}
-              onClick={() => {
-                change(steps.filter((_, i) => stepIndex !== i));
-                selectStep(Math.min(steps.length - 2, stepIndex));
-                requestAnimationFrame(() => stepType.current?.focus());
-              }}
+              onClick={() => void reviseStep()}
             >
               移除此步
             </button>
           </header>
           <ToolOptions
-            key={stepIndex}
+            key={step.id}
             toolId={step.tool}
             options={step.options}
             busy={busy}
@@ -543,11 +643,12 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
         {(
           [
             ['files', FileJson, '导入或导出 JSON'],
-            ['batch', Files, selectedFiles.length + ' 份待处理文件'],
-            ['samples', ListChecks, cases.length + ' 条样例'],
+            ['batch', Files, unsavedBatch ? successes + ' 份结果未另存' : selectedFiles.length + ' 份待处理文件'],
+            ['samples', ListChecks, cases.length + ' 条样例' + (unbound ? ' · ' + unbound + ' 条待绑定' : '')],
           ] as const
         ).map(([id, Icon, detail]) => (
-          <button key={id} aria-label={titles[id]} data-scene={id} onClick={() => visit(id)}>
+          <button key={id} aria-label={titles[id]} data-scene={id} onClick={() =>
+            id === 'samples' && unbound ? reviewSample(cases.findIndex(item => targetIndex(steps, item) < 0)) : visit(id)}>
             <Icon size={17} />
             <span>
               {titles[id]}
@@ -585,7 +686,8 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
             select={selectCase}
             items={cases.map(
               (c, i) =>
-                (c.step ? '步骤 ' + c.step : '最终输出') + (caseResults[i] ? (failedCases.has(i) ? ' · 失败' : ' · 通过') : ''),
+                (c.stepId === null ? '待绑定' : c.stepId === undefined ? '最终输出' : '步骤 ' + (targetIndex(steps, c) + 1)) +
+                (caseResults[i] ? (failedCases.has(i) ? ' · 失败' : ' · 通过') : c.stepId !== null ? ' · 待运行' : ''),
             )}
           />
         )}
@@ -596,14 +698,15 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
             <strong>样例 {caseIndex + 1}</strong>
             <label>
               验证位置
-              <select value={test.step ?? 0} onChange={(e) => patchCase({ step: +e.target.value || undefined })}>
+              <select ref={binding} value={test.stepId === undefined ? 0 : targetIndex(steps, test) < 0 ? -1 : targetIndex(steps, test) + 1}
+                onChange={(e) => patchCase({ stepId: +e.target.value ? steps[+e.target.value - 1].id : undefined })}>
+                {test.stepId === null && <option value="-1" disabled>待绑定 · 请重新指定</option>}
                 <option value="0">最终输出</option>
                 {steps.map((s, i) => (
                   <option key={i} value={i + 1}>
                     步骤 {i + 1} · {label(s.tool)}
                   </option>
                 ))}
-                {test.step && test.step > steps.length && <option value={test.step}>步骤 {test.step} · 已移除</option>}
               </select>
             </label>
             <button
@@ -619,6 +722,11 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
               移除样例
             </button>
           </header>
+          {unbound > 0 && <div className="recipe-row task-error" role="alert">
+            还有 {unbound} 条样例待绑定。请指定验证位置并核对预期值。
+            {test.stepId !== null && <button className="text-button" type="button"
+              onClick={() => reviewSample(cases.findIndex(item => item.stepId === null))}>前往待绑定样例</button>}
+          </div>}
           {caseResults[caseIndex] && (
             <div role="status" className={failedCases.has(caseIndex) ? 'task-error' : 'recipe-ok'}>
               {caseResults[caseIndex]}
@@ -718,7 +826,7 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
           ref={queue}
           aria-label="选择批量处理文本文件"
           onChange={(e) => {
-            chooseFiles(Array.from(e.target.files || []));
+            void chooseFiles(Array.from(e.target.files || []));
             e.target.value = '';
           }}
         />
@@ -728,6 +836,7 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
         按序号区分同名文件，原文件不变。
         {selectedFiles.length > 0 && `共 ${selectedFiles.reduce((sum, file) => sum + file.size, 0).toLocaleString()} 字节`}
       </p>
+      {batchStale && <p role="status">流程已更改。这里保留上次运行的结果，仍可另存。请重新运行全部文件以更新结果。</p>}
       {!!selectedFiles.length && (
         <ol>
           {selectedFiles.map((file, i) => {
@@ -742,7 +851,7 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
                   <span className="task-error">
                     {item.stage ? '第 ' + item.stage + ' 步 · ' : ''}
                     {item.error}
-                    <button className="text-button" onClick={() => void runBatch(i)}>
+                    <button className="text-button" disabled={batchStale} onClick={() => void runBatch(i)}>
                       仅重试此文件
                     </button>
                   </span>
@@ -811,11 +920,16 @@ function RecipePanel({ input, open, close }: { input: string; open: boolean; clo
           ) : scene === 'samples' ? (
             <>
               {!!failedCases.size && (
-                <button className="secondary-button" onClick={() => void run(true, true)}>
+                <button className="secondary-button" disabled={!!unbound} onClick={() => void run(true, failedCases)}>
                   重试失败样例（{failedCases.size}）
                 </button>
               )}
-              <button className="run-button" disabled={!cases.length} onClick={() => void run(true)}>
+              {affected.size > 0 && affected.size < cases.length && (
+                <button className="secondary-button" disabled={!!unbound} onClick={() => void run(true, affected)}>
+                  只运行受影响的 {affected.size} 条
+                </button>
+              )}
+              <button className="run-button" disabled={!cases.length || !!unbound} onClick={() => void run(true)}>
                 运行全部样例
               </button>
             </>

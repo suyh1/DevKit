@@ -21,7 +21,7 @@ Preview light and dark samples in **Official Plugins → Themes** before install
 
 Enable **Performance mode** under **Preferences → Performance → Run mode** to turn off interface animations and background blur. Some status and log views refresh less often. Pressed buttons show an inset border immediately. Selected options have a fixed background. Click **性能模式** in the desktop status bar to go straight back to this setting. The shared portal has its own mode selection.
 
-Tool inputs and results stay in memory by default. DevKit warns about unsaved text tasks before exit or reload. Use **工作区** (Workspace) to save and reopen those tasks. Find the built-in tool directory under **偏好设置 → 使用说明** (Preferences → User Guide). Preferences, favorites, saved API collections and project settings persist locally. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
+Tool inputs and results stay in memory by default. DevKit warns about unsaved text tasks before exit or reload. Use **工作区** (Workspace) to choose text tasks by file and tool. Unencrypted snapshots include inputs, options and results. Credentials, masking and recovery tasks, sensitive scans, environment configuration, raw HTTP messages, request code and downstream tasks are unchecked by default. Opting in may include imported recovery dictionaries. Export the masked text separately for sharing. Restore the selected CSV columns before running a conversion again. Missing or incompatible selections require review. Find the built-in tool directory under **偏好设置 → 使用说明** (Preferences → User Guide). Preferences, favorites, saved API collections and project settings persist locally. Sharing a workspace, connecting to a host, monitoring an endpoint or sending a request uses the network.
 
 With a compatible search plugin enabled, type a short question in Overview and pause to see suggested actions. For example, `9020端口是谁在用` opens the listening-process view filtered to port 9020. Asking for JSON from a TSV file selects the tab delimiter, and asking to read a QR code opens the scanner. The tool library also links to a matching shared action, and global search respects the shared sections available to you. Without a search plugin, use a tool name or plugin command. Longer text can be pasted or submitted with **识别内容**.
 
@@ -53,7 +53,7 @@ For pseudonymization, keep the restoration dictionary separate from the text you
 | JSON / YAML Converter | Convert between JSON and YAML, or YAML and TOML | JSON ↔ YAML |
 | XML Formatter | Format or minify XML | XML 格式化 |
 | CSV to JSON | Convert CSV or TSV to JSON | CSV 转 JSON |
-| JSON to CSV | Convert a JSON array to CSV or TSV | JSON 转 CSV |
+| JSON to CSV | Choose columns and convert a JSON array to CSV or TSV | JSON 转 CSV |
 | JSON Path Selector | Extract JSON values by path | JSON 路径提取 |
 | JSON Schema Generator | Infer a JSON Schema or validate a sample | JSON Schema 生成与校验 |
 | Environment Converter | Compare .env files or convert between .env and JSON | .env ↔ JSON |
@@ -210,6 +210,10 @@ Project Center checks saved snapshots at startup and reads the full contents aga
 
 Large file tables show a bounded preview first. Filters and sorting apply to that preview until you choose **加载完整表格** (Load full table). Copy and download keep the original result scope. A tool recipe reuses its worker within a run and releases it on cancellation, timeout or failure.
 
+Quick Transfer starts with 24-hour host storage and an optional pickup password. Direct online transfer requires a password and a live sender. A row retry only submits that file. Continue the remaining queue separately. Retrying one failed SFTP item leaves a paused queue paused. Check unfinished transfers before closing the session.
+
+Nginx reviews export an impact summary by default. Choose changed lines or the complete configuration explicitly and check included files for sensitive values before sharing.
+
 Quick Transfer stores long messages and links separately from its inbox index on the first change to an existing inbox. Keep the entire `configs/collaboration/` folder together when backing up or restoring. If the host can no longer reuse the last sync after a reconnect, it sends the full list again.
 
 In Log Center, a pane with unread output catches up in batches and then returns to its usual polling interval. The time shown is the last check. Returning to Nginx resumes unfinished host lookups. Editing a large configuration preserves other pending field values while the file is being parsed.
@@ -256,8 +260,8 @@ If you revoke the last visitor’s access in visitor-only mode or close every wo
 | Design, document and test APIs, or import an OpenAPI definition | HTTP 调试 |
 | Group project endpoints by environment and link related services | 项目中心 |
 | Publish read-only folders for browser downloads | 本机文件共享管理 |
-| Send files between computers and phones over a LAN | 局域网快传 |
-| Validate, back up and apply Nginx configuration changes | Nginx 配置 |
+| Transfer files over a LAN using host storage or a direct connection and retry files individually | 局域网快传 |
+| Review the impact, validate, back up and apply Nginx configuration changes | Nginx 配置 |
 | Run applications and scripts and inspect service health | 服务管理 |
 | Open remote terminals, file transfers and desktop sessions | 远程主机与终端 |
 | Switch hosts files and identify processes listening on a port | Hosts 与端口进程管理 |
@@ -293,6 +297,8 @@ Choose **恢复 configs ZIP** (Restore configs ZIP), check the full destination 
 SSH management supports Windows x64, Linux amd64, Linux ARM64 and macOS on Apple Silicon. DevKit reuses a previously deployed runtime or Node.js 24+ available to the SSH account. The first three targets also support an optional portable runtime from the managing host. macOS targets use their own Node.js 24+. The standalone server shares the desktop app’s permission checks and operations workspaces.
 
 ## Screen capture
+
+Closing or replacing an unsaved image offers a choice to keep editing, save a flattened PNG or discard. Cancelling or failing a desktop save keeps the canvas and its history. Browser downloads have no disk receipt, so verify the file before discarding the image. Workspace snapshots do not store images.
 
 Capture waits for the window to hide and checks the captured pixels for traces of the app or its scrolling toolbar. On Linux, DevKit also checks X11 mapping when /usr/bin/xwininfo is available. If it cannot verify a frame, try again or paste a system screenshot. The limits are 48 megapixels per screen and 64 megapixels across screens. Linux uses software rendering by default. To test acceleration with your driver, start the app with `DEVKIT_LINUX_GPU=1`. Remove the variable and restart to return to software rendering.
 

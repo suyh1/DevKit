@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { History } from 'lucide-react';
 import { useDocuments } from './document-context';
 import { DocumentFrame, DocumentPair } from './DocumentFrame';
@@ -6,6 +6,7 @@ import DocumentCode, { EditorBody } from './DocumentCode';
 import { lineIndex } from './source-range';
 import {copyText} from '../motion-primitives';
 import { Modal } from '../project-components';
+import { saveText } from '../files';
 
 function indexCommits(input: string, output: string) {
   const from = new Map<string, number>(),
@@ -30,7 +31,7 @@ function indexCommits(input: string, output: string) {
 }
 
 export default function ChangelogDocuments() {
-  const { task, ready, busy, option, onEdit, focusDocument, wrap } = useDocuments();
+  const { task, ready, busy, option, onEdit, focusDocument, wrap, copy, onNotice } = useDocuments();
   const { input, output, options } = task;
   const short = options.source !== 'subject';
   const data = useMemo(() => indexCommits(short ? input : '', output), [short, input, output]);
@@ -40,20 +41,22 @@ export default function ChangelogDocuments() {
   const active = current && data.from.has(current) ? current : data.byLine.values().next().value;
   const first = active ? data.from.get(active) : undefined;
   const item = active ? data.to.get(active) : undefined;
-  const previous = useRef<string | undefined>(undefined);
+  const draft = task.generatedOutput !== undefined || !!task.restoredDraft;
   const [lastDraft, store] = useState<string>();
   const [last, compare] = useState(false);
-  useEffect(() => {
-    if (task.status === 'running' && task.generatedOutput !== undefined) previous.current = output;
-    if (ready && previous.current !== undefined) {
-      store(previous.current);
-      previous.current = undefined;
-    }
-  }, [task.status]);
   const count = useMemo(() => input.split(/\r?\n/).filter((l) => l.trim()).length, [input]);
   const actions = (
     <>
-      <button
+      {!ready && <>
+        <button className="text-button" type="button" onClick={() => void copy(output)}>复制编辑稿</button>
+        <button className="text-button" type="button"
+          title={window.devkitDesktop ? '另存时选择位置' : '浏览器下载'}
+          onClick={() => void saveText(output, '更新说明-编辑稿.md', onNotice)
+            .catch(error => onNotice('保存失败：' + String(error), 'error'))}>
+          另存编辑稿 .md
+        </button>
+      </>}
+      {!task.restoredDraft && <button
         type="button"
         className="text-button"
         onClick={() => {
@@ -62,8 +65,8 @@ export default function ChangelogDocuments() {
         }}
       >
         <History size={14} />
-        生成原稿
-      </button>
+        {ready && draft ? '对比生成原稿' : '生成原稿'}
+      </button>}
       {lastDraft !== undefined && (
         <button
           type="button"
@@ -100,6 +103,12 @@ export default function ChangelogDocuments() {
       accept=".txt,.log,.md"
       inputLabel="提交记录"
       outputLabel="编辑说明"
+      hidePrevious={draft}
+      description={draft && <div className="rp-line stale-banner" role="status">
+        {ready ? '已保留编辑稿。对比生成原稿后，可选择替换。'
+          : task.restoredDraft ? '已恢复上次保存的文稿。重新生成后可对比并选择替换。'
+          : '已保留上次编辑稿。重新生成不会覆盖当前文字。'}
+      </div>}
       settings={
         <>
           <label>
@@ -118,7 +127,7 @@ export default function ChangelogDocuments() {
         </>
       }
     >
-      <DocumentPair single={!ready && task.generatedOutput===undefined}>
+      <DocumentPair single={!ready && !draft}>
         <DocumentCode
           side="input"
           title="提交记录"
@@ -136,13 +145,14 @@ export default function ChangelogDocuments() {
             </>
           }
         />
-        {(ready || task.generatedOutput !== undefined) && (
+        {(ready || draft) && (
           <DocumentCode
             side="output"
-            title={ready ? '编辑更新说明' : '上次编辑稿'}
+            title={ready ? '编辑更新说明' : task.restoredDraft ? '上次保存的文稿' : '上次编辑稿'}
             language="markdown"
             label="更新说明 Markdown"
             actions={actions}
+            hideTools={!ready}
             readOnly={busy || !ready}
             onChange={(draft) => onEdit({ output: draft })}
             highlight={ready ? item : undefined}
@@ -154,7 +164,7 @@ export default function ChangelogDocuments() {
             footer={
               <>
                 <span>
-                  Markdown · {task.generatedOutput !== undefined ? '已编辑' : '可直接编辑'} ·{' '}
+                  Markdown · {!ready ? '只读' : draft ? '已编辑' : '可直接编辑'} ·{' '}
                   {output.length.toLocaleString()} 字符
                 </span>
                 {link(false)}
@@ -179,12 +189,13 @@ export default function ChangelogDocuments() {
                 <button
                   className="secondary-button"
                   onClick={() => {
+                    store(output);
                     onEdit({ output: value });
                     show(false);
                     focusDocument('output');
                   }}
                 >
-                  恢复到编辑区
+                  用{last ? '上一稿' : '生成原稿'}替换编辑稿
                 </button>
               )}
               <button className="secondary-button rp-end" onClick={() => show(false)}>
@@ -193,14 +204,16 @@ export default function ChangelogDocuments() {
             </footer>
           }
         >
-          <EditorBody
-            className="patch-editor"
-            value={value}
-            language="markdown"
-            label="只读历史稿"
-            wrap={wrap}
-            readOnly
-          />
+          <div className="patch-documents">
+            {value !== output && <section className="report-card">
+              <header>当前编辑稿</header>
+              <EditorBody className="patch-editor" value={output} language="markdown" label="只读编辑稿" wrap={wrap} readOnly />
+            </section>}
+            <section className="report-card">
+              <header>{last ? '上一份编辑稿' : '生成原稿'}</header>
+              <EditorBody className="patch-editor" value={value} language="markdown" label="只读历史稿" wrap={wrap} readOnly />
+            </section>
+          </div>
         </Modal>
       )}
     </DocumentFrame>

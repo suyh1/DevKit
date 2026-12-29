@@ -302,3 +302,8 @@
     order: 4;
   }
 }
+/* Reserve the same hit area while the icon and action label change. */
+.identifier-settings .run-actions .run-button {
+  inline-size: min(100%, 174px);
+  box-sizing: border-box;
+}

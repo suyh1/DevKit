@@ -8,11 +8,11 @@ import SegmentedControl from './SegmentedControl';
 import { useState, useRef, useImperativeHandle, useCallback, useEffect, type Ref, type ReactNode } from 'react';
 import { Upload, Send, X, Eye, EyeOff, Undo2, Search } from 'lucide-react';
 import { TransferCards, TransferFileGlyph, TransferFileName, ResumeHint, removeDescription, type SendIssue } from './TransferCards';
-import { sizeOf, expiryFormat, transferMethodText, type TransferEntry as Entry } from './transfer-presentation';
+import { sizeOf, expiryFormat, transferBatch, transferMethodText, type TransferEntry as Entry } from './transfer-presentation';
 import TransferInbox from './TransferInbox';
 import TransferProgress, { type Reporter } from './TransferProgress';
 import { collab, useCollabList, useOperation, type PageProps } from './collab-api';
-import { useConfirmation } from './Confirmation';
+import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { useRelatedCreation } from './related-workspaces';
 import { DirectSender } from './direct-transfer';
 import PublisherPickup from './PublisherPickup';
@@ -86,6 +86,16 @@ export function QuickTransfer({
   const page = Math.min(queuePage, Math.max(0, queuePages - 1));
   const [dragging, setDragging] = useState(false);
   const [fileIssue, setFileIssue] = useState<SendIssue>();
+  const [interrupted, setInterrupted] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [progressSlot, setProgressSlot] = useState<HTMLDivElement | null>(null);
+  useBeforeUnload(!!files.length || !!text.trim());
+  useEffect(() => {
+    if (!edit) cancelled.current = true;
+  }, [edit]);
+  useEffect(() => {
+    if (!files.length && !text.trim()) setInterrupted(false);
+  }, [files, text]);
   const [visible, show] = useState(false);
   const [source, setSource] = useState('');
   const [filter, setFilter] = useState('all');
@@ -148,15 +158,15 @@ export function QuickTransfer({
   function choose(selected: File[]) {
     if (!edit || op.busy || !selected.length) return;
     if (!files.length || fileIssue) setQueuePage(0);
-    setFiles((current) => {
-      const remaining = [...selected];
-      const next = current.map((file) => {
-        if (fileIssue?.file !== file) return file;
-        const index = remaining.findIndex((item) => item.name === file.name && item.size === file.size);
-        return index < 0 ? file : remaining.splice(index, 1)[0];
-      });
-      return [...next, ...remaining];
-    });
+    const failed = fileIssue?.file;
+    const index = failed && files[0] === failed
+      ? selected.findIndex((item) => item.name === failed.name && item.size === failed.size)
+      : -1;
+    if (index >= 0 && fileIssue) {
+      const replacement = selected[index];
+      setFileIssue({ ...fileIssue, file: replacement });
+      setFiles([replacement, ...files.slice(1), ...selected.filter((_, i) => i !== index)]);
+    } else setFiles((current) => [...current, ...selected]);
   }
   const remove = useCallback(
     async (item: Entry) => {
@@ -191,21 +201,23 @@ export function QuickTransfer({
     [confirm, pickups, sender, op.run, feed.refresh],
   );
 
-  function send() {
-    if (!edit || op.busy || (direct ? !password.trim() || !files.length : !files.length && !text.trim())) return;
+  function send(only?: File) {
+    const batch = transferBatch(files, text, direct, only);
+    if (!edit || op.busy || !batch.total || (direct && !password.trim())) return;
     setTarget('');
     show(false);
     setQueuePage(0);
     void op.run(async () => {
       cancelled.current = false;
+      setSending(true);
       let sent = 0;
       let lastPart: number | undefined;
-      const total = files.length + Number(!direct && !!text.trim());
+      const total = batch.total;
       let currentFile: File | undefined;
       setFileIssue(undefined);
       let detail = '';
       try {
-        for (const file of files) {
+        for (const file of batch.files) {
           if (cancelled.current) break;
           currentFile = file;
           lastPart = undefined;
@@ -296,17 +308,20 @@ export function QuickTransfer({
           setFiles((current) => current.slice(1));
         }
         currentFile = undefined;
-        if (!direct && !cancelled.current && text.trim()) {
+        if (batch.sendText && !cancelled.current) {
+          upload.current?.('正在发送文字或链接…', true);
           const published = await collab<PublishedTransfer>('transfer', 'send', { text, hours, password, rememberPickup: true });
           pickups.remember(published);
           setText('');
           sent++;
         }
-        if (!cancelled.current) {
+        if (!cancelled.current && sent === quantity) {
           setPassword('');
           setPane('receive');
-          if (stagedInvite.current && text === stagedInvite.current && !files.length) finishInvite();
-          stagedInvite.current = '';
+          if (batch.sendText) {
+            if (stagedInvite.current && text === stagedInvite.current && !files.length) finishInvite();
+            stagedInvite.current = '';
+          }
         }
         if (cancelled.current) detail = '已暂停后续发送。';
         else if (direct) detail = '请保持此页面在线。';
@@ -318,7 +333,7 @@ export function QuickTransfer({
         }
         detail = cancelled.current ? '已暂停后续发送。' : currentFile ? `${currentFile.name}：${reason}` : reason;
       } finally {
-        if (cancelled.current && sent < files.length) {
+        if (cancelled.current && sent < batch.files.length) {
           setFileIssue((previous) =>
             previous?.file === files[sent]
               ? previous
@@ -331,9 +346,11 @@ export function QuickTransfer({
           );
         }
         upload.current?.('');
+        setSending(false);
+        setInterrupted(sent < quantity);
         await feed.refresh();
       }
-      return `本次${direct ? '已发布直传' : '已发送'} ${sent} 项，剩余 ${total - sent} 项。${detail}`;
+      return `本次${direct ? '已发布直传' : '已暂存'} ${sent} 项，剩余 ${quantity - sent} 项。${detail}`;
     });
   }
   const items = feed.value ?? [];
@@ -391,8 +408,8 @@ export function QuickTransfer({
               <small>
                 {issue.message}
                 {issue.until && !direct && <ResumeHint until={issue.until} />}
-                <button type="button" disabled={!canSend} onClick={send}>
-                  {issue.paused ? '继续发送' : '重试发送'}
+                <button type="button" disabled={!canSend} onClick={() => send(file)}>
+                  {issue.paused ? '仅继续此文件' : '仅重试此文件'}
                 </button>
               </small>
             )}
@@ -468,6 +485,9 @@ export function QuickTransfer({
         <p role="status" className="transfer-operation">
           {op.message}
         </p>
+      )}
+      {!edit && (files.length > 0 || text.trim()) && (
+        <p role="status" className="transfer-operation">发送权限已收回。待发内容保留在当前页面，恢复权限后可继续。</p>
       )}
       {edit && (
         <div className="transfer-outbound">
@@ -587,29 +607,37 @@ export function QuickTransfer({
                 />
               </div>
             </div>
-            <small className="transfer-condition">{transferMethodText(direct, hours)}</small>
+            <small className="transfer-condition">
+              {transferMethodText(direct, hours)}
+              {password.trim() ? '已设置取件密码。' : direct ? '直传需设置取件密码。' : '未设密码，有收件权限的用户可直接领取。'}
+              {direct && issue?.until && '切换为直传会重新发布文件，无法接续暂存进度。'}
+            </small>
             <footer className="transfer-controls">
               <p className="send-summary">
                 {files.length} 个文件 · {totalSize}
                 {!direct && text.trim() ? ' · 1 段文字或链接' : ''}
                 {queuePages > 1 && ' · 一次发送所有页'}
               </p>
-              <div className="transfer-submit">
-                <button className="primary-button" disabled={!canSend} onClick={send}>
+              <div className="transfer-submit" hidden={sending}>
+                <button className="primary-button" disabled={!canSend} onClick={() => send()}>
                   <Send size={15} />
-                  {direct
+                  {interrupted && quantity
+                    ? '继续剩余 ' + quantity + ' 项'
+                    : direct
                     ? '发布直传文件（' + files.length + '）'
                     : files.length
                       ? '发送所选内容（' + quantity + '）'
                       : '发送文字或链接'}
                 </button>
               </div>
+              <div className="transfer-queue" ref={setProgressSlot} />
             </footer>
             {files.length > 5 && pending}
           </section>
           <div className="transfer-queue">
             <TransferProgress
               ref={upload}
+              slot={selected === 'receive' ? null : progressSlot}
               onCancel={() => {
                 cancelled.current = true;
               }}

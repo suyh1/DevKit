@@ -1,20 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Download, PencilLine } from 'lucide-react';
 import { DocumentFrame, DocumentPair } from './DocumentFrame';
 import DocumentCode from './DocumentCode';
 import { useDocuments } from './document-context';
-import { delimitedRows, objectColumns, readObjects, selectedColumns } from './sheet-preview';
+import { delimitedRows, exportSelection, objectColumns, readObjects, sheetFilename } from './sheet-preview';
 import { SheetPreview } from './SheetPreview';
 import { ExportColumns, ExportMarkers } from './ExportColumns';
 import { Delimiter } from './CsvImportDocuments';
 import { readJsonPreview } from '../json-view-model';
 
 export default function CsvExportDocuments() {
-  const { task, ready, option, busy, download, focusDocument, maximized } = useDocuments();
+  const { task, ready, option, busy, download, focusDocument, maximized, onValidityChange } = useDocuments();
   const { input, output, options } = task;
   const objects = useMemo(() => readObjects(input), [input]);
   const available = useMemo(() => objectColumns(objects), [objects]);
-  const columns = useMemo(() => selectedColumns(options.columns, available), [available, options.columns]);
+  const { columns, missing, review, blocked } = useMemo(() => exportSelection(options, available), [available, options]);
+  useLayoutEffect(() => {
+    onValidityChange(blocked);
+    return () => onValidityChange(false);
+  }, [blocked, onValidityChange]);
   const [expanded, expand] = useState<boolean>();
   const [index, select] = useState(0);
   const [grid, showGrid] = useState<boolean>();
@@ -62,7 +66,8 @@ export default function CsvExportDocuments() {
   );
   const additional = ready && (
     <div className="rp-line sheet-caption">
-      <strong>{task.fileName || 'JSON 原文'}</strong>
+      <strong>{sheetFilename(options, task.fileName || task.originFile)}</strong>
+      <span className="rp-scope">{window.devkitDesktop ? '另存时选择位置' : '浏览器下载'}</span>
       <span className="rp-scope">{objects.length.toLocaleString()} 条记录</span>
       <button type="button" className="text-button" onClick={reveal}>
         <PencilLine size={14} />
@@ -74,7 +79,7 @@ export default function CsvExportDocuments() {
       </span>
       <button className="text-button" onClick={() => void download()}>
         <Download size={14} />
-        下载 {kind}
+        另存 {kind}
       </button>
     </div>
   );
@@ -106,7 +111,15 @@ export default function CsvExportDocuments() {
           return true;
         }
       }}
-      description={<ExportColumns columns={columns} available={available} />}
+      hidePrevious
+      description={
+        <div data-block-run={blocked}>
+          {task.status === 'stale' && !blocked && (
+            <div className="rp-line stale-banner">上次结果待更新，请核对导出列及顺序后重新生成。</div>
+          )}
+          <ExportColumns columns={columns} available={available} missing={missing} review={review} />
+        </div>
+      }
       help={
         <p>
           拖动列名，或在列名上按 Alt 与左右方向键调整顺序。启用公式转义时，为形如公式的文本添加单引号。表格中的缺失、null

@@ -1,5 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+if (process.platform === 'darwin') {
+  ipcRenderer.on('devkit:native-fullscreen', (_event, full) => {
+    window.dispatchEvent(new Event(full ? 'devkit:entered-fullscreen' : 'devkit:left-fullscreen'));
+  });
+}
+
 async function desktopRequest(channel, ...args) {
   const result = await ipcRenderer.invoke(channel, ...args);
   if (result?.error) throw new Error(result.error);

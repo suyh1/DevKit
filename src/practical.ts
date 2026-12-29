@@ -2,7 +2,7 @@ import type { Options } from './tools';
 
 export type PracticalToolId = 'yaml' | 'csv-json' | 'sql' | 'diff' | 'url-inspect' | 'password';
 export const practicalDefaults: Record<PracticalToolId, Options> = {
-  yaml: { mode: 'yaml-json' }, 'csv-json': { delimiter: 'comma', headers: 'first', types: 'strings' },
+  yaml: { mode: 'yaml-json' }, 'csv-json': { delimiter: 'comma', headers: 'first', types: 'strings', keepColumns: '' },
   sql: { dialect: 'sql', keywordCase: 'upper', indent: '2' },
   diff: { targetFileName: '', targetEncoding: '', target: 'name: DevKit\nversion: 0.5.0\noffline: true\ntools: 26\n', ignoreWhitespace: 'off', mode: 'text', arrayKey: '', ignorePaths: '' },
   'url-inspect': {}, password: { length: '24', count: '5', charset: 'all', ambiguous: 'exclude' },

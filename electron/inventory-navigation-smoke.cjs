@@ -63,10 +63,10 @@ module.exports = async function inventoryNavigation(window, output) {
       const target = document.querySelector('.lan-host-list [data-selected=true] .lan-connection-select');
       const rect = target?.getBoundingClientRect();
       const hit = rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-      return { width: innerWidth, active: document.activeElement?.outerHTML.slice(0, 140),
+      return { width: innerWidth, full: document.fullscreenElement?.className, active: document.activeElement?.outerHTML.slice(0, 140),
         rect: rect?.toJSON(), hit: hit?.outerHTML.slice(0, 160), tabs: document.querySelectorAll('.lan-terminal-tabs [role=tab]').length };
     })()`);
-    throw Error('Inventory navigation failed: ' + expr + ' ' + JSON.stringify(context));
+    throw Error('Inventory navigation failed: ' + expr + ' ' + JSON.stringify({ ...context, nativeFull: window.isFullScreen() }));
   }
   const painted = () => js(`new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('未收到绘制帧 · ' + document.visibilityState)), 5000);
@@ -549,6 +549,15 @@ module.exports = async function inventoryNavigation(window, output) {
         await wait('document.querySelector(".lan-ssh-session .xterm")');
         await click('[data-host-id="host-2"] .lan-connection-select');
         await wait('document.querySelector(".sftp-entry")');
+        await js('document.querySelector(".sftp-entry").dispatchEvent(new KeyboardEvent("keydown",{key:"ContextMenu",bubbles:true}))');
+        await click('.sftp-menu [role=menuitem]:nth-child(2)');
+        await wait('document.querySelector(".sftp-jobs [data-state=held]")');
+        await click('.lan-terminal-tabs .selected .icon-button');
+        await wait('document.querySelector(".confirm-dialog[open]")?.textContent.includes("1 项暂存")');
+        await click('.confirm-dialog .confirm-cancel');
+        await wait('!document.querySelector(".confirm-dialog") && document.querySelector(".sftp-jobs [data-state=held]")');
+        await click('.sftp-jobs [data-state=held] button');
+        await wait('!document.querySelector(".sftp-jobs [data-state=held]")');
         await click('.lan-session-controls .secondary-button');
         await wait('document.fullscreenElement && document.querySelector(".lan-dock-tools")?.textContent.includes("SFTP 已连接")');
         await wait('document.querySelector(".sftp-entries").clientHeight > 360');

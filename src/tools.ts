@@ -21,7 +21,7 @@ function isAnalysisId(id: string): id is AnalysisId { return byAnalysis.has(id);
 export type LegacyToolId = 'json-java' | 'json-ts';
 export type Options = Record<string, string>;
 export const defaultOptions: Record<ToolId, Options> = {
-  'json-lines': { mode: 'array', blank: 'skip' }, 'markdown-table': { mode: 'markdown', delimiter: 'comma' },
+  'json-lines': { mode: 'array', blank: 'skip' }, 'markdown-table': { mode: 'markdown', delimiter: 'comma', excelSafe: 'off' },
   'screen-capture': { mode:'region' },
   'qr-code': { level: 'M', size: '384' }, semver: { range: '^1.2.3' },
   'css-flex': { direction: 'row', wrap: 'wrap', justify: 'flex-start', align: 'center', width: '360', height: '200', gap: '12' },
@@ -34,7 +34,7 @@ export const defaultOptions: Record<ToolId, Options> = {
   timestamp: { mode: 'single', unit: 's', zone: 'UTC' }, hash: { algorithm: 'SHA-256' }, uuid: {}, regex: { mode: 'match', replacement: '', pattern: '[\\w.+-]+@[\\w.-]+\\.[a-zA-Z]{2,}', flags: 'g' },
   'json-code': { language: 'ts', rootName: 'Root', javaStyle: 'pojo', tsStyle: 'interface', annotations: 'none', value: 'include' },
   'type-json': { language: 'ts', rootName: '', optional: 'include', arrayLength: '1' },
-  'json-csv': { delimiter: 'comma', excelSafe: 'on' }, html: { mode: 'encode' },
+  'json-csv': { delimiter: 'comma', excelSafe: 'on', columns: '', missingMarker: '', nullMarker: '' }, html: { mode: 'encode' },
   jwt: {}, radix: { from: '10', to: '16' }, text: { mode: 'camel' },
   'color-picker': {}, 'color-convert': {}, 'color-palette': { mode: 'analogous', format: 'css' },
   'color-gradient': { second: '#F5B041', angle: '135', type: 'linear' },

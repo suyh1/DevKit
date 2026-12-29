@@ -55,7 +55,7 @@ import { toolIcons, categoryMeta } from './ui';
 import { isOpsDesktop } from './ops-api';
 import { ProjectReturn } from './related-workspaces';
 import TaskTrail from './TaskTrail';
-import { transferOrigin, sameTaskProvider, createTask, defaultPreferences, editTask, hasUnsavedTask, importWorkspace, normalizeFavorites, validatePreferences, sensitiveTaskSummary, snapshotTasks, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
+import { transferOrigin, sameTaskProvider, createTask, defaultPreferences, editTask, patchTask, yamlDraftModes, hasUnsavedTask, importWorkspace, normalizeFavorites, validatePreferences, workspaceExclusion, workspaceSensitivity, snapshotTasks, workspaceFileByteLimit, workspaceSnapshot } from './workbench';
 import { rememberTaskEditor, resumeTaskEditor } from './task-editor-focus';
 import { readPreference, resumeAppearance, suspendAppearance, useAppearanceFailure, watchAppearance } from './appearance-guard';
 import { disableLayout, LayoutRecovery } from './AppearanceExtensions';
@@ -121,6 +121,11 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const setPage = (next:Page) => setPageKey(workspaceAddress(next));
   const [overviewMode, setOverviewMode] = useState<OverviewMode>('home');
   const libraryOrigins = useRef(new Map<string, HTMLButtonElement>());
+  const captureGuards = useRef(new Map<string, () => Promise<boolean>>());
+  const reportCapture = useCallback((id: string, name: string, dirty: boolean) => {
+    setTasks(current => current.map(task => task.id !== id || task.fileName === name && task.saved === !dirty
+      ? task : { ...task, fileName: name, saved: !dirty }));
+  }, []);
   const imageInputs = useRef(new Map<string, File>());
   const fileDrafts = useRef(new Map<string, FileAnalysisDraft>());
   const [performanceVisit, setPerformanceVisit] = useState(0);
@@ -164,7 +169,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     if (narrow) setDrawerOpen(!value);
     else setRailCollapsed(value);
   }
-  const [searchOpen, setSearchOpen] = useState<boolean | 'resume'>(false), [saveOpen, setSaveOpen] = useState(false), [includeSensitive, setIncludeSensitive] = useState(false);
+  const [searchOpen, setSearchOpen] = useState<boolean | 'resume'>(false), [saveOpen, setSaveOpen] = useState(false), [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [workspaceError, setWorkspaceError] = useState('');
   const saveWorkspaceButton = useRef<HTMLButtonElement>(null);
   const [savingWorkspace, setSavingWorkspace] = useState(false);
@@ -231,8 +236,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     const link = parseWorkspaceLink(location.hash);
     if (link && !hasWorkspace(link.page)) history.replaceState(null, '', location.pathname + location.search);
   }, [requestedPage, page, sharedTabs.entries, hasWorkspace]);
-  const sensitiveTasks = saveOpen ? sensitiveTaskSummary(tasks) : [];
-  const snapshotList = useMemo(() => saveOpen ? snapshotTasks(tasks, includeSensitive) : [], [saveOpen, tasks, includeSensitive]);
+  const snapshotList = useMemo(() => saveOpen ? snapshotTasks(tasks, selection) : [], [saveOpen, tasks, selection]);
   const snapshotCount = snapshotList.length;
   const runningTasks = visibleTasks.filter(task => task.status === 'running');
   const sharingStartupError = useSharingStartupError();
@@ -273,11 +277,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     if (sharingStartupError) notice(`局域网共享未能自动启动。请在共享设置中检查后重试。 ${sharingStartupError}`, 'error');
   }, [sharingStartupError]);
   function patch(id: string, values: Partial<Task>) {
-    setTasks(current => current.map(task => {
-      if (task.id !== id) return task;
-      const changed = values.status === 'success' && values.output !== task.output;
-      return { ...task, ...values, ...(values.status === 'success' ? { generatedOutput: undefined } : {}), saved: changed ? false : task.saved, revision: changed ? (task.revision ?? 0) + 1 : task.revision };
-    }));
+    setTasks(current => current.map(task => task.id === id ? patchTask(task, values) : task));
   }
   function edit(id: string, values: Partial<Task>) {
     // An asynchronous paste/import may finish after a keyboard-triggered run starts.
@@ -407,7 +407,8 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   }
   execute.current = page === 'task' && activeTask && activeId && !searchOpen && !saveOpen ? () => run(activeId) : null;
   function closeTask(id: string) {
-    const index = tasks.findIndex(task => task.id === id), task = tasks[index];
+    const latest = tasksRef.current;
+    const index = latest.findIndex(task => task.id === id), task = latest[index];
     if (!task) return;
     activity.current.delete(id);
     libraryOrigins.current.delete(id);
@@ -416,10 +417,10 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     fileDrafts.current.delete(id);
     stop(id); setTasks(current => current.filter(item => item.id !== id));
     if (activeId === id) {
-      const next = tasks[index + 1] ?? tasks[index - 1];
+      const next = latest[index + 1] ?? latest[index - 1];
       setActiveId(next?.id ?? null);
     }
-    notice(`已关闭 ${drafts.paused.get(task.id)?.name || toolIndex.get(task.toolId)?.name || task.toolId}${isColorTool(task.toolId) ? '，图片与颜色面板临时状态已释放' : ''}`, 'success', isColorTool(task.toolId) ? undefined : () => {
+    notice(`已关闭 ${drafts.paused.get(task.id)?.name || toolIndex.get(task.toolId)?.name || task.toolId}${isColorTool(task.toolId) ? '，图片与颜色面板临时状态已释放' : ''}`, 'success', isColorTool(task.toolId) || task.toolId === 'screen-capture' ? undefined : () => {
       if (tasksRef.current.some(item => item.id === id)) { focusTask(id); return; }
       if (fileDraft) fileDrafts.current.set(id, fileDraft);
       setTasks(current => [...current.slice(0, index), { ...task, status: task.status === 'running' ? 'cancelled' : task.status }, ...current.slice(index)]); focusTask(id, task);
@@ -484,6 +485,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       else setWorkspaceError(message);
     }
     try {
+      if (/\.zip$/i.test(file.name)) throw new Error('工作区需要 JSON 文件。配置备份 ZIP 请在「配置与备份」中恢复。');
       if (file.size > workspaceFileByteLimit) throw new Error('工作区文件超过大小限制。');
       const restored = importWorkspace(await file.text());
       if (!restored.tasks.length) { reportError('工作区没有可恢复的文本任务。'); return; }
@@ -494,12 +496,16 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       if (target) focusTask(target.id, target);
       else navigate('home');
       const waiting = restored.tasks.filter(task => !availableTask(task)).length;
-      notice(`已恢复 ${restored.tasks.length} 个任务。` + (waiting ? `其中 ${waiting} 个任务在对应插件启用后显示。` : '导入结果标记为待更新，请重新处理。'), 'success');
+      const review = restored.tasks.filter(task => task.toolId === 'json-csv' && task.options.columnsReview === 'required').length;
+      notice(['已恢复 ' + restored.tasks.length + ' 个任务。',
+        waiting ? '其中 ' + waiting + ' 个任务需启用原插件。' : '',
+        review ? review + ' 个转换任务需要重新选列。' : '',
+        '导入结果待更新，请核对后重新处理。'].join(''), 'success');
     } catch (error) { reportError(`恢复失败：${error instanceof Error ? error.message : String(error)}`); }
   }
-  const canSave = tasks.length > 0 && snapshotTasks(tasks, true).length > 0;
+  const canSave = tasks.length > 0;
   function openSaveDialog() {
-    setIncludeSensitive(false);
+    setSelection(new Set(snapshotTasks(tasksRef.current, false).map(task => task.id)));
     setSaveError('');
     setSaveOpen(true);
   }
@@ -509,11 +515,15 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     setSaveError('');
     try {
       const current = tasksRef.current;
-      const saved = new Set(snapshotTasks(current, includeSensitive));
-      const snapshot = workspaceSnapshot(current, activeId, includeSensitive);
+      const saved = new Set(snapshotTasks(current, selection));
+      if (!saved.size || saved.size !== snapshotCount || snapshotList.some(task => !saved.has(task))) {
+        setSaveError('任务内容已变化，请重新核对选择。');
+        return;
+      }
+      const snapshot = workspaceSnapshot(current, activeId, selection);
       const result = await saveText(snapshot, 'devkit-workspace.json', notice);
       if (result === '已取消保存') return;
-      setTasks(latest => latest.map(task => saved.has(task) ? { ...task, saved: true } : task));
+      if (window.devkitDesktop) setTasks(latest => latest.map(task => saved.has(task) ? { ...task, saved: true } : task));
       setSaveOpen(false);
     } catch (error) { setSaveError(`保存失败：${error instanceof Error ? error.message : String(error)}`); }
     finally { setSavingWorkspace(false); }
@@ -522,13 +532,13 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const failedAppearance = useAppearanceFailure();
   const mode = useThemeMode(preferences.theme,failedAppearance ? '' : trial);
   const stored=themePair(preferences);
-  const selection = selectTheme(stored,trial);
+  const themeSelection = selectTheme(stored,trial);
   useEffect(()=>{
     const pair=preferences.themePair;
     if(!pair || !plugins.ready || (stored.light===pair.light && stored.dark===pair.dark))return;
     setPreferences(value=>({...value,themePair:themePair(value)}));
   },[plugins.ready,stored.light,stored.dark,preferences.themePair,setPreferences]);
-  const activeStyle = failedAppearance ? 'default' : normalizeThemeStyle(selection[mode]);
+  const activeStyle = failedAppearance ? 'default' : normalizeThemeStyle(themeSelection[mode]);
   useEffect(()=>{if(trial && (failedAppearance || !themeStyle(trial.key)))setTrial('')},[trial,failedAppearance,plugins.extensions,setTrial]);
   const activeAppearance = [
     ...plugins.extensions.filter(e=>'tokensVersion' in e && e.id===activeStyle).map(e=>e.name),
@@ -642,6 +652,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     return { id: task.id, name: task.fileName || tool.name + (sequence > 1 ? ' ' + sequence : ''), panel: 'task-' + task.id,
       icon: task.status === 'running' ? <LoaderCircle size={14} className="spin" /> : <Icon size={14} />,
       indicator: dot && <i className={'tab-state-' + dot} title={{ error: '处理失败', success: '已完成', stale: '未更新的输入' }[dot]} />,
+      beforeClose: task.toolId === 'screen-capture' ? () => captureGuards.current.get(task.id)?.() ?? Promise.resolve(!imageInputs.current.has(task.id)) : undefined,
       unsaved: hasUnsavedTask(task), status: task.status, select: () => focusTask(task.id), close: () => closeTask(task.id), closeLabel: `关闭${tool.name}任务 ${sequence}` };
   });
   useUnsavedTabLabels(taskTabs);
@@ -822,7 +833,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
             onOpen={local => {
               const route = siblingTool(plugins.registry.tools, task.toolId, local);
               if (route && availableTask(task)) openTool(route);
-            }} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft => { fileDrafts.current.set(task.id, draft); }} /> : isColorTool(task.toolId) ? <ColorWorkbench headingActions={toolActions} mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : task.toolId === 'screen-capture' ? <CaptureWorkbench headingActions={toolActions} initialImage={imageInputs.current.get(task.id)} scroll={task.options.mode==='scroll'} onNotice={notice} sendImage={sendImage} /> : CustomWorkbench ? <CustomWorkbench relatedWorkspaces={siblingWorkspaces(workspaceRoutes, task.toolId, () => liveWorkspaceRoutes.current)} headingActions={toolActions} initialImage={imageInputs.current.get(task.id)} task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : task.toolId === 'css-motion-shadow' ? <MotionShadowWorkbench headingActions={toolActions} task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} headingActions={toolActions} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft=>{fileDrafts.current.set(task.id,draft)}} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace headingActions={toolActions} cursor={task.provider ? drafts.cursor(task.id) : undefined} onMaximize={reportMaximized} onDebug={config => { setHttpInitial({ config, name: '从代码生成器导入' }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options, transferOrigin(task))} />}</WorkspacePane>; })}
+            }} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft => { fileDrafts.current.set(task.id, draft); }} /> : isColorTool(task.toolId) ? <ColorWorkbench headingActions={toolActions} mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : task.toolId === 'screen-capture' ? <CaptureWorkbench taskId={task.id} guards={captureGuards.current} reportCapture={reportCapture} headingActions={toolActions} initialImage={imageInputs.current.get(task.id)} scroll={task.options.mode==='scroll'} onNotice={notice} sendImage={sendImage} /> : CustomWorkbench ? <CustomWorkbench relatedWorkspaces={siblingWorkspaces(workspaceRoutes, task.toolId, () => liveWorkspaceRoutes.current)} headingActions={toolActions} initialImage={imageInputs.current.get(task.id)} task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : task.toolId === 'css-motion-shadow' ? <MotionShadowWorkbench headingActions={toolActions} task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} headingActions={toolActions} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft=>{fileDrafts.current.set(task.id,draft)}} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace headingActions={toolActions} cursor={task.provider ? drafts.cursor(task.id) : undefined} onMaximize={reportMaximized} onDebug={config => { setHttpInitial({ config, name: '从代码生成器导入' }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options, transferOrigin(task))} />}</WorkspacePane>; })}
       </div>
       <footer className="app-statusbar">
         <RunningTasks running={runningTasks} tabs={taskTabs} selected={selectedTab} jump={jumpToTab}
@@ -888,18 +899,32 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     <dialog className="save-dialog motion-native" ref={saveDialog} aria-labelledby="save-title" onCancel={event => { if (savingWorkspace) event.preventDefault(); else setSaveOpen(false); }}>
       <div className="dialog-heading"><h2 id="save-title">保存当前工作区</h2><button className="icon-button" aria-label="关闭保存窗口" disabled={savingWorkspace} onClick={() => setSaveOpen(false)}><X size={17} /></button></div>
       <p><code>devkit-workspace.json</code> · 未加密</p>
-      <p>保存文本任务的输入、参数和结果。请妥善保管文件。</p>
       <div className="snapshot-summary"><strong>{snapshotCount}</strong> 个文本任务将被保存，排除 {tasks.length - snapshotCount} 个</div>
-      {snapshotCount > 0 && <details><summary>查看保存范围</summary>
-        <ul>{snapshotList.map(task => <li key={task.id}>{drafts.paused.get(task.id)?.name || toolIndex.get(task.toolId)?.name || "暂不可用的工具"} · 输入 {task.input.length.toLocaleString()} 字符</li>)}</ul>
-      </details>}
-      {!snapshotCount && <p role="status">{sensitiveTasks.length ? '敏感任务默认排除，当前没有其他可保存的文本任务。' : '当前没有可保存的文本任务。'}</p>}
-      {!!sensitiveTasks.length && <><label className="sensitive-toggle"><input className="form-check" type="checkbox" checked={includeSensitive} disabled={savingWorkspace} aria-describedby="sensitive-task-summary" onChange={event => setIncludeSensitive(event.target.checked)} />包含敏感任务</label>
-        <p className="preview-note" id="sensitive-task-summary">{sensitiveTasks.map(item => item.name + ' × ' + item.count).join('、')}。输入或参数可能包含口令、令牌或生成密钥。</p></>}
-      <p className="preview-note">文件分析、图片和颜色工具的结果请在各工具内单独导出。恢复文本任务后，请重新运行核对结果。</p>
+      <p className="preview-note">包含所选任务的输入、参数和结果。敏感任务默认不选。只分享脱敏正文时，请在工具内单独另存副本。</p>
+      <ul aria-label="工作区保存范围" className="snapshot-options">{tasks.map((task, i) => {
+        const excluded = workspaceExclusion(task), sensitive = workspaceSensitivity(task);
+        const name = drafts.paused.get(task.id)?.name || toolIndex.get(task.toolId)?.name || '暂不可用的工具';
+        const file = task.fileName || task.originFile;
+        return <li key={task.id}><label className={sensitive ? 'sensitive-toggle' : undefined}>
+          <input className="form-check" type="checkbox" disabled={savingWorkspace || !!excluded} checked={!excluded && selection.has(task.id)}
+            onChange={event => {
+              const checked = event.target.checked;
+              setSelection(previous => {
+                const next = new Set(previous);
+                if (checked) next.add(task.id); else next.delete(task.id);
+                return next;
+              });
+            }} />
+          <span><b>{file ? file + ' · ' + name : name + ' · 任务 ' + (i + 1)}</b>
+            <small>{excluded || sensitive || '输入 ' + task.input.length.toLocaleString() + ' 字符'}
+              {task.toolId === 'yaml' && ' · 含 ' + yamlDraftModes(task).length + ' 个方向的草稿'}</small>
+          </span>
+        </label></li>;
+      })}</ul>
+      {!snapshotCount && <p role="status">当前未选择可保存的文本任务。图片、文件和颜色内容请在工具内单独导出。</p>}
       {saveError && <p className="task-error" role="alert">{saveError}</p>}
       <footer><button type="button" className="secondary-button" disabled={savingWorkspace} onClick={() => setSaveOpen(false)}>取消</button>
-      <MotionButton ref={saveWorkspaceButton} className="run-button" busy={savingWorkspace} disabled={!snapshotCount || savingWorkspace} onClick={() => void saveWorkspace()}><Save size={15} />{savingWorkspace ? '正在保存…' : '选择位置并保存'}</MotionButton></footer>
+      <MotionButton ref={saveWorkspaceButton} className="run-button" busy={savingWorkspace} disabled={!snapshotCount || savingWorkspace} onClick={() => void saveWorkspace()}><Save size={15} />{savingWorkspace ? '正在保存…' : (window.devkitDesktop ? '选择位置并保存 ' : '下载所选 ') + snapshotCount + ' 项'}</MotionButton></footer>
     </dialog>
     <ToastStack items={notices} dismiss={id => setNotices(old => old.filter(item => item.id !== id))} />
   </div>;

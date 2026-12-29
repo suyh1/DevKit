@@ -2,6 +2,8 @@ import { sessionCaption } from './session-presentation';
 import {savedConnection} from './lan-protocols';
 import { measureDirectoryRoom, updateDirectoryRoom } from './directory-room';
 import { SessionDock, SessionToolTarget } from './SessionDock';
+import { SessionTransfers } from './session-transfers';
+import { SessionFullscreen } from './session-fullscreen';
 import FullscreenSessions from './FullscreenSessions';
 import { createPortal } from 'react-dom';
 import { ToastStack, type Notice, type NoticeKind, type Notify } from './ToastStack';
@@ -167,6 +169,17 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
       (!isDisplay(tab.host.mode) || inventoryIndex.get(tab.host.id)?.canDisplay)));
   const selected = tabs.some(tab => tab.id === selectedId) ? selectedId : tabs.at(-1)?.id;
   const currentTab=tabs.find(item=>item.id===selected);
+  const transferSummaries = useRef(new Map<number, string>());
+  const liveTabs = useRef({ tabs, selected });
+  useLayoutEffect(() => { liveTabs.current = { tabs, selected }; });
+  const filesAllowed = allowed('files');
+  const previouslyAllowed = useRef(filesAllowed);
+  useEffect(() => {
+    if (previouslyAllowed.current && !filesAllowed && sessions.some(tab => tab.host.mode === 'ssh' || fileMode(tab.host.mode))) {
+      feedback('文件传输权限已收回，会话中的文件队列已关闭。请核对目标文件后再安排传输。');
+    }
+    previouslyAllowed.current = filesAllowed;
+  }, [filesAllowed, sessions]);
   function selectSession(id:number){
     setSelected(id);
     const tab=tabs.find(item=>item.id===id);
@@ -282,6 +295,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   const [summaryTarget, setSummaryTarget] = useState<HTMLDivElement | null>(null);
   const [toolTarget, setToolTarget] = useState<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState(false), [fullscreen, setFullscreen] = useState(false);
+  const [sessionFullscreen] = useState(() => new SessionFullscreen());
   useEffect(() => {
     const update = () => setFullscreen(!!document.fullscreenElement && document.fullscreenElement === terminalArea.current);
     document.addEventListener('fullscreenchange', update);
@@ -293,11 +307,17 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     }
     restoring.current = fullscreen;
   }, [expanded, fullscreen]);
-  function returnToList(id?: string) {
-    setExpanded(false); setBrowsing(true);
+  async function exitSessionFullscreen() {
     if (document.fullscreenElement === terminalArea.current && terminalArea.current) {
-      void document.exitFullscreen().finally(() => { if (id) focusHost(id); });
-    } else if (id) focusHost(id);
+      try { await sessionFullscreen.exit(terminalArea.current); }
+      catch { setNotice('未能退出全屏，请再试一次。', 'error'); return false; }
+    }
+    return true;
+  }
+  async function returnToList(id?: string) {
+    if (document.fullscreenElement && !await exitSessionFullscreen()) return;
+    setExpanded(false); setBrowsing(true);
+    if (id) focusHost(id);
   }
   // Retire sessions when their provider leaves. Re-registering a protocol must
   // restore the saved profiles without reconnecting to any of them.
@@ -309,16 +329,28 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     }
     if (displayHost && (!RemoteDesktop || !available || !dialogProfile || !canConnect(dialogProfile.slot) || portal && !inventory.some(h => h.id === displayHost.id && h.canDisplay))) setDisplayHost(undefined);
   }, [sessions, tabs.length, protocols, selected, displayHost, RemoteDesktop]);
-  function closeTab(id: number) {
-    const remaining = tabs.filter(tab => tab.id !== id);
-    setTabs(remaining);
-    if (selected === id) {
+  async function closeTab(id: number) {
+    const host = tabs.find(tab => tab.id === id)?.host;
+    if (!host) return;
+    const summary = transferSummaries.current.get(id);
+    if (summary && !(await confirm({
+      title: `关闭 ${host.name} 的会话？`,
+      context: endpoint(host),
+      detail: `${summary}。关闭会中止当前传输并移除本会话队列，已写入的文件会保留。`,
+      cancel: '保留会话',
+      confirm: '取消传输并关闭',
+    }))) return;
+    const live = liveTabs.current;
+    if (!live.tabs.some(tab => tab.id === id)) return;
+    const remaining = live.tabs.filter(tab => tab.id !== id);
+    setTabs(items => items.filter(tab => tab.id !== id));
+    if (live.selected === id) {
       const next=remaining.at(-1);
       setSelected(next?.id);
       if(next)setFocusedHost(next.host.id);
     }
     if (remaining.length && !fullscreen) focusSession();
-    else if (!remaining.length && tabs[0]) returnToList(tabs[0].host.id);
+    else if (!remaining.length) returnToList(host.id);
   }
   function openTab(host: LanHost, origin = document.activeElement) {
     if (!canConnect(host.mode)) return;
@@ -550,7 +582,9 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
               if (await confirm({ title: `重置 ${host.name} 的 SSH 指纹？`, detail: <span className="lan-fingerprint"><span>{endpoint(host)}</span><code>{host.fingerprint}</code><span>下次连接时需要重新核对指纹。</span></span>, confirm: '重置指纹' })) {setHosts(await lanRequest<LanHost[]>('reset-trust', { id: host.id })); focusHost(host.id);}
             })}>重置指纹</button>}
             {allowed('edit') && <button role="menuitem" className="lan-menu-remove" disabled={busy} aria-label={`移除 ${host.name}`} onClick={() => void task(async () => {
-              if (await confirm({ title: `移除 ${host.name}？`, detail: <span className="lan-fingerprint"><span>{endpoint(host)}</span><span>从当前工作台移除此连接及其关联应用。</span><span>目标主机上的应用和配置会保留。</span></span>, confirm: '移除连接' })) {
+              const queues = tabs.filter(tab => tab.host.id === host.id).map(tab => transferSummaries.current.get(tab.id)).filter(Boolean);
+              if (await confirm({ title: `移除 ${host.name}？`, detail: <span className="lan-fingerprint"><span>{endpoint(host)}</span><span>从当前工作台移除此连接及其关联应用。</span><span>目标主机上的应用和配置会保留。</span>
+                {queues.length > 0 && <span>{queues.join('。')}。移除连接会中止传输并移除这些队列。</span>}</span>, confirm: queues.length ? '取消传输并移除连接' : '移除连接' })) {
                 const remaining = await lanRequest<LanHost[]>('remove', portal ? { id: host.id, revision: host.revision } : host.id);
                 const order=grouped.flatMap(([,items])=>items);
                 const at=order.findIndex(item=>item.id===host.id);
@@ -574,12 +608,12 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
           {fullscreen ? <FullscreenSessions entries={tabs.map(({ id, host }) => ({
             id, name: host.name, protocol: protocolName[host.mode], address: endpoint(host),
           }))} selected={selected} select={selectSession} close={closeTab} tools={setToolTarget} summary={setSummaryTarget}
-            back={() => returnToList(tabs.find(tab => tab.id === selected)?.host.id)} exit={() => void document.exitFullscreen()} /> : <>
+            back={() => returnToList(tabs.find(tab => tab.id === selected)?.host.id)} exit={() => void exitSessionFullscreen()} /> : <>
             <div className="lan-session-controls">
               <button className="text-button" onClick={() => returnToList(tabs.find(item => item.id === selected)?.host.id)}>返回主机列表</button>
               <button className="text-button" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize size={14} /> : <Maximize size={14} />}{expanded ? '还原布局' : '展开工作区'}</button>
               {document.fullscreenEnabled && <button className="secondary-button" onClick={() => {
-                void terminalArea.current?.requestFullscreen().catch(() => { setExpanded(true); setNotice('已展开工作区。'); });
+                if (terminalArea.current) void sessionFullscreen.enter(terminalArea.current).catch(() => { setExpanded(true); setNotice('已展开工作区。'); });
               }}>会话全屏</button>}
             </div>
             <div role="tablist" onKeyDown={navigateTabList} aria-label="远程会话标签" className="lan-terminal-tabs">
@@ -595,6 +629,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
           </>}
         </SessionDock>
         {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="tabpanel" tabIndex={-1} aria-label={tab.host.name} hidden={selected !== tab.id}>
+          <SessionTransfers.Provider value={{ id: tab.id, summaries: transferSummaries.current }}>
           <SessionToolTarget.Provider value={fullscreen && selected === tab.id ? toolTarget : null}>
             <Suspense fallback={<Skeleton kind="editor" label="正在加载会话…" />}>
               {canConnect(tab.host.mode) && (()=>{ const Panel=displayPanels[tab.host.mode]; return Panel && <Panel id={tab.host.id}
@@ -605,6 +640,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
                 protocol={profiles[tab.host.mode]?.detail} parameters={sessionCaption(profiles[tab.host.mode],tab.host.options)} id={tab.host.id} active={active && !browsing && selected === tab.id} allowFiles={tab.host.mode === 'ssh' && allowed('files')} portal={portal} />}
             </Suspense>
           </SessionToolTarget.Provider>
+          </SessionTransfers.Provider>
         </div>)}
       </section>}
     </div>}

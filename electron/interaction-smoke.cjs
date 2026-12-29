@@ -92,6 +92,7 @@ module.exports = async function interactionSmoke(window) {
     }
     await wait(`${mode}.ariaPressed === 'true'`);
 
+    await require('./capture-release-smoke.cjs')(window, js, wait);
     await openTool('JSON 格式化');
     await wait(`${control('.input-card .cm-content')}?.checkVisibility()`);
     assert.equal(await js(`${run}.querySelectorAll('.motion-text-current > span').length`), 0);

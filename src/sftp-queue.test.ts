@@ -29,6 +29,62 @@ function setup() {
   return { queue, sites };
 }
 describe('SFTP 传输队列', () => {
+  it('仅重试失败项，不自动开始其他等待和暂存任务，继续时按范围处理', async () => {
+    const { queue } = setup();
+    const sent: string[] = [];
+    vi.mocked(lanRequest).mockImplementation(async (action, input) => {
+      if (action === 'sftp-upload') {
+        sent.push((input as { name: string }).name);
+        if (sent.length === 1) {
+          queue.pause();
+          throw new Error('传输中断');
+        }
+      }
+      return {};
+    });
+    queue.add('local', children, folder.path, '/remote', false);
+    queue.add('local', [{ ...children[0], name: 'three' }], folder.path, '/remote', true);
+    const states = () => queue.jobs.map(j => j.state);
+    await vi.waitFor(() => expect(states()).toEqual(['failed', 'waiting', 'held']));
+    queue.retry(queue.jobs[0]);
+    await vi.waitFor(() => expect(states()).toEqual(['done', 'waiting', 'held']));
+    expect(queue.paused).toBe(true);
+    expect(sent).toEqual(['one', 'one']);
+    queue.add('local', [{ ...children[0], name: 'four' }], folder.path, '/remote', false);
+    expect(queue.paused).toBe(true);
+    queue.process(false);
+    await vi.waitFor(() => expect(states()).toEqual(['done', 'done', 'held', 'done']));
+    expect(sent).toEqual(['one', 'one', 'two', 'four']);
+    queue.process();
+    await vi.waitFor(() => expect(states()).toEqual(['done', 'done', 'done', 'done']));
+    expect(sent.at(-1)).toBe('three');
+    queue.dispose();
+  });
+
+  it('目录在文件间暂停时可以仅重试其他项，再继续不会重复已完成文件', async () => {
+    const { queue } = setup();
+    const sent: string[] = [];
+    vi.mocked(lanRequest).mockImplementation(async (action, input) => {
+      if (action === 'sftp-upload') {
+        const name = (input as { name: string }).name;
+        sent.push(name);
+        if (sent.length === 1) throw new Error('传输中断');
+        if (name === 'one') queue.pause();
+      }
+      return {};
+    });
+    queue.add('local', [{ ...children[0], name: 'other' }, folder], '/local', '/remote', false);
+    const states = () => queue.jobs.map(j => j.state);
+    await vi.waitFor(() => expect(states()).toEqual(['failed', 'waiting']));
+    queue.retry(queue.jobs[0]);
+    await vi.waitFor(() => expect(states()).toEqual(['done', 'waiting']));
+    expect(queue.paused).toBe(true);
+    expect(sent).toEqual(['other', 'one', 'other']);
+    queue.process(false);
+    await vi.waitFor(() => expect(states()).toEqual(['done', 'done']));
+    expect(sent).toEqual(['other', 'one', 'other', 'two']);
+    queue.dispose();
+  });
   it('预演任务等待手动启动，失败后只替换该项且再次等待确认',async()=>{
     const { queue }=setup();
     const calls: unknown[]=[];

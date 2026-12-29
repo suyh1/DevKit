@@ -14,8 +14,10 @@ export type TaskStatus = 'idle' | 'running' | 'success' | 'error' | 'stale' | 'c
 export type Task = {
   id: string; toolId: ToolId; provider?:string; input: string; output: string; options: Options;
   fileOnly?:boolean;
-  /** Kept in memory for comparing an edited document with its generated text. */
+  /** Original text for comparing and restoring an edited document. */
   generatedOutput?: string;
+  /** Older snapshots contain only the last displayed document, of unknown origin. */
+  restoredDraft?: boolean;
   details?: import('./analysis/run').AnalysisDetails;
   revision?: number;
   source?: { id: string; revision: number; toolId: ToolId };
@@ -76,6 +78,30 @@ export function editTask(task: Task, patch: Partial<Task>): Task {
   }
   return { ...task, ...patch, saved: false, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
 }
+export function patchTask(task: Task, values: Partial<Task>): Task {
+  if (values.status !== 'success') return { ...task, ...values };
+  const preserve = byAnalysis.get(task.toolId)?.editableOutput && (task.restoredDraft || task.generatedOutput !== undefined);
+  const output = preserve ? task.output : values.output ?? task.output;
+  const generatedOutput = preserve && output !== values.output ? values.output : undefined;
+  const changed = output !== task.output || generatedOutput !== task.generatedOutput || !!task.restoredDraft;
+  return { ...task, ...values, output, generatedOutput, restoredDraft: undefined,
+    saved: changed ? false : task.saved, revision: changed ? (task.revision ?? 0) + 1 : task.revision };
+}
+
+const yamlDirections = ['yaml-json', 'json-yaml', 'yaml-toml', 'toml-yaml'];
+export function yamlDraftModes(task: Task) {
+  return task.toolId === 'yaml'
+    ? yamlDirections.filter(mode => mode === task.options.mode || Object.hasOwn(task.options, 'draft-' + mode)) : [];
+}
+function workspaceOptions(task: Task) {
+  if (task.toolId !== 'yaml') return task.options;
+  const options: Options = { mode: task.options.mode };
+  // Only the active input is authoritative. Do not write an older copy of it.
+  for (const mode of yamlDraftModes(task)) {
+    if (mode !== options.mode) options['draft-' + mode] = task.options['draft-' + mode];
+  }
+  return options;
+}
 // Populate both panes only when the user requests an example.
 export function pairedAnalysisSample(task: Task): Partial<Task> | undefined {
   const analysis = byAnalysis.get(task.toolId);
@@ -98,6 +124,7 @@ export function changeToolOption(task: Task, key: string, value: string): Partia
     const source = value.split('-')[0];
     const compatible = oldSource === source ? task.input : task.status === 'success' && oldTarget === source ? task.output : '';
     const input = options['draft-' + value] ?? compatible;
+    delete options['draft-' + value];
     return { input, options, fileName: undefined, encoding: undefined };
   }
   if (task.toolId !== 'ulid' || key !== 'mode' || value === task.options.mode) return { options };
@@ -125,7 +152,7 @@ export function validatePreferences(value: unknown): Preferences {
     sharedNavView: choose('sharedNavView', ['grouped', 'custom']),
   };
 }
-const sensitiveToolIds = ['password', 'jwt', 'hmac', 'otp-debug'] as const;
+const sensitiveToolIds = ['password', 'jwt', 'hmac', 'otp-debug', 'repro-anonymize', 'secret-scan', 'pseudonym', 'env', 'http-raw', 'http-code', 'spring-config'] as const;
 const sensitiveTools = new Set<ToolId>(sensitiveToolIds);
 export function transferOrigin(task: Task): Pick<Task, 'source' | 'originFile' | 'sensitiveOrigin'> {
   return {
@@ -179,10 +206,26 @@ export function sensitiveTaskSummary(tasks: Task[]) {
   if (derived) summary.push({ name: '敏感结果的后续任务', count: derived });
   return summary;
 }
-export function snapshotTasks(tasks: Task[], includeSensitive: boolean) {
-  return tasks.filter(task => !task.fileOnly && canSaveTask(task.toolId) && (includeSensitive || (!task.sensitiveOrigin && !sensitiveTools.has(task.toolId))));
+export function workspaceExclusion(task: Task) {
+  if (task.toolId === 'screen-capture') return '图片与标注需单独另存 PNG';
+  if (task.fileOnly || task.toolId.startsWith('color-') || byAnalysis.get(task.toolId)?.ext === 'file') return '文件或颜色内容需单独导出';
+  return '';
 }
-const canSaveTask = (id: ToolId) => !id.startsWith('color-') && byAnalysis.get(id)?.ext !== 'file';
+
+export function workspaceSensitivity(task: Task) {
+  if (task.toolId === 'repro-anonymize') return task.options.target ? '含原文或还原结果，以及导入的原值字典' : '可含脱敏前原文或还原结果';
+  if (['secret-scan', 'pseudonym'].includes(task.toolId)) return '含处理前的原文';
+  if (['env', 'spring-config'].includes(task.toolId)) return '含配置原值，可能包括密钥';
+  if (['http-raw', 'http-code'].includes(task.toolId)) return '请求原文可能含身份凭据';
+  if (sensitiveTools.has(task.toolId)) return '可能含口令、令牌或生成密钥';
+  return task.sensitiveOrigin ? '由敏感任务派生' : '';
+}
+
+type WorkspaceSelection = boolean | ReadonlySet<string>;
+export function snapshotTasks(tasks: Task[], selection: WorkspaceSelection) {
+  return tasks.filter(task => !workspaceExclusion(task) &&
+    (typeof selection === 'boolean' ? selection || !workspaceSensitivity(task) : selection.has(task.id)));
+}
 const workspaceCharacterLimit = 12_000_000;
 // Each UTF-16 code unit needs at most three UTF-8 bytes. Also accept a UTF-8 BOM.
 export const workspaceFileByteLimit = workspaceCharacterLimit * 3 + 3;
@@ -196,17 +239,23 @@ export function hasUnsavedTask(task: Task) {
     (!task.saved && (task.input !== initialInput || !!task.output || !!task.fileName || !!task.revision));
 }
 
-export function workspaceSnapshot(tasks: Task[], activeId: string | null, includeSensitive = false): string {
+export function workspaceSnapshot(tasks: Task[], activeId: string | null, includeSensitive: WorkspaceSelection = false): string {
   const saved = snapshotTasks(tasks, includeSensitive);
-  if (saved.some(task => task.input.length > ((sameTaskProvider(task) ? toolClient(task.toolId)?.inputLimit : undefined) ?? taskInputLimit) ||
-    task.output.length > taskOutputLimit || Object.values(task.options).some(value => value.length > taskOptionLimit))) {
-    throw new Error('有任务的输入、参数或结果超过工作区恢复上限。请单独导出该任务的内容后再保存工作区。');
+  const oversized = saved.find(task => task.input.length > ((sameTaskProvider(task) ? toolClient(task.toolId)?.inputLimit : undefined) ?? taskInputLimit) ||
+    task.output.length > taskOutputLimit || (task.generatedOutput?.length ?? 0) > taskOutputLimit ||
+    Object.values(workspaceOptions(task)).some(value => value.length > taskOptionLimit));
+  if (oversized) {
+    const name = oversized.fileName || tools.find(tool => tool.id === oversized.toolId)?.name || '文本任务';
+    throw new Error('「' + name + '」的输入、参数或结果超过工作区恢复上限。请取消勾选并单独导出该任务。');
   }
   const indices = new Map(saved.map((task, index) => [task.id, index]));
   const snapshot = JSON.stringify({ format: 'devkit-workspace', version: 1, active: saved.findIndex(task => task.id === activeId), tasks: saved.map(task => {
-    const { toolId, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin, source } = task;
+    const { toolId, input, output, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin, source } = task;
+    const options = workspaceOptions(task);
+    const document = byAnalysis.get(toolId)?.editableOutput
+      ? { generatedOutput: task.generatedOutput, edited: !!task.restoredDraft || task.generatedOutput !== undefined } : {};
     const pluginEntry = !builtInToolIds.has(toolId) ? toolId : undefined;
-    return { toolId, provider: task.provider, pluginEntry, input, output, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin,
+    return { toolId, provider: task.provider, pluginEntry, input, output, ...document, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin,
       source: source && { index: indices.get(source.id) ?? -1, toolId: source.toolId, revision: source.revision } };
   }) }, null, 2);
   if (snapshot.length > workspaceCharacterLimit) throw new Error('工作区超过 12,000,000 字符，请分别导出结果并关闭部分任务后再保存。');
@@ -215,6 +264,7 @@ export function workspaceSnapshot(tasks: Task[], activeId: string | null, includ
 export function importWorkspace(text: string): { tasks: Task[]; active: number } {
   if (text.length > workspaceCharacterLimit) throw new Error('工作区文件超过 12,000,000 字符。');
   const source = JSON.parse(text);
+  if (source?.format === 'devkit-preferences') throw new Error('这是设置与收藏文件。请到「偏好设置」选择「导入设置」。');
   if (source?.format !== 'devkit-workspace' || source.version !== 1 || !Array.isArray(source.tasks)) throw new Error('不是受支持的 DevKit 工作区。');
   const tasks: Task[] = source.tasks.map((item: unknown) => {
     if (!item || typeof item !== 'object') throw new Error('工作区任务格式无效。');
@@ -243,9 +293,25 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
     }
     for (const [key, value] of Object.entries(incoming)) {
       const inactiveField = inactive && /^[a-z][a-zA-Z0-9]{0,47}$/.test(key) && !Object.hasOwn(Object.prototype,key);
-      if (!Object.hasOwn(options, key) && !inactiveField) continue;
+      const yamlDraft = toolId === 'yaml' && key.startsWith('draft-') && yamlDirections.includes(key.slice(6));
+      if (!Object.hasOwn(options, key) && !inactiveField && !yamlDraft) continue;
       if (typeof value !== 'string' || value.length > taskOptionLimit) throw new Error('工作区参数超出限制。');
       options[key] = value;
+    }
+    if (toolId === 'yaml') {
+      if (!yamlDirections.includes(options.mode)) throw new Error('工作区中的转换方向无效。');
+      delete options['draft-' + options.mode];
+    }
+    if (toolId === 'json-csv' && (!Object.hasOwn(incoming, 'columns') || incoming.columnsReview === 'required')) {
+      // A missing field cannot be distinguished from a lost selection. An explicit empty string means all.
+      options.columnsReview = 'required';
+    }
+    if (byAnalysis.get(toolId)?.editableOutput) {
+      if (entry.generatedOutput !== undefined) {
+        if (typeof entry.generatedOutput !== 'string' || entry.generatedOutput.length > taskOutputLimit)
+          throw new Error('工作区中的生成原稿无效或超出限制。');
+        task.generatedOutput = entry.generatedOutput;
+      } else if (entry.edited === true || (entry.edited !== false && entry.output)) task.restoredDraft = true;
     }
     const client = inactive ? undefined : toolClient(toolId);
     client?.validate?.(options);

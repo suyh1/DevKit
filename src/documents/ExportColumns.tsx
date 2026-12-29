@@ -5,7 +5,9 @@ import ActionPopover from '../ActionPopover';
 import { useDocuments } from './document-context';
 import { editableColumn, reorderColumns } from './sheet-preview';
 
-export function ExportColumns({ available, columns }: { available: string[]; columns: string[] }) {
+export function ExportColumns({ available, columns, missing, review }: {
+  available: string[]; columns: string[]; missing: string[]; review: boolean;
+}) {
   const {
     option,
     task: { options },
@@ -25,7 +27,7 @@ export function ExportColumns({ available, columns }: { available: string[]; col
   }, [options.columns]);
   function apply(names: string[]) {
     const text = names.join(',');
-    option({ columns: text }, ready);
+    option({ columns: text, columnsReview: '' }, ready);
     update(text);
   }
   function move(from: number, to: number) {
@@ -40,14 +42,26 @@ export function ExportColumns({ available, columns }: { available: string[]; col
     requestAnimationFrame(follow);
   }
   const active = new Set(columns);
+  const absent = new Set(missing);
+  const valid = columns.filter(column => !absent.has(column));
   return (
     <div className="rp-line sheet-order" ref={group}>
-      <strong>导出列</strong>
+      {review && <span role="alert" className="task-error">工作区缺少导出列。请选择要导出的列，或明确全选。</span>}
+      {!!missing.length && <span role="alert" className="task-error">
+        找不到导出列「{missing.slice(0, 3).map(name => name || '空列名').join('、')}」{missing.length > 3 && '等 ' + missing.length + ' 列'}。请修改原文或重新选列。
+      </span>}
+      {!!missing.length && !!valid.length && (
+        <button className="secondary-button" type="button" disabled={busy} onClick={() => apply(valid)}>
+          只用仍存在的 {valid.length} 列
+        </button>
+      )}
+      <strong>导出列 · 已选 {valid.length} / {available.length}</strong>
       {columns.slice(0, 200).map((column, i) => (
         <button
           key={column}
           type="button"
           className="sheet-grip"
+          data-missing={absent.has(column)}
           title="拖动调序，或用 Alt + 左右方向键移动"
           aria-label={'列 ' + (column || '空列名') + '，第 ' + (i + 1) + ' 列'}
           aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
@@ -105,7 +119,7 @@ export function ExportColumns({ available, columns }: { available: string[]; col
           className="sheet-form"
           onSubmit={(e) => {
             e.preventDefault();
-            option({ columns: field }, ready);
+            option({ columns: field, columnsReview: '' }, ready);
           }}
         >
           <label>
@@ -116,7 +130,7 @@ export function ExportColumns({ available, columns }: { available: string[]; col
             <button className="secondary-button" disabled={busy} type="button" onClick={() => apply([])}>
               全选并恢复顺序
             </button>
-            <button className="run-button" type="submit" disabled={busy}>
+            <button className="run-button" type="submit" disabled={busy || (review && !field.trim())}>
               应用列名
             </button>
           </div>

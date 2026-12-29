@@ -361,6 +361,21 @@ async function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, webviewTag: false },
   });
   if (previewProfile) window.on('page-title-updated', event => event.preventDefault());
+  if (process.platform === 'darwin') {
+    // Chromium acknowledges HTML fullscreen before macOS has finished moving
+    // the window into a separate space. Signal the native boundary independently.
+    const host = window;
+    let nativeFull = false;
+    const settled = full => {
+      nativeFull = full;
+      if (!host.isDestroyed()) host.webContents.send('devkit:native-fullscreen', full);
+    };
+    host.on('enter-full-screen', () => settled(true));
+    host.on('leave-full-screen', () => settled(false));
+    host.webContents.on('enter-html-full-screen', () => {
+      if (nativeFull) settled(true);
+    });
+  }
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('did-start-navigation', event => {
     if (event.isMainFrame && !event.isSameDocument) {

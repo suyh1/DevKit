@@ -26,7 +26,9 @@ module.exports = async function featuresSmoke(window, output) {
   const editor = async (selector, value) => {
     await wait(`!!document.querySelector(${JSON.stringify(selector)})`);
     await js(`document.querySelector(${JSON.stringify(selector)}).focus()`);
-    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers: ['control'] }); window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers: ['control'] });
+    const modifiers = [process.platform === 'darwin' ? 'meta' : 'control'];
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers });
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers });
     await wait(`getSelection()?.toString().replace(/\\r|\\n/g,'') === document.querySelector(${JSON.stringify(selector)})?.textContent.replace(/\\r|\\n/g,'')`);
     await js('new Promise(resolve=>requestAnimationFrame(resolve))'); await window.webContents.insertText(value);
     await wait(`document.querySelector(${JSON.stringify(selector)})?.textContent===${JSON.stringify(value)}`);
@@ -70,7 +72,15 @@ module.exports = async function featuresSmoke(window, output) {
   await fill(pane + ' .recipe-panel input[maxlength="80"]','冒烟测试流程');
   await click('保存流程', pane);
   await click('移除此步', pane);
-  await js(`{const select=document.querySelector('${pane} .recipe-library select');select.value='冒烟测试流程';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+  const loadSaved = () => js(`{const select=document.querySelector('${pane} .recipe-library select');select.value='冒烟测试流程';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+  await loadSaved();
+  await wait(`document.querySelector('.confirm-dialog[open]')?.textContent.includes('9 份批量结果')`);
+  await click('取消', '.confirm-dialog[open]');
+  await wait('!document.querySelector(".confirm-dialog[open]")');
+  assert.equal(await js(`document.querySelector('${pane} .recipe-steps').childElementCount`), 1);
+  await loadSaved();
+  await click('放弃并载入', '.confirm-dialog[open]');
+  await wait(`document.querySelector('${pane} .recipe-steps').childElementCount === 2`);
   await click('用当前原文运行', pane);
   await wait(`document.querySelector('${pane} .recipe-panel')?.textContent.includes('JSON 路径提取 · 完成')`);
   await wait(`document.querySelector('${pane} .recipe-steps')?.textContent.includes('JSON 格式化 · 完成')`);
@@ -109,7 +119,10 @@ module.exports = async function featuresSmoke(window, output) {
     await click('返回流程',panel);
     await wait(`document.activeElement === ${current('[data-scene=samples]')}`);
   }
+  await require('./recipe-restore-smoke.cjs').bindings({ js, wait, click, panel, current, snap });
   await js(`${current('header button')}.click()`);
+  await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');
+  await require('./recipe-restore-smoke.cjs').workspace({ window, js, wait, click, pane, snap });
   await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');
   await require('./plugin-test-suite.cjs').desktop('catalog-samples').features({ openTool, click, pane, fill, wait, js, snap });
   await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');

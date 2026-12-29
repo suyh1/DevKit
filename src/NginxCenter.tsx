@@ -67,7 +67,8 @@ import { NginxCommandOutput, NginxEffects, type NginxOutput } from './NginxContr
 import NginxLogs from './NginxLogs';
 import ImpactGraph from './ImpactGraph';
 import ChangePreview from './ChangePreview';
-import { saveText } from './files';
+import NginxReviewExport from './NginxReviewExport';
+import { canReadReview, requireReviewAccess, type Review } from './nginx-review';
 import type { NginxReview } from './nginx-api';
 import './features.css';
 
@@ -275,13 +276,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
   const [rollback, setRollback] = useState<{ id: string; backupId: string } | null>(null);
   const [recovery, setRecovery] = useState<{ id: string; backupId: string } | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
-  const [review, setReview] = useState<{
-    apply?: boolean;
-    date?: string;
-    title: string;
-    data: NginxReview;
-    files: { path: string; before: string; after: string; conflict: boolean }[];
-  } | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
   const [statusTime, setStatusTime] = useState(0),
     [statusError, setStatusError] = useState(''),
     [statusChecking, setStatusChecking] = useState(false);
@@ -541,6 +536,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
   // Documents and original hashes stay together in memory. Switching
   // instances must neither persist drafts nor rebase over external edits.
   async function load(id: string, forget = false) {
+    requireReviewAccess();
     const switching = id !== selected;
     const cached = switching ? parked.current.get(id) : undefined;
     const result = cached || (await nginxRequest<NginxFiles>('documents', { id }));
@@ -845,10 +841,13 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
   }
   async function previewChanges(backupId?: string, apply = false) {
     if (!current || pendingFields) throw new Error('请先完成当前字段编辑。');
+    requireReviewAccess();
     const data = await nginxRequest<NginxReview>('review', { id: current.id });
+    requireReviewAccess();
     const backup = backupId
       ? await nginxRequest<{ files: { path: string; content: string }[] }>('backup-files', { id: current.id, backupId })
       : null;
+    requireReviewAccess();
     const byPath = new Map(data.files.map((item) => [item.path, item]));
     const hashes = new Map(documents.map((item) => [item.path, item.hash]));
     const files = (backup?.files || dirtyFiles).map((doc) => {
@@ -859,10 +858,11 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
         after: backup ? (disk?.content ?? '') : drafts[doc.path],
         conflict: !disk || (!backup && disk.hash !== hashes.get(doc.path)),
       };
-    });
+    }).filter(item => item.conflict || item.before !== item.after);
     setReviewMessage('');
     setBackups(null);
     setReview({
+      instance: current,
       apply,
       date: backups?.find((item) => item.id === backupId)?.createdAt,
       title: backup ? '备份与当前磁盘对比' : '草稿变更预览',
@@ -1745,8 +1745,8 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
           </Modal>
         )}
       </MotionPresence>
-      <MotionPresence kind="dialog" present={!!review}>
-        {review && (
+      <MotionPresence kind="dialog" present={!!review && canReadReview() && review.instance.id === current?.id}>
+        {review && canReadReview() && review.instance.id === current?.id && (
           <WorkspaceDialog
             wide
             closeLabel="返回编辑"
@@ -1759,17 +1759,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
                 <span className="ng-export" role="status">
                   {reviewMessage || (reviewBlocks ? '请先合并外部改动再继续' : '')}
                 </span>
-                <button
-                  className="text-button"
-                  onClick={() =>
-                    void saveText(JSON.stringify({ ...review, date: undefined }, null, 2), 'nginx-change-review.json').then(
-                      setReviewMessage,
-                      (error) => setReviewMessage(error.message),
-                    )
-                  }
-                >
-                  导出审阅报告
-                </button>
+                <NginxReviewExport review={review} onResult={setReviewMessage} />
                 <button className="secondary-button" onClick={() => setReview(null)}>
                   返回编辑
                 </button>
@@ -1822,7 +1812,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
                 {warning}
               </p>
             ))}
-            {!review.files.length && <p>尚无草稿修改。以下展示当前文件的引用关系。</p>}
+            {!review.files.length && <p>{review.date ? '备份与当前磁盘内容一致。' : '尚无草稿修改。'}以下展示当前文件的引用关系。</p>}
             {review.files.map((item) => (
               <section key={item.path}>
                 <h3>{item.path}</h3>

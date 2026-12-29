@@ -184,6 +184,7 @@ export default function Settings({
     try {
       if (source.size > 100_000) throw new Error('设置文件过大');
       const data = JSON.parse(await source.text());
+      if (data?.format === 'devkit-workspace') throw new Error('这是文本工作区文件。请在「工作区」选择「恢复工作区」。');
       if (data?.format !== 'devkit-preferences' || data.version !== 1 || !data.preferences || !Array.isArray(data.favorites)) throw new Error('不是有效的 DevKit 设置文件');
       const old = preferences, oldFavorites = favorites;
       const next = validatePreferences(data.preferences), nextFavorites = normalizeFavorites(data.favorites);
@@ -419,7 +420,7 @@ export default function Settings({
           <span><strong>工作区</strong>
             <small>文本任务需要主动保存。恢复时创建新任务，保留当前工作区。</small>
             <details><summary>哪些内容不会保存</summary>
-              <p>密码、JWT、HMAC、一次性验证码和由此派生的任务默认排除。颜色任务和图片不会写入工作区文件。</p>
+              <p>密码、令牌、密钥、脱敏与还原、敏感扫描、环境配置、原始请求及相关后续任务默认排除。选回时输入、参数与结果会写入未加密文件。图片、文件和颜色任务需单独导出。</p>
             </details>
           </span>
           <div className="settings-buttons">

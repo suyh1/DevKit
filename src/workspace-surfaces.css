@@ -316,3 +316,11 @@ details.floating-details.setting-theme-library > summary[aria-haspopup="dialog"]
 .save-dialog > footer .run-button { margin:0; }
 .save-dialog .dialog-heading + p { color:var(--text); margin:8px 0; }
 .save-dialog details > ul { padding-inline-start:20px; max-height:22dvh; overflow:auto; }
+.save-dialog[open] { max-height: min(90dvh, 720px); overflow:auto; }
+.save-dialog .snapshot-options { list-style:none; margin:10px 0; padding:0; overflow:auto; max-height:min(34dvh,300px); border-block:1px solid var(--line); }
+.snapshot-options label { display:flex; align-items:flex-start; gap:10px; margin:0; padding:10px 4px; font-size:.875rem; line-height:1.5; overflow-wrap:anywhere; }
+.snapshot-options input { flex:none; margin-block:3px; }
+.snapshot-options li+li { border-top:1px solid var(--line); }
+.snapshot-options small { display:block; color:var(--muted); margin-top:3px; }
+.save-dialog > footer { position:sticky; bottom:0; background:var(--surface); padding-block:6px; }
+@media(max-height:550px) { .save-dialog .snapshot-options { max-height:42dvh; } }

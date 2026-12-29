@@ -77,7 +77,11 @@ const fields: Partial<Record<ToolId, Field[]>> = {
   regex: [{ key: 'mode', label: '处理方式', entries: [['match', '匹配'], ['replace', '替换']] }, { key: 'pattern', label: '表达式', placeholder: '输入 JavaScript 正则' }, { key: 'flags', label: '标志', placeholder: 'gim' }],
 };
 
-export const recipeOptionFields = (id: ToolId) => fields[id] ?? [];
+const keepColumns: Field = { key: 'keepColumns', label: '仍保留字符串的列号', placeholder: '如 1,3（从 1 开始）' };
+const excelSafe: Field = { key: 'excelSafe', label: '公式前缀', entries: [['off', '保持原值'], ['on', '加单引号防止执行']] };
+export const recipeOptionFields = (id: ToolId) => [
+  ...(fields[id] ?? []), ...(id === 'csv-json' ? [keepColumns] : id === 'markdown-table' ? [excelSafe] : []),
+];
 
 // Place options beside the document they describe. Modes that switch the layout stay accessible in the toolbar.
 const inputFields: Partial<Record<ToolId, string[]>> = {
@@ -140,8 +144,8 @@ export default function ToolOptions({ toolId, options, busy, onChange, keys, are
     { key: 'value', label: '输出内容', entries: [['include', '类型 + TS 对象'], ['none', '仅类型定义']] } as Field,
   ] : toolId === 'type-json' && options.language !== 'java' ? [{ key: 'optional', label: '可选字段', entries: [['include', '包含示例'], ['exclude', '忽略']] } as Field] : [])];
   if (toolId === 'ulid' && options.mode === 'parse') visibleFields.push({ key: 'invalid', label: '遇到无效行', entries: [['stop', '停止并提示'], ['report', '逐行报告并继续']] });
-  if (toolId === 'csv-json' && options.types === 'infer') visibleFields.push({ key: 'keepColumns', label: '仍保留字符串的列号', placeholder: '如 1,3（从 1 开始）' });
-  if (toolId === 'markdown-table' && options.mode === 'delimited') visibleFields.push({ key: 'excelSafe', label: '公式前缀', entries: [['off', '保持原值'], ['on', '加单引号防止执行']] });
+  if (toolId === 'csv-json' && options.types === 'infer') visibleFields.push(keepColumns);
+  if (toolId === 'markdown-table' && options.mode === 'delimited') visibleFields.push(excelSafe);
   const showIndent = toolId !== 'json' || !['stringify', 'compact'].includes(options.mode);
   const notice = toolId === 'url' && options.mode === 'decode' ? '此处保留加号，表单参数请使用 Query 参数转换' : toolId === 'type-json' ? '生成示例值 · 不执行源码或还原真实数据' : toolId === 'hmac' ? '密钥仅在内存，默认不保存工作区' : toolId === 'http-code' ? '只生成代码，不发送请求' : toolId === 'cron' ? 'UTC · 五字段 Unix Cron' : toolId === 'jwt' ? '仅解码，不验证签名或可信性' : toolId === 'url-inspect' ? '保留重复参数，不访问地址' : toolId === 'uuid' ? '安全随机 UUID v4 · 最多 1,000 个' : '';
   const applicable = visibleFields.filter(field => {

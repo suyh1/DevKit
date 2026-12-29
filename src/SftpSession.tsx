@@ -1,5 +1,7 @@
 import { SessionTools, SessionToolGroup } from './SessionDock';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { useConfirmation } from './Confirmation';
+import { SessionTransfers } from './session-transfers';
 import { lanRequest } from './lan-api';
 import SftpWorkbench from './SftpWorkbench';
 import SftpPanel from './SftpPanel';
@@ -25,6 +27,8 @@ export default function SftpSession({
     sessionState(tab, !!session);
   }, [sessionState, tab, session]);
   const [workbench, setWorkbench] = useState<{ preview: boolean }>();
+  const transfers = useContext(SessionTransfers);
+  const confirm = useConfirmation();
   const [status, setStatus] = useState('');
   useEffect(() => {
     if (!running) return;
@@ -83,8 +87,15 @@ export default function SftpSession({
           <SessionToolGroup label="连接">
             <button
               className="text-button"
-              onClick={() => {
+              onClick={async () => {
                 if (running) {
+                  const summary = transfers?.summaries.get(tab);
+                  if (summary && !workbench && !(await confirm({
+                    title: `断开 ${name} 的连接？`,
+                    detail: `${summary}。断开会中止传输并清空当前队列。`,
+                    confirm: '取消传输并断开',
+                    cancel: '保留连接',
+                  }))) return;
                   setStatus('已断开连接');
                   setSession('');
                 }

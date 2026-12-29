@@ -175,7 +175,7 @@ app
           if (await js(focused)) break;
         }
         await wait(focused);
-        key("A", ["control"]);
+        key("A", [process.platform === "darwin" ? "meta" : "control"]);
         await wait(`(()=>{const input=document.querySelector(${JSON.stringify(css)});return input.selectionStart===0 && input.selectionEnd===input.value.length})()`);
         if (text) await window.webContents.insertText(text);
         else key("Backspace");
@@ -960,7 +960,7 @@ app
       window.setContentSize(1440, 900);
       await wait('innerWidth>=1300');
       await selector('.lan-search input');
-      key('A', ['control']); key('Backspace');
+      key('A', [process.platform === 'darwin' ? 'meta' : 'control']); key('Backspace');
       const sshPort = await fixture.startSshTarget();
       await button('添加主机', '.lan-heading-actions button');
       await wait('!!document.querySelector(".lan-host-dialog[open]")');

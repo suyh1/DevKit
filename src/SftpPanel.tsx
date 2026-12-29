@@ -4,6 +4,7 @@ import { TextInput } from './TextControl';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Download, File as FileIcon, Folder, RefreshCw, Upload, X } from 'lucide-react';
 import { downloadSftp, lanRequest, uploadSftp } from './lan-api';
+import { transferSummary, useSessionTransfers } from './session-transfers';
 import './transfer-review.css';
 
 type Listing = { directory: string; parent: string; truncated: boolean; entries: { name: string; path: string; kind: string; size?: number }[] };
@@ -55,6 +56,8 @@ export default function SftpPanel({ session, portal,name, label = 'SFTP' }: {nam
   const [queue, setQueue] = useState<PendingFile[]>([]), [review, setReview] = useState(false);
   const [progress, setProgress] = useState(''), [stopping, setStopping] = useState(false);
   const [completed, setCompleted] = useState<string[]>([]);
+  const running = Number(!!progress && queue.length > 0);
+  useSessionTransfers(transferSummary(running, queue.length - running, 0, 0));
   const picker = useRef<HTMLInputElement>(null), transferController = useRef<AbortController | null>(null);
   const sequence = useRef(0), paused = useRef(false);
   const source = useRef<HTMLElement | null>(null), reviewButton = useRef<HTMLButtonElement>(null);

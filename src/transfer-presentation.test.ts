@@ -1,5 +1,21 @@
 import { expect, it } from 'vitest';
-import { splitTransferName, transferMethodText, transferPorts, transferSource, type TransferEntry } from './transfer-presentation';
+import { splitTransferName, transferBatch, transferMethodText, transferPorts, transferSource, type TransferEntry } from './transfer-presentation';
+
+it('单项重试限于原失败文件，后续文件和文字留到整队继续时发送', () => {
+  const [a, b, c] = ['a', 'b', 'b'].map(name => new File(['content'], name));
+  const text = '验收说明';
+  const batch = transferBatch([a, b, c], text, false);
+  expect(batch.total).toBe(4);
+  const rest = batch.files.slice(1);
+  const retry = transferBatch(rest, text, false, b);
+  expect(retry).toEqual({ files: [b], sendText: false, total: 1 });
+  expect(retry.files[0]).toBe(b);
+  expect(transferBatch(rest, text, false, c).total).toBe(0);
+  expect(transferBatch(rest, text, false, a).total).toBe(0);
+  expect(transferBatch(rest.slice(1), text, false)).toEqual({ files: [c], sendText: true, total: 2 });
+  expect(transferBatch(rest, text, true, b)).toEqual(retry);
+  expect(transferBatch(rest, text, true).sendText).toBe(false);
+});
 
 it('长文件名保留扩展名，隐藏文件和无扩展名原样显示', () => {
   const stem = '归档副本.'.repeat(36) + 'V1';

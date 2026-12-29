@@ -141,6 +141,15 @@
 .sheet-order > strong {
   margin-right: 4px;
 }
+.sheet-order .task-error,
+.sheet-caption > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.report-desk .sheet-order .sheet-grip[data-missing='true'] {
+  color: var(--error);
+  border-color: currentColor;
+}
 .report-desk .sheet-order .sheet-grip {
   color: var(--text);
   cursor: grab;

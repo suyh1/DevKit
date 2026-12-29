@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { Copy, Download, ImagePlus, Pin, Redo2, Scan, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { useConfirmation } from './Confirmation';
 import { useContentWidth } from './surface-layout';
 import { CaptureTools, CaptureHistory } from './CaptureTools';
 import { brushNames, fittedCapture, physicalPoint } from './capture-view';
@@ -26,13 +27,19 @@ import './capture.css';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
 type Props = {
+  taskId: string;
+  guards: Map<string, () => Promise<boolean>>;
+  reportCapture: (id: string, name: string, dirty: boolean) => void;
   headingActions?: React.ReactNode;
   initialImage?: File;
   scroll: boolean;
   onNotice: Notify;
   sendImage: (id: string, file: File) => void;
 };
-export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendImage, headingActions }: Props) {
+export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendImage, headingActions, taskId, guards, reportCapture }: Props) {
+  const confirm = useConfirmation();
+  const checking = useRef(false);
+  const [unsaved, setUnsaved] = useState(false);
   const api = typeof window === 'undefined' ? undefined : window.devkitDesktop;
   const [mode, setMode] = useState(scroll ? 'scroll' : 'region');
   const [hot, setHot] = useState(false),
@@ -112,6 +119,57 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     items.forEach((item) => renderStroke(ctx, item));
     setSize({ width: c.width, height: c.height });
   }
+  async function savePng(name: string) {
+    if (drawing.current) throw Error('请先完成当前标注。');
+    const blob = await pngCache.read(canvas.current!);
+    const result = await saveBlob(blob, name);
+    onNotice(result);
+    if (result === '已取消保存') return false;
+    setReceipt(result);
+    // A browser download request has no reliable disk-write receipt.
+    if (!api?.saveFile) return false;
+    setUnsaved(false);
+    return true;
+  }
+
+  async function release(action: '关闭' | '换图') {
+    if (!size || !unsaved) return true;
+    const name = stamp();
+    let save = false;
+    const allow = await confirm({
+      context: sourceName + ' · ' + size.width + ' × ' + size.height + ' 像素',
+      title: action + '前保存当前图片吗？',
+      detail: <>有 {index} 处标注或裁剪。工作区不包含图片和标注。放弃后无法撤销。<br />
+        另存为 {name}，PNG 将合并标注，不保留编辑历史。
+        {!api?.saveFile && '浏览器下载后会保留画布，请核对文件再决定是否放弃。'}</>,
+      cancel: '继续编辑', confirm: '放弃并' + action,
+      alternative: { label: api?.saveFile ? '另存 PNG 并' + action : '下载 PNG 并保留', choose: () => { save = true; } },
+    });
+    return allow && (!save || await savePng(name));
+  }
+
+  useLayoutEffect(() => {
+    if (size) reportCapture(taskId, sourceName, unsaved);
+  }, [taskId, size, sourceName, unsaved, reportCapture]);
+  useLayoutEffect(() => {
+    guards.set(taskId, async () => {
+      if (busy || checking.current) return false;
+      if (!unsaved) return true;
+      checking.current = true;
+      setBusy(true);
+      try {
+        return await release('关闭');
+      } catch (error) {
+        onNotice(message(error), 'error');
+        return false;
+      } finally {
+        checking.current = false;
+        setBusy(false);
+      }
+    });
+    return () => { guards.delete(taskId); };
+  });
+
   async function load(blob: Blob) {
     if (!['image/png', 'image/webp', 'image/jpeg'].includes(blob.type))
       throw Error('请打开 PNG、JPEG 或 WebP 图片。');
@@ -135,8 +193,18 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
       bitmap.close();
       throw Error('图片过大，请缩小选区重试。');
     }
+    try {
+      if (!await release('换图') || !alive.current) {
+        bitmap.close();
+        return;
+      }
+    } catch (error) {
+      bitmap.close();
+      throw error;
+    }
     base.current?.close();
     base.current = bitmap;
+    setUnsaved(true);
     stopPreview();
     preview.current = null;
     setSteps([]);
@@ -195,6 +263,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     stopPreview();
     setCursor(undefined);
     setIndex(n);
+    setUnsaved(true);
     repaint(steps.slice(0, n));
     setReceipt('');
   };
@@ -269,6 +338,7 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
     const next = [...steps.slice(0, index), item];
     setIndex(next.length);
     setSteps(next);
+    setUnsaved(true);
     setReceipt('');
   }
   function capture() {
@@ -284,17 +354,17 @@ export default function CaptureWorkbench({ initialImage, scroll, onNotice, sendI
   function output(action: 'save' | 'copy' | 'pin', receiver?: (typeof receivers)[number]) {
     void perform(async () => {
       if (drawing.current) throw Error('请先完成当前标注。');
+      if (action === 'save') {
+        await savePng(stamp());
+        return;
+      }
       const blob = await pngCache.read(canvas.current!);
       if (receiver) {
         if (toolClient(receiver.id) !== receiver.client) throw Error('工具已变更，请重试。');
         sendImage(receiver.id, new File([blob], stamp(), { type: 'image/png' }));
         return;
       }
-      if (action === 'save') {
-        const path = await saveBlob(blob, stamp());
-        if (path !== '已取消保存') setReceipt(path);
-        onNotice(path);
-      } else if (action === 'copy') {
+      if (action === 'copy') {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         onNotice('已复制图片', 'success');
       } else {

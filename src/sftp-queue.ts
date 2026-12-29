@@ -34,13 +34,14 @@ export type Job = {
   error: string;
 };
 type Part = { entry: Entry; parent: string; relative: string; parentRelative: string };
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+type Active = { job: Job; controller: AbortController; transferId?: string; single: boolean };
 
 export class SftpQueue {
   jobs: Job[] = [];
   paused = false;
   private sequence = 0;
-  private active?: { job: Job; controller: AbortController; transferId?: string };
+  private active?: Active;
+  private parked?: { task: Active; resume: () => void };
   private disposed = false;
   private contexts = new Map<number, BrowserSite | SharedSite | undefined>();
   private completed = new Map<number, Set<string>>();
@@ -77,13 +78,16 @@ export class SftpQueue {
       }));
     for (const job of jobs) this.contexts.set(job.id, browser);
     this.jobs.push(...jobs);
-    if (!hold) this.paused = false;
     this.changed();
     void this.pump();
   }
-  process() {
+  get retryingWhilePaused() {
+    return !!this.active?.single;
+  }
+  process(includeHeld = true) {
+    if (this.retryingWhilePaused) return;
     this.paused = false;
-    for (const job of this.jobs) if (job.state === 'held') job.state = 'waiting';
+    if (includeHeld) for (const job of this.jobs) if (job.state === 'held') job.state = 'waiting';
     this.changed();
     void this.pump();
   }
@@ -92,7 +96,12 @@ export class SftpQueue {
     this.changed();
   }
   cancel(job: Job) {
-    if (this.active?.job === job) {
+    if (this.parked?.task.job === job) {
+      this.parked.task.controller.abort();
+      this.parked.resume();
+      this.parked = undefined;
+      job.state = 'running';
+    } else if (this.active?.job === job) {
       this.active.controller.abort();
       if (this.active.transferId)
         void lanRequest('file-cancel', { id: this.id, transferId: this.active.transferId }).catch(() => {});
@@ -110,11 +119,8 @@ export class SftpQueue {
     this.changed();
   }
   retry(job: Job) {
-    job.state = 'waiting';
-    job.error = '';
-    this.paused = false;
-    this.changed();
-    void this.pump();
+    if (job.source.preview || !this.jobs.includes(job) || !['failed', 'cancelled'].includes(job.state)) return;
+    void this.pump(job);
   }
   clear(states: State[]) {
     for (const job of this.jobs.filter((job) => states.includes(job.state))) {
@@ -134,15 +140,25 @@ export class SftpQueue {
   dispose() {
     this.disposed = true;
     if (this.active) this.cancel(this.active.job);
+    if (this.parked) this.cancel(this.parked.task.job);
   }
-  private async pump() {
-    if (!this.id || this.disposed || this.paused || this.active) return;
-    const job = this.jobs.find((job) => job.state === 'waiting');
+  private async pump(only?: Job) {
+    if (!this.id || this.disposed || (this.paused && !only) || this.active) return;
+    if (!only && this.parked) {
+      this.active = this.parked.task;
+      this.active.job.state = 'running';
+      this.parked.resume();
+      this.parked = undefined;
+      this.changed();
+      return;
+    }
+    const job = only ?? this.jobs.find((job) => job.state === 'waiting');
     if (!job) return;
     const controller = new AbortController();
-    this.active = { job, controller };
+    this.active = { job, controller, single: !!only && this.paused };
     Object.assign(job, {
       state: 'running',
+      error: '',
       current: '正在读取文件清单',
       bytes: 0,
       total: 0,
@@ -163,7 +179,7 @@ export class SftpQueue {
       job.state = controller.signal.aborted ? 'cancelled' : 'failed';
       job.error = controller.signal.aborted ? '已取消' : (error as Error).message;
     } finally {
-      this.active = undefined;
+      if (this.active?.job === job) this.active = undefined;
       if (!this.disposed) {
         this.changed();
         this.refresh(job.side === 'local' ? 'remote' : 'local');
@@ -209,10 +225,17 @@ export class SftpQueue {
     this.completed.set(job.id, completed);
     let policy: Decision | undefined;
     for (const { entry, parent, relative, parentRelative } of plan) {
-      while (this.paused && !signal.aborted) {
-        job.current = '队列已暂停';
-        this.changed();
-        await sleep(250);
+      signal.throwIfAborted();
+      if (this.paused && !this.active?.single) {
+        // Yield the transfer slot at a file boundary. Keep the directory scan,
+        // completed paths, conflict policy and any partially built archive alive.
+        await new Promise<void>((resume) => {
+          this.parked = { task: this.active!, resume };
+          this.active = undefined;
+          job.state = 'waiting';
+          job.current = '队列已暂停';
+          this.changed();
+        });
       }
       signal.throwIfAborted();
       job.fileSize = entry.kind === 'file' ? entry.size || 0 : 0;

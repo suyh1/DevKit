@@ -7,11 +7,12 @@ import SftpSitePane, { formatSize, type FileSelection } from './SftpSitePane';
 import { BrowserSite, directoryPicker, serverSite, sharedRoots, SharedSite, validName, type ShareRoot, type Side } from './sftp-sites';
 import SftpPreview from './SftpPreview';
 import { SftpQueue, type Job, type Decision } from './sftp-queue';
+import { transferSummary, useSessionTransfers } from './session-transfers';
 import './sftp-workbench.css';
 
 type Conflict = { name: string; resolve: (decision: Decision) => void };
 const status = {
-  held: '待启动',
+  held: '暂存 · 待启动',
   waiting: '排队中',
   running: '传输中',
   done: '已完成',
@@ -168,6 +169,11 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
   const pending = buckets.queue;
   const uploads = pending.filter(job => job.side === 'local').length;
   const activeJob = queue.jobs.find(job=>job.state==='running');
+  const held = pending.filter(job => job.state === 'held').length;
+  const waiting = pending.filter(job => job.state === 'waiting').length;
+  const running = Number(!!activeJob);
+  const retrying = queue.retryingWhilePaused;
+  useSessionTransfers(transferSummary(running, waiting, held, buckets.failed.filter(job => job.state === 'failed').length));
   const reviewing = activeJob?.source.preview;
   useEffect(()=>{
     if(seekJob==null || tab!=='queue')return;
@@ -281,11 +287,18 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
           {!portal && canPreview && <button className="text-button"
             disabled={!session || !paths.local || !paths.remote || pending.some(j => j.state === 'running')}
             onClick={() => setPreview({session, ...paths})}>预演差异</button>}
-          <button className="text-button" disabled={!session || !pending.length} onClick={() => queue.process()}>
-            <Play size={13} /> 开始队列
-          </button>
-          <button className="text-button" disabled={!pending.length || queue.paused} onClick={() => queue.pause()}>
-            <Pause size={13} /> {queue.paused ? '已暂停' : '暂停队列'}
+          {queue.paused && (waiting + running > 0 || !held) && (
+            <button className="text-button" disabled={!session || retrying} onClick={() => queue.process(false)}>
+              <Play size={13} /> {waiting + running ? `继续 ${waiting + running - Number(retrying)} 项` : '恢复队列'}
+            </button>
+          )}
+          {(!queue.paused || held > 0) && (
+            <button className="text-button" disabled={!session || !held || retrying} onClick={() => queue.process()}>
+              <Play size={13} /> {queue.paused && waiting + running ? `全部开始（含暂存 ${held} 项）` : held ? `开始暂存 ${held} 项` : '开始队列'}
+            </button>
+          )}
+          <button className="text-button" disabled={!waiting && !running || queue.paused} onClick={() => queue.pause()}>
+            <Pause size={13} /> {queue.paused ? retrying ? '仅重试此项，队列已暂停' : activeJob ? '等待当前文件结束' : '已暂停' : '暂停队列'}
           </button>
         </header>
         <div className="sftp-queue-nav">
@@ -325,7 +338,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
                     <strong>
                       {job.side === 'local' ? '上传 ↑' : '下载 ↓'} {job.source.name}
                     </strong>
-                    <span>{status[job.state]}</span>
+                    <span>{job.state === 'waiting' && queue.paused ? '等待继续' : status[job.state]}</span>
                     {groups.queue.includes(job.state) ? (
                       <button className="text-button" onClick={() => queue.cancel(job)}>
                         <X size={13} /> 取消
@@ -334,15 +347,19 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
                       job.state !== 'done' && (
                         <button
                           className="text-button"
-                          disabled={!session || (!!job.source.preview && pending.some(j => j.state === 'running'))}
+                          disabled={!session || !!activeJob}
+                          title={!session ? '请先重新连接' : activeJob ? '请等待当前文件结束' : undefined}
                           onClick={() => {
                             const ref = job.source.preview;
                             if (ref) return setPreview({ session, local: ref.local, remote: ref.remote, retry: job });
                             queue.retry(job);
                             setTab('queue');
+                            const position = queue.jobs.filter(j => groups.queue.includes(j.state)).indexOf(job);
+                            setPage(Math.floor(Math.max(0, position) / 50));
+                            setSeekJob(job.id);
                           }}
                         >
-                          {job.source.preview ? '重新预演' : '重试'}
+                          {job.source.preview ? '重新预演' : '仅重试此项'}
                         </button>
                       )
                     )}

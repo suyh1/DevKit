@@ -70,6 +70,7 @@ export function htmlEntities(input: string, options: Record<string, string>): st
 }
 
 export function jsonToCsv(input: string, options: Record<string, string>): string {
+  if (options.columnsReview === 'required') throw new Error('工作区缺少导出列，请先选择列或明确全选。');
   const rows: unknown = JSON.parse(input);
   if (!Array.isArray(rows) || !rows.every(row => row !== null && typeof row === 'object' && !Array.isArray(row))) throw new Error('请输入 JSON 对象数组，例如 [{"name":"Alice","age":28}]。');
   const records = rows as Record<string, unknown>[];

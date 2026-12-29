@@ -3,6 +3,13 @@ import { expect, it, vi } from 'vitest';
 import { ConfirmationProvider } from './Confirmation';
 import SftpWorkbench from './SftpWorkbench';
 import { chosenUploads, type PreviewRow } from './SftpPreview';
+import { transferSummary } from './session-transfers';
+
+it('关闭会话时分别核对传输、等待、暂存和失败，空队列不阻断关闭', () => {
+  expect(transferSummary(0, 0, 0, 0)).toBe('');
+  expect(transferSummary(1, 5, 2, 1)).toBe('1 项传输中、5 项等待、2 项暂存、1 项失败待重试');
+  expect(transferSummary(0, 0, 1, 0)).toBe('1 项暂存');
+});
 
 function markup(portal: boolean) {
   return renderToStaticMarkup(

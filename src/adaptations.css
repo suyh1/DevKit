@@ -377,3 +377,10 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
+
+/* Leave the compact report's bottom actions available while a receipt is visible. */
+.app:has(.task-pane:not([hidden]) .report-desk[data-compact] .rp-shortcuts) > .notice-stack {
+  bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  max-height: 48dvh;
+  overflow: auto;
+}

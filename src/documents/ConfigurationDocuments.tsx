@@ -3,7 +3,9 @@ import { ArrowLeftRight, Download } from 'lucide-react';
 import SegmentedControl from '../SegmentedControl';
 import { JsonViewer } from '../JsonViewer';
 import { readJsonPreview } from '../json-view-model';
-import { changeToolOption } from '../workbench';
+import { changeToolOption, yamlDraftModes } from '../workbench';
+import ActionPopover from '../ActionPopover';
+import { useConfirmation } from '../Confirmation';
 import { DocumentFrame, DocumentPair } from './DocumentFrame';
 import { useDocuments } from './document-context';
 import DocumentCode from './DocumentCode';
@@ -16,6 +18,10 @@ const formats = ['yaml', 'json', 'toml'];
 export default function ConfigurationDocuments() {
   const { task, edit, inputLanguage, outputLanguage, busy, ready, copy, download } = useDocuments();
   const { input, output, options } = task;
+  const confirm = useConfirmation();
+  const drafts = yamlDraftModes(task);
+  const reverse = outputLanguage + '-' + inputLanguage;
+  const returning = drafts.includes(reverse);
   const from = inputLanguage.toUpperCase(),
     to = outputLanguage.toUpperCase();
   const [trial, openTrial] = useState(false);
@@ -54,6 +60,24 @@ export default function ConfigurationDocuments() {
     const mode = a + '-' + b;
     if (mode !== options.mode) edit(changeToolOption(task, 'mode', mode));
   }
+  async function useOutput() {
+    if (returning && output !== options['draft-' + reverse] && !(await confirm({
+      title: '用刚生成的结果替换反向草稿？',
+      detail: `将替换 ${to} → ${from} 的 ${options['draft-' + reverse].length.toLocaleString()} 字符。当前 ${from} 原文仍保留在原方向，可撤销此次操作。`,
+      confirm: '替换并交换方向', cancel: '保留草稿',
+    }))) return;
+    edit({ ...changeToolOption(task, 'mode', reverse), input: output });
+  }
+  async function discard(mode: string) {
+    if (!(await confirm({
+      title: '丢弃此方向的草稿？',
+      detail: mode.toUpperCase().replace('-', ' → ') + ' 的原文将不再随工作区保存。其他方向不受影响。',
+      confirm: '丢弃草稿', cancel: '保留草稿',
+    }))) return;
+    const next = { ...options };
+    delete next['draft-' + mode];
+    edit({ options: next });
+  }
   function chooseFormat(value: string, source: boolean) {
     const peer = source ? outputLanguage : inputLanguage;
     const pair = value === 'yaml' ? (peer === 'yaml' ? 'json' : peer) : 'yaml';
@@ -81,9 +105,29 @@ export default function ConfigurationDocuments() {
       outputLabel={to + ' 结果'}
       allowLayout
       commands={
-        <button className="text-button" onClick={() => openTrial(true)}>
-          独立转换 YAML ↔ TOML
-        </button>
+        <>
+          <button className="text-button" onClick={() => openTrial(true)}>
+            独立转换 YAML ↔ TOML
+          </button>
+          <ActionPopover label="查看各方向草稿" trigger={drafts.length + ' 个方向的草稿'}
+            triggerClassName="text-button" className="sheet-column-menu" align="start">
+            <div className="sheet-form">
+              <strong>保存此任务将包含以下原文</strong>
+              {drafts.map(mode => {
+                const active = mode === options.mode;
+                const value = active ? input : options['draft-' + mode];
+                return <div className="rp-line" key={mode}>
+                  <span>{mode.toUpperCase().replace('-', ' → ')} · {value.length.toLocaleString()} 字符</span>
+                  {active ? <small>当前原文</small> : <>
+                    <button type="button" disabled={busy} className="text-button"
+                      onClick={() => edit(changeToolOption(task, 'mode', mode))}>回到旧稿</button>
+                    <button type="button" disabled={busy} className="text-button" onClick={() => void discard(mode)}>丢弃</button>
+                  </>}
+                </div>;
+              })}
+            </div>
+          </ActionPopover>
+        </>
       }
       settings={
         <>
@@ -92,12 +136,19 @@ export default function ConfigurationDocuments() {
             type="button"
             className="icon-button"
             aria-label="交换转换方向"
+            title={returning ? '回到反向草稿' : ready ? '用刚生成的结果交换方向' : '新建反向草稿'}
             disabled={busy}
             onClick={() => direction(outputLanguage, inputLanguage)}
           >
             <ArrowLeftRight size={15} />
           </button>
           {selector(false)}
+          {returning && <small className="rp-scope">交换将回到 {to} 旧稿</small>}
+          {returning && ready && output !== options['draft-' + reverse] && (
+            <button className="text-button" type="button" disabled={busy} onClick={() => void useOutput()}>
+              用新结果交换方向
+            </button>
+          )}
           {outputLanguage === 'toml' && <small className="rp-scope">TOML 不支持 null</small>}
           {selected && (
             <span className="rp-scope config-mark" title={selected.pointer}>

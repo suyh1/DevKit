@@ -1,6 +1,7 @@
 import { resultRoutes, toolClient, type ResultSource } from './tool-clients';
 import DocumentDesk from './documents/DocumentDesk';
 import { documentTools } from './documents/document-context';
+import { selectedColumns, sheetFilename } from './documents/sheet-preview';
 import ReportDesk from './analysis/ReportDesk';
 import { reportTools } from './analysis/report-context';
 import { useActiveCatalog } from './active-catalog';
@@ -256,7 +257,9 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
   async function download() {
     const extension = (active==='tokens'&&task.options.format==='json'?'json':undefined) ?? analysisExtension ?? presentation?.extension ?? (active === 'json-csv' ? task.options.delimiter === 'tab' ? 'tsv' : 'csv' : outputLanguage === 'typescript' ? 'ts' : outputLanguage === 'diff' ? 'patch' : outputLanguage === 'text' ? 'txt' : outputLanguage);
     const root = /^[A-Za-z_$][A-Za-z\d_$]*$/.test(task.options.rootName || '') ? task.options.rootName : 'Root';
-    try { await saveText(task.output, `${active === 'json-code' ? root : `devkit-${active}`}.${extension}`, onNotice); }
+    const filename = active === 'json-csv' ? sheetFilename(task.options, task.fileName || task.originFile)
+      : `${active === 'json-code' ? root : `devkit-${active}`}.${extension}`;
+    try { await saveText(task.output, filename, onNotice); }
     catch (error) { onNotice(`保存失败：${String(error)}`, 'error'); }
   }
   function editInput(input: string) { onEdit({ input }); }
@@ -279,6 +282,8 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
     : active === 'xml' ? task.options.mode === 'compact' ? '压缩 XML' : '整理 XML'
     : active === 'secret-scan' && task.options.mode === 'redact' ? '生成脱敏文本'
     : active === 'csv-json' ? '转为 JSON'
+    : active === 'json-csv' && task.status === 'stale' && task.options.columns?.trim()
+      ? '按 ' + selectedColumns(task.options.columns, []).length + ' 列重新生成'
     : active === 'json-csv' ? task.options.delimiter === 'tab' ? '转为 TSV' : '转为 CSV'
     : (active === 'env' || active === 'properties') && task.options.mode === 'decode' ? '转为 JSON'
     : active === 'yaml' ? '转为 ' + outputLanguage.toUpperCase()

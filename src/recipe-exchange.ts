@@ -10,6 +10,12 @@ export type BatchItem = { index: number; filename: string; stage: number; output
 export const schema = 'devkit-tool-recipe-v1';
 const isRecord = (value: unknown): value is Record<string,unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
+function validTextOption(tool: ToolId, key: string, value: string) {
+  if (/[\x00-\x1f]/.test(value)) return false;
+  if (tool === 'json-csv') return ['columns', 'missingMarker', 'nullMarker'].includes(key);
+  if (tool === 'csv-json' && key === 'keepColumns') return value.split(/[,，\s]+/).every(part => !part || /^\d+$/.test(part) && +part > 0);
+  return tool === 'json-path' && key === 'path' && value.startsWith('$');
+}
 export function decodeRecipe(text: string): Step[] {
   if (text.length > 65536) throw Error('流程文件超过 64 KiB。');
   let raw: unknown;
@@ -27,7 +33,7 @@ export function decodeRecipe(text: string): Step[] {
       const field = fields.find(f => f.key === key && !f.secret);
       if (!field || !Object.hasOwn(options, key) || typeof value !== 'string' || value.length > 512 ||
           (field.entries ? !field.entries.some(entry => entry[0] === value)
-            : item.tool !== 'json-path' || key !== 'path' || !value.startsWith('$') || /[\x00-\x1f]/.test(value))) throw invalid();
+            : !validTextOption(item.tool, key, value))) throw invalid();
       options[key] = value;
     }
     return { tool: item.tool, options };

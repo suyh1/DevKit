@@ -30,7 +30,7 @@ export function useSharedTabs() {
 }
 
 export type WorkspaceTab = {
-  id: string; name: string; icon: ReactNode; select: () => void; close?: () => void;
+  id: string; name: string; icon: ReactNode; select: () => void; close?: () => void; beforeClose?: () => Promise<boolean>;
   unsaved?: boolean; closeLabel?: string; status?: string; indicator?: ReactNode; panel: string;
 };
 
@@ -61,11 +61,12 @@ export default function WorkspaceTabs({ showCount, countInStatus, items, active,
     tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active]);
 
-  function close(index: number) {
+  async function close(index: number) {
     const item = items[index];
     if (!item.close) return;
     const hasFocus = document.getElementById('tab-' + item.id)?.parentElement?.contains(document.activeElement);
     const adjacent = items[index + 1] ?? items[index - 1];
+    if (item.beforeClose && !await item.beforeClose()) return;
     item.close();
     if (item.id === active) {
       if (adjacent) adjacent.select();

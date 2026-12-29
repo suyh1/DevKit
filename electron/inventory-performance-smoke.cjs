@@ -12,6 +12,11 @@ module.exports = async function checkPerformance(window, { openWorkspace, js, re
   let localReads = 0, fastReads = 0, slowReads = 0, documents = 0;
   contents.ipc.handle('devkit:nginx', async (_event, action, payload) => {
     if (action === nginxReadActions.statuses) return { data: [] };
+    if (action === nginxReadActions.review) {
+      const instance = row(payload.id);
+      return { data: { files: [{ path: instance.main, content: source, hash: 'original' }], warnings: [],
+        impacts: [{ id: instance.id, name: instance.name, files: [instance.main], references: [] }] } };
+    }
     if (action === nginxReadActions.configFiles) {
       documents++;
       const content = source + (payload.id === 'ng-0' ? '#' + 'x'.repeat(33000) : '');
@@ -39,9 +44,23 @@ module.exports = async function checkPerformance(window, { openWorkspace, js, re
   const expires = Date.now() + 3600000;
   const entries = Array.from({ length: 249 }, (_, i) => ({ id: 'row-' + i, kind: 'text', text: '条目 ' + i, sender: '测试', size: 6, expires: expires + i }));
   let offset = 0, size = 0;
+  const uploads = [], reports = [];
+  contents.ipc.handle('devkit:save-text', async (_event, payload) => {
+    reports.push(payload);
+    return { data: '已取消保存' };
+  });
   contents.ipc.handle('devkit:collab', async (_event, module, action, payload) => {
     if (module !== 'transfer') throw Error(module);
     if (action === 'list') return { data: { version: String(entries.length), items: payload.version === String(entries.length) ? undefined : entries } };
+    if (action === 'begin' && payload.name !== 'report.bin') {
+      uploads.push(payload.name);
+      if (uploads.length === 2) return { error: '模拟断线' };
+      return { data: { id: 'complete-' + uploads.length, complete: true, expires } };
+    }
+    if (action === 'send') {
+      uploads.push(payload.text);
+      return { data: { id: 'text', expires } };
+    }
     if (action === 'begin') { size = payload.size; return { data: { id: 'upload', binary: true, offset } }; }
     if (action === 'part') {
       assert.equal(payload.offset, offset);
@@ -132,6 +151,21 @@ module.exports = async function checkPerformance(window, { openWorkspace, js, re
     await setField(0, 'auto');
     await setField(1, '100');
     await wait('!document.querySelector(".ng-scope[data-dirty=true]")');
+    await click('.ng-preview');
+    await click('.ng-review-modal[open] footer .text-button');
+    await wait('document.querySelector(".ng-review-export[open] input[value=summary]")?.checked');
+    assert.ok(await js('document.querySelector(".ng-review-export input[value=diff]").disabled'));
+    await click('.ng-review-export input[value=full]');
+    assert.ok(await js('document.querySelector(".ng-review-export footer .run-button").disabled'));
+    await click('.ng-review-export input[value=summary]');
+    assert.ok(await js('document.querySelector(".ng-review-export .pc-modal-body").scrollWidth <= document.querySelector(".ng-review-export .pc-modal-body").clientWidth + 1'));
+    await click('.ng-review-export footer .run-button');
+    await wait('document.querySelector(".ng-review-modal[open] .ng-export")?.textContent === "已取消保存"');
+    assert.equal(reports.length, 1);
+    assert.equal(JSON.parse(reports[0].text).范围, '影响摘要');
+    assert.doesNotMatch(reports[0].text, /worker_processes|fixture|original/);
+    await click('.ng-review-modal footer .secondary-button');
+    await wait('!document.querySelector(".ng-review-modal")');
 
     await resize(1340);
     await click('[data-instance-id="ng-0"] .ng-instance-select');
@@ -159,6 +193,27 @@ module.exports = async function checkPerformance(window, { openWorkspace, js, re
     await wait('document.querySelector(".collab-inbox .collab-count")?.textContent === "250" && document.querySelectorAll(".collab-inbox article").length === 10 && !document.querySelector(".transfer-queue [role=status]")');
     await resize(390);
     assert.ok(await js('document.querySelector(".collab-inbox").scrollWidth <= document.querySelector(".collab-inbox").clientWidth+1'));
+    await click('.transfer-switch button:nth-child(2)');
+    await js(`{
+      const dt = new DataTransfer();
+      for (const name of ['a.zip','b.zip','c.zip']) dt.items.add(new File([name],name));
+      const input = document.querySelector(".collab-compose input[type=file]");
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", {bubbles:true}));
+      const note = document.querySelector(".collab-compose textarea");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(note, "验收说明");
+      note.dispatchEvent(new Event("input",{bubbles:true}));
+    }`);
+    await click('.collab-compose .primary-button');
+    await wait('document.querySelector(".collab-pending small button")?.textContent === "仅重试此文件"');
+    assert.deepEqual(uploads, ['a.zip', 'b.zip']);
+    await click('.collab-pending small button');
+    await wait('document.querySelector(".collab-compose .primary-button")?.textContent.includes("继续剩余 2 项")');
+    assert.deepEqual(uploads, ['a.zip', 'b.zip', 'b.zip']);
+    assert.equal(await js('document.querySelector(".collab-compose textarea").value'), '验收说明');
+    await click('.collab-compose .primary-button');
+    await wait('!document.querySelector(".collab-pending") && !document.querySelector(".collab-compose textarea").value');
+    assert.deepEqual(uploads, ['a.zip', 'b.zip', 'b.zip', 'c.zip', '验收说明']);
     await require('./navigation-helpers.cjs')(window).openSettings();
     console.log('Resumed Nginx inventory, preserved 101 fields and transferred into a 249-entry inbox.');
   } finally {
@@ -166,5 +221,6 @@ module.exports = async function checkPerformance(window, { openWorkspace, js, re
     await js('if(window.originalWorker)window.Worker=window.originalWorker;if(window.originalIso)Date.prototype.toISOString=window.originalIso;delete window.originalWorker;delete window.originalIso;delete window.rowRenders;delete window.replies');
     contents.ipc.removeHandler('devkit:nginx');
     contents.ipc.removeHandler('devkit:collab');
+    contents.ipc.removeHandler('devkit:save-text');
   }
 };

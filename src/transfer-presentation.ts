@@ -55,3 +55,10 @@ export const transferMethodText = (direct: boolean, hours: number) => {
     ? '双方需在线，文件不写入主机。关闭发送页或 ' + duration + ' 后失效。'
     : '无需同时在线，文件在主机暂存 ' + duration + '，到期自动移除。';
 };
+
+// A retry is tied to the failed queue head. A stale row must never fall back to sending everything.
+export function transferBatch(files: File[], text: string, direct: boolean, only?: File) {
+  const selected = only ? (files[0] === only ? [only] : []) : files;
+  const sendText = !only && !direct && !!text.trim();
+  return { files: selected, sendText, total: selected.length + Number(sendText) };
+}

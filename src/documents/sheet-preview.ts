@@ -1,4 +1,5 @@
 import { parseCsv } from '../practical';
+import { safeFilename } from '../files';
 import type { Options } from '../tools';
 
 export type RowLines = { first: number; last: number };
@@ -15,6 +16,17 @@ export function delimitedRows(source: string, options: Options, output = false) 
 
 export function selectedColumns(columns: string | undefined, available: string[]) {
   return columns?.trim() ? [...new Set(columns.split(',').map((x) => x.trim()))] : available;
+}
+export function exportSelection(options: Options, available: string[]) {
+  const review = options.columnsReview === 'required';
+  const columns = review ? [] : selectedColumns(options.columns, available);
+  const known = new Set(available);
+  const missing = available.length ? columns.filter(name => !known.has(name)) : [];
+  return { columns, missing, review, blocked: review || missing.length > 0 };
+}
+export function sheetFilename(options: Options, source?: string) {
+  const base = source?.split(/[\\/]/).pop()?.replace(/\.[^.]*$/, '') || 'devkit-json-csv';
+  return safeFilename(base + (options.delimiter === 'tab' ? '.tsv' : '.csv'));
 }
 
 export function reorderColumns(keys: string[], from: number, to: number) {

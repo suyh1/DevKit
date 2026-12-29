@@ -302,7 +302,7 @@ const TransferInbox = memo(function TransferInbox({
                 <span title={item.sender}>{item.sender}</span>
                 {item.kind === 'file' && <span>{item.direct ? '在线直传' : '主机暂存'}</span>}
                 {item.kind === 'file' && ['.', '..'].includes(item.name!) && <span>另存为 download</span>}
-                {item.direct && quickLink && <small className="transfer-capability">{directDestination(item.size)}</small>}
+                {item.direct && !window.devkitCollab && <small className="transfer-capability">{directDestination(item.size)}</small>}
               </div>
             </div>
           );
