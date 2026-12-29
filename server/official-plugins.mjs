@@ -396,15 +396,14 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
     records.delete(id);
   }
   function state(plugin, writing = false, preload) {
-    try { return groupCommit.read(plugin.id, info=>readMarker(plugin,info,writing,preload)); }
+    try { return groupCommit.read(plugin.id, (info,fd)=>readMarker(plugin,info,fd,writing,preload)); }
     catch (error) {
       if (writing) throw error;
       return {status:'incompatible'};
     }
   }
-  function readMarker(plugin, info, writing, preload) {
+  function readMarker(plugin, info, fd, writing, preload) {
     try {
-      const file = marker(plugin.id);
       if (!info) return null;
       if (!info.isFile()) {
         if (writing) throw new Error('插件安装记录不是普通文件。');
@@ -414,7 +413,7 @@ export function createOfficialPluginStore({ directory, catalogFile, devPackages,
       const prior = records.get(plugin.id);
       if (prior?.key === key) return prior.data;
       if (preload && preload.key !== key) return null;
-      let data = JSON.parse(preload?.text ?? readFileSync(file, 'utf8'));
+      let data = JSON.parse(preload?.text ?? readFileSync(fd, 'utf8'));
       const status = ['enabled', 'disabled'].includes(data?.status) ? data.status : 'incompatible';
       // Version evidence and the preference may fail independently. A missing
       // preference still prevents discovery or activation through this record.

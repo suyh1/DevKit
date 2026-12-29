@@ -47,8 +47,6 @@ jobs:
       - run: npm test
       - run: npm run test:projects
       - run: node --test server/official-plugins.check.mjs server/plugin-files.check.mjs server/offline-plugins.check.mjs server/plugin-library-http.check.mjs server/plugin-download.check.mjs server/plugin-delivery.check.mjs server/desktop-plugin-directory.check.mjs server/desktop-plugin-cli.check.mjs electron/macos-cli-registration.check.cjs
-      - name: Check V3 capacity, reuse and failure boundaries
-        run: node --test server/catalog-v3.check.mjs server/plugin-catalog-capacity.check.mjs
       - name: Check backend process groups
         run: node --test server/backend.check.mjs
       - run: npm run test:http

@@ -747,12 +747,24 @@ test('a rejected marker is rechecked after an equal-size repair in one filesyste
   // and verification intact and restore the named import before yielding.
   const stub = t.mock.method(fs, 'lstatSync', (name, options) =>
     name === file && options?.bigint ? fixed : stat(name, options));
+  // The pinned descriptor and the path see the same filesystem clock.
+  // Keep inode, link count, length and all other file attributes real.
+  const fstat = fs.fstatSync;
+  const clock = t.mock.method(fs,'fstatSync',(fd,options)=>{
+    const current=fstat(fd,options);
+    if (current.dev===fixed.dev && current.ino===fixed.ino) {
+      current.ctimeNs=fixed.ctimeNs;
+      current.mtimeNs=fixed.mtimeNs;
+    }
+    return current;
+  });
   try {
     syncBuiltinESMExports();
     assert.equal(host.runtime().revisions[id], undefined);
     fs.writeFileSync(file, original);
     assert.equal(host.runtime().revisions[id], sha256);
   } finally {
+    clock.mock.restore();
     stub.mock.restore();
     syncBuiltinESMExports();
   }

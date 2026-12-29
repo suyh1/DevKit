@@ -18,9 +18,10 @@ function check(ok) {
   if (!ok) throw Error('插件组安装记录不完整或已发生变化，请检查后重试。');
 }
 
+const readFlags=constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 function readText(file,info,limit) {
   check(info?.isFile() && info.nlink===1n && info.size>0 && info.size<=limit);
-  const fd=openSync(file,constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  const fd=openSync(file,readFlags);
   try {
     check(same(info,fstatSync(fd,{bigint:true})));
     const bytes=Buffer.alloc(Number(info.size));
@@ -89,9 +90,25 @@ export function createGroupCommit(directory) {
       const info=normal && stat(file);
       const old=pending()?.old.get(id);
       if (old || !normal) return old?.data;
-      if (info) check(info.isFile() && info.nlink===1n && info.size<=markerLimit);
-      const value=normal(info);
-      if (same(info,stat(file))) return value;
+      if (!info) {
+        const value=normal(info);
+        if (!stat(file)) return value;
+        continue;
+      }
+      check(info.isFile() && info.nlink===1n && info.size<=markerLimit);
+      // Pin the original inode across the callback. A rapid replace and
+      // rollback can otherwise reuse its number within one timestamp tick.
+      let fd;
+      try {
+        try { fd=openSync(file,readFlags); }
+        catch (error) {
+          if (error.code==='ENOENT') continue;
+          throw error;
+        }
+        if (!same(info,fstatSync(fd,{bigint:true}))) continue;
+        const value=normal(info,fd);
+        if (same(info,stat(file)) && same(info,fstatSync(fd,{bigint:true}))) return value;
+      } finally { if (fd!==undefined) closeSync(fd); }
     }
     throw Error('插件安装记录正在变化，请重试。');
   }

@@ -159,3 +159,30 @@ test('revalidate a normal read if a writer rolls back while the callback is runn
   assert.deepEqual(record,previous);
   assert.equal(calls,2);
 });
+
+test('a marker read stays on the original descriptor through replacement and rollback',async t=>{
+  const {file,reader}=await setup(t);
+  let calls=0;
+  const record=reader.read('first',(_info,fd)=>{
+    assert.equal(typeof fd,'number');
+    calls++;
+    if (calls===1) {
+      writeFileSync(file('tmp'),after);
+      renameSync(file('tmp'),file('first'));
+      assert.equal(readFileSync(file('first'),'utf8'),after);
+      assert.equal(readFileSync(fd,'utf8'),before);
+      writeFileSync(file('tmp'),before);
+      renameSync(file('tmp'),file('first'));
+      return upgraded;
+    }
+    return JSON.parse(readFileSync(fd,'utf8'));
+  });
+  assert.deepEqual(record,previous);
+  assert.equal(calls,2);
+  let descriptor;
+  assert.throws(()=>reader.read('first',(_info,fd)=>{
+    descriptor=fd;
+    throw Error('interrupted marker read');
+  }),/interrupted marker read/);
+  assert.throws(()=>readFileSync(descriptor,'utf8'),{code:'EBADF'});
+});
