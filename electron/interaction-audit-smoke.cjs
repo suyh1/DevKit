@@ -22,7 +22,8 @@ async function verifyResultCopy({ clipboard, js, wait, pane }, id, expected, sel
   await clipboard.writeText(marker);
   await waitForText(marker, 'clipboard test marker');
   await js(`document.querySelector('${pane} ${selector}').click()`);
-  await wait(`document.querySelector('.app-toast')?.textContent.includes('已复制到剪贴板')`);
+  const receipt = id === 'password' ? '已复制全部 ' + expected.split('\n').length + ' 条密码' : '已复制到剪贴板';
+  await wait(`document.querySelector('.app-toast')?.textContent.includes(${JSON.stringify(receipt)})`);
   await waitForText(expected, 'whole result clipboard');
 }
 
@@ -48,7 +49,7 @@ module.exports = function interactionAudit(window, output) {
     await js(`document.querySelector('.top-actions button[title="保存工作区"]').click()`);
     await wait(`document.querySelector('.save-dialog').open`);
     assert.equal(await js('document.querySelector(".save-dialog .run-button").disabled'), await js('document.querySelector(".snapshot-summary strong").textContent === "0"'));
-    await js(`document.querySelector('.save-dialog .sensitive-toggle input')?.click()`);
+    await js(`document.querySelectorAll('.save-dialog .sensitive-toggle input:enabled:not(:checked)').forEach(box => box.click())`);
     assert.equal(await js('document.querySelector(".save-dialog .run-button").disabled'), false);
     const save = () => js(`{ const button = document.querySelector('.save-dialog .run-button'); button.focus(); button.click(); }`);
     const { saveCase } = require('./smoke-ipc.cjs');

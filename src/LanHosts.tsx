@@ -112,6 +112,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   const dialogProfile=displayHost && isDisplay(displayHost.mode) ? profiles[displayHost.mode] : secondary;
   const RemoteDesktop=useMemo(()=>dialogProfile?.dialog && protocols[dialogProfile.slot] &&
     workspacePlugin<RemoteDesktopProps>(protocols[dialogProfile.slot],dialogProfile.dialog),[dialogProfile,protocols]);
+  const [lastImport, setLastImport] = useState<{ ids: string[]; total: number; only: boolean }>();
   const [filterGroup,setFilterGroup]=useState('');
   const [filterMode,setFilterMode]=useState('');
   const [connectionError,setConnectionError]=useState<{id:string;message:string}>();
@@ -130,7 +131,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   const linked = useWorkspaceResource('lan-hosts'), linkedRow = useRef<HTMLLIElement>(null);
   const linkedExists = hosts.some(host => host.id === linked);
   useEffect(() => {
-    if (active && linked && linkedExists) { setQuery(''); setFilterGroup(''); setFilterMode(''); setExpanded(false); setBrowsing(true); setFocusedHost(linked); setMenu({ id: linked }); }
+    if (active && linked && linkedExists) { setLastImport(undefined); setQuery(''); setFilterGroup(''); setFilterMode(''); setExpanded(false); setBrowsing(true); setFocusedHost(linked); setMenu({ id: linked }); }
   }, [active, linked, linkedExists]);
   useEffect(() => { if (active && linked && focusedHost === linked) linkedRow.current?.scrollIntoView({ block: 'nearest' }); }, [active, linked, focusedHost, query]);
   const connections = useRef<HTMLElement>(null), terminalArea = useRef<HTMLElement>(null);
@@ -323,6 +324,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   // restore the saved profiles without reconnecting to any of them.
   useEffect(() => {
     if (tabs.length !== sessions.length) {
+      feedback('连接方式或权限已变化，已关闭 ' + (sessions.length - tabs.length) + ' 个会话。恢复权限后请重新选择连接。');
       setTabs(tabs);
       setSelected(selected);
       if (!tabs.length) returnToList();
@@ -416,6 +418,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     const saved = savedConnection(next, value, inventoryIndex, original?.id, profiles[value.mode]);
     if (!saved) throw new Error('主机已保存，但无法唯一确认对应的连接。未发起连接，请刷新列表后核对账号与跳板机。');
     closeEditor();
+    setLastImport(undefined);
     if (filterGroup && filterGroup!==saved.group || filterMode && filterMode!==saved.mode || query && !groupLanHosts([saved],query,endpoint).length){
       setQuery('');setFilterGroup('');setFilterMode('');
     }
@@ -428,10 +431,10 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   const directoryOnly = !showSessions || browsing;
   const firstUse = loaded && !hosts.length && !inventoryError;
   const groupChoices=useMemo(()=>[...new Set(hosts.map(item=>item.group).filter((v):v is string=>!!v))].sort((a,b)=>a.localeCompare(b)),[hosts]);
-  const grouped = useMemo(() => groupLanHosts(hosts.filter(item=>(!filterGroup||item.group===filterGroup)&&(!filterMode||item.mode===filterMode)), query, host => protocolName[host.mode] + ' ' + endpoint(host)),
-    [hosts, query, protocolName, profiles,filterGroup,filterMode]);
+  const grouped = useMemo(() => groupLanHosts(lastImport?.only ? hosts.filter(item => lastImport.ids.includes(item.id)) : hosts.filter(item=>(!filterGroup||item.group===filterGroup)&&(!filterMode||item.mode===filterMode)), lastImport?.only ? '' : query, host => protocolName[host.mode] + ' ' + endpoint(host)),
+    [hosts, query, protocolName, profiles,filterGroup,filterMode,lastImport]);
   const activeSessions=new Map(tabs.filter(item=>item.connected).map(item=>[item.host.id,item]));
-  function clearFilters(){setQuery('');setFilterGroup('');setFilterMode('');connections.current?.querySelector<HTMLInputElement>('.lan-search input')?.focus()}
+  function clearFilters(){setLastImport(undefined);setQuery('');setFilterGroup('');setFilterMode('');connections.current?.querySelector<HTMLInputElement>('.lan-search input')?.focus()}
   const statusByHost = useMemo(() => new Map(statuses.map(item => [item.hostId, item])), [statuses]);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const returnToRefresh = useRef(false);
@@ -461,7 +464,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
       <div className="lan-index">
         <button aria-pressed={directoryOnly} onClick={()=>returnToList(focusedHost || currentTab?.host.id)}>主机 {hosts.length}</button>
         <button aria-pressed={!directoryOnly} disabled={!showSessions} onClick={()=>{setBrowsing(false);focusSession()}}>会话 {tabs.length}</button>
-        <select aria-label="主机分组" value={filterGroup} onChange={e=>{setMenu(null);setFilterGroup(e.target.value)}}>
+        <select aria-label="主机分组" disabled={lastImport?.only} value={filterGroup} onChange={e=>{setMenu(null);setFilterGroup(e.target.value)}}>
           <option value="">全部分组</option>
           {groupChoices.map(group=><option key={group} value={group}>{group}</option>)}
           {filterGroup&&!groupChoices.includes(filterGroup)&&<option value={filterGroup}>{filterGroup} · 已移除</option>}
@@ -487,16 +490,25 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
             <div className="lan-heading-actions">{actions}</div>
           </div>
         </div>}
-        {!!hosts.length && <>
+        {!!hosts.length && !lastImport?.only && <>
           <div className="lan-filter-row">
-            <label className="lan-search"><Search size={16} /><TextInput embedded aria-label="搜索主机" placeholder="主机名或地址" title="按名称、协议、地址或标签搜索" value={query} onChange={event=>{setMenu(null);setQuery(event.target.value)}}/></label>
-            <select aria-label="协议筛选" value={filterMode} onChange={e=>{setMenu(null);setFilterMode(e.target.value)}}>
+            <label className="lan-search"><Search size={16} /><TextInput embedded aria-label="搜索主机" disabled={lastImport?.only} placeholder="主机名或地址" title="按名称、协议、地址或标签搜索" value={query} onChange={event=>{setMenu(null);setQuery(event.target.value)}}/></label>
+            <select aria-label="协议筛选" disabled={lastImport?.only} value={filterMode} onChange={e=>{setMenu(null);setFilterMode(e.target.value)}}>
               <option value="">协议</option>
               {modes.map(id=><option key={id} value={id}>{protocolName[id]}</option>)}
             </select>
-            {(filterMode||filterGroup||query) && <button className="icon-button" aria-label="重置主机筛选" title="清空关键词、协议和分组" onClick={clearFilters}><X size={16}/></button>}
+            {!lastImport?.only && (filterMode||filterGroup||query) && <button className="icon-button" aria-label="重置主机筛选" title="清空关键词、协议和分组" onClick={clearFilters}><X size={16}/></button>}
           </div>
         </>}
+        {lastImport && <div className="lan-note" role="status">
+          已导入 {lastImport.ids.length} 条，跳过或未选择 {lastImport.total - lastImport.ids.length} 条。
+          {!!lastImport.ids.length && <button type="button" className="text-button" onClick={() => {
+            setMenu(null);
+            setLastImport({ ...lastImport, only: !lastImport.only });
+            if (!lastImport.only) focusHost(lastImport.ids[0]);
+          }}>{lastImport.only ? '恢复原筛选' : '只看本次导入'}</button>}
+          <button type="button" className="text-button" onClick={() => setLastImport(undefined)}>收起并返回列表</button>
+        </div>}
         {linked && loaded && !linkedExists && <p className="pc-notice" role="status">{missingResourceLink('主机')}</p>}
         {inventoryError && <p className="lan-note" role="alert">{inventoryError} <button className="text-button" ref={refreshButton} disabled={busy} onClick={refreshHosts}>重新加载</button></p>}
         {!!hosts.length && !grouped.length && <p className="lan-note" role="status">没有匹配的主机。<button className="text-button" onClick={() => {
@@ -511,7 +523,14 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
             const open = active && menu?.id === host.id;
             const blocked = connectionBlock(host);
             const connected=activeSessions.get(host.id);
-            const launch = () => void task(() => connectProfile(host));
+            const start = () => void task(() => connectProfile(host));
+            const launch = () => {
+              if (busy) return;
+              if (!connected) return start();
+              selectSession(connected.id);
+              setBrowsing(false);
+              focusSession();
+            };
             const protocol=profiles[host.mode]?.kind==='files'?fileSessionLabel(protocolName[host.mode],profiles[host.mode].fields,host.options):protocolName[host.mode];
             const platform=sshProfile && (!portal||allowed('edit'))?({linux:'Linux',win32:'Windows',darwin:'macOS'}[host.platform]):null;
             const showMenu = (x?: number, y?: number) => { setFocusedHost(host.id); setMenu({ id: host.id, x, y }); };
@@ -524,7 +543,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
                 if (event.clientX || event.clientY) showMenu(event.clientX, event.clientY); else showMenu();
               }}>
           <header data-selected={focusedHost === host.id}><button type="button" className="lan-connection-select"
-            aria-current={focusedHost === host.id || undefined} title={blocked || '选择主机或双击连接，更多操作在行末菜单'}
+            aria-current={focusedHost === host.id || undefined} title={connected ? '双击或按回车返回已连接的会话' : blocked || '选择主机或双击连接，更多操作在行末菜单'}
             onClick={event => { setFocusedHost(host.id); if (event.detail === 0) launch(); }}
             onDoubleClick={launch}
             onKeyDown={event => {
@@ -541,7 +560,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
           <button type="button" className="text-button lan-connect-selected" data-connected={!!connected}
             aria-label={connected?`返回会话 · ${host.name}`:`${launchLabel} · ${host.name}`}
             disabled={busy || !!blocked} title={blocked || (connected?'切换至当前主机会话':launchLabel)}
-            onClick={()=>{if(!connected)return launch();selectSession(connected.id);setBrowsing(false);focusSession();}}>
+            onClick={launch}>
               {connected?'● 已连接':'连接 ›'}</button>
           <button type="button" className="icon-button lan-host-more" aria-label={`管理 ${host.name}`} aria-haspopup="menu" aria-expanded={open}
             onClick={() => open ? setMenu(null) : showMenu()}><Ellipsis size={16} /></button>
@@ -555,7 +574,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
           {!!host.tags?.length && <div className="lan-host-tags">{host.tags.map(tag => <span key={tag}>{tag}</span>)}</div>}
           </div>
           <div className="lan-menu-actions">
-            <button role="menuitem" type="button" disabled={busy || !!blocked} title={blocked || undefined} onClick={launch}><Icon size={14} />{launchLabel}</button>
+            <button role="menuitem" type="button" disabled={busy || !!blocked} title={blocked || undefined} onClick={start}><Icon size={14} />{connected ? '新建另一会话' : launchLabel}</button>
             {allowed('edit') && <div className="lan-profile-actions"><button role="menuitem" className="text-button" disabled={busy} aria-label={`${host.pinned ? '取消置顶' : '置顶'} ${host.name}`} aria-pressed={!!host.pinned} onClick={() => void task(async () => {
               setHosts(await lanRequest<LanHost[]>('save', { ...host, pinned: !host.pinned }));
               focusHost(host.id);
@@ -620,7 +639,9 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
               {tabs.map(tab => <div key={tab.id} className={selected === tab.id ? 'selected' : ''}>
                 <button type="button" role="tab" aria-selected={selected === tab.id} tabIndex={selected === tab.id ? 0 : -1}
                   aria-controls={`lan-tab-${tab.id}`} onClick={() => selectSession(tab.id)}>
-                  <strong>{protocolName[tab.host.mode]}</strong><span title={tab.host.name}>{tab.host.name}</span><small title={endpoint(tab.host)}>{endpoint(tab.host)}</small>
+                  <strong>{protocolName[tab.host.mode]}</strong><span title={tab.host.name}>{tab.host.name}
+                    {tabs.filter(item => item.host.name === tab.host.name).length > 1 && ' · ' +
+                      (tabs.filter(item => item.host.name === tab.host.name).indexOf(tab) + 1)}</span><small title={endpoint(tab.host)}>{endpoint(tab.host)}</small>
                   {tab.connected && <span className="lan-connected-text">已连接</span>}
                 </button>
                 <button type="button" className="icon-button" aria-label={`关闭 ${tab.host.name} 的会话`} onClick={() => closeTab(tab.id)}><X size={14} /></button>
@@ -668,7 +689,12 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
       }, true)}>核对指纹并继续</button>}</footer>
     </Modal>}
     {editing && <HostEditor active={active} protocols={modes} newJump={select => { setError(''); setSelectJump(() => select); }} portal={portal} host={editing === 'new' ? undefined : editing} seed={editing === 'new' ? seed : undefined} hosts={hosts} error={error} busy={busy} close={closeEditor} canConnect={mode => canConnect(mode) && (!portal || !['ssh','sftp'].includes(mode) || (allowed('edit') && allowed('diagnose')))} save={(value, connect) => void task(() => saveProfile(value, connect), true)} />}
-    {importing && <LanHostImport protocols={modes} close={() => setImporting(false)} onImport={updated => { setHosts(updated); setImporting(false); setNotice('所选主机连接已导入。'); }} />}
+    {importing && <LanHostImport protocols={modes} close={() => setImporting(false)} onImport={(updated, ids, total) => {
+      setHosts(updated);
+      setImporting(false);
+      setLastImport(ids ? { ids, total, only: false } : undefined);
+      if (!ids) setNotice('导入已处理。主机未返回新增清单，请在列表中核对。', 'info');
+    }} />}
     {editing && selectJump && <HostEditor active={active} protocols={modes} portal={portal} hosts={hosts} busy={busy} error={error}
       close={() => { setSelectJump(null); setError(''); }}
       save={value => void task(async () => {

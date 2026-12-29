@@ -225,8 +225,8 @@ export function DocumentFrame({
           </div>
         </div>
         {description}
-        {task.status === 'stale' && !hidePrevious && (
-          <div className="rp-line stale-banner">输入或配置已更改，请重新处理。</div>
+        {(task.status === 'stale' || (!ready && !busy && !!task.output)) && !hidePrevious && (
+          <div className="rp-line stale-banner">{task.output ? '上次结果' + (task.outputOrigin ? ' · ' + task.outputOrigin : '') : '输入或配置已更改'}，请重新处理。</div>
         )}
         {task.error && !inlineError && (
           <div className="task-error" role="alert">

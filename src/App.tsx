@@ -1,3 +1,4 @@
+import { overviewFileDraft } from './overview-input';
 import { FileInput, Library, Pin } from 'lucide-react';
 import { oneTimeSeed, type InputSeed } from './useInputSeed';
 import PluginWorkspaces from './PluginWorkspaces';
@@ -48,6 +49,7 @@ import SharedWorkspaceOrder from './SharedWorkspaceOrder';
 import { normalizeSharedModuleOrder, workspaceModules } from './catalog';
 import type { ServiceDraft } from './detection';
 import type { WorkspaceModuleId } from './catalog';
+import ResumeChoice from './ResumeChoice';
 import CommandPalette from './CommandPalette';
 import { openWorkspaceLink, parseWorkspaceLink } from './workspace-links';
 import CategoryNavigation from './CategoryNavigation';
@@ -62,7 +64,8 @@ import { disableLayout, LayoutRecovery } from './AppearanceExtensions';
 import type { Preferences, Task } from './workbench';
 import { saveText } from './files';
 import { version as appVersion } from '../package.json';
-import { ConfirmationProvider, useBeforeUnload, useUnsavedTabLabels } from './Confirmation';
+import { CloseChoice } from './DesktopClose';
+import { ConfirmationProvider, useConfirmation, useBeforeUnload, useUnsavedTabLabels } from './Confirmation';
 import { DisplayModeProvider } from './DisplayMode';
 import { modShortcut } from './platform-keys';
 
@@ -103,9 +106,10 @@ function ReadyApp() {
       return next === current ? previous : savedPreferences(next);
     });
   }, []);
-  return <DisplayModeProvider mode={preferences.displayMode}><ConfirmationProvider><SharingProvider><Workbench preferences={preferences} setPreferences={setPreferences} /></SharingProvider></ConfirmationProvider></DisplayModeProvider>;
+  return <DisplayModeProvider mode={preferences.displayMode}><ConfirmationProvider CloseChoice={CloseChoice}><SharingProvider><Workbench preferences={preferences} setPreferences={setPreferences} /></SharingProvider></ConfirmationProvider></DisplayModeProvider>;
 }
 function Workbench({ preferences, setPreferences }: { preferences: Preferences; setPreferences: React.Dispatch<React.SetStateAction<Preferences>> }) {
+  const ask = useConfirmation();
   const plugins = useOfficialPlugins();
   const layout = useLayout();
   const catalog = useActiveCatalog();
@@ -207,10 +211,16 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const availableTask = (task:Task) => hasTool(task.toolId) && sameTaskProvider(task);
   const availableTasks = useMemo(() => tasks.filter(availableTask), [tasks, hasTool, plugins.registry]);
   const visibleFavorites = useMemo(() => favorites.filter(hasTool), [favorites, hasTool]);
+  const missingFavorites = useMemo(() => plugins.plugins.flatMap(plugin => {
+    if (plugin.status === 'enabled' || !plugin.publisher || !plugin.logicalId) return [];
+    const prefix = plugin.publisher + '/' + plugin.logicalId + '/tools/';
+    const count = favoriteKeys.filter(key => key.startsWith(prefix) && !hasTool(entryRoute(key))).length;
+    return count ? [{ id: plugin.id, name: plugin.name, count, installed: plugin.status === 'disabled' }] : [];
+  }), [plugins.plugins, favoriteKeys, hasTool]);
   const visibleRecent = useMemo(() => recent.map(entryRoute).filter(hasTool), [recent, hasTool]);
   const pinnedShared = useMemo(() => preferences.pinnedSharedModules.filter(hasWorkspace), [preferences.pinnedSharedModules, hasWorkspace]);
   const toolIndex = useMemo(() => new Map(tools.map(tool => [tool.id, tool])), [tools, plugins.registry]);
-  const drafts = usePausedTasks(tasks, availableTasks, toolIndex, plugins.registry.tools, plugins.plugins);
+  const drafts = usePausedTasks(tasks, availableTasks, toolIndex, plugins.registry.tools, plugins.plugins, fileDrafts.current);
   const visibleTasks = availableTasks.filter(task => !drafts.paused.has(task.id));
   const activeDraft = activeId ? drafts.paused.get(activeId) : undefined;
   const activeTask = visibleTasks.find(task => task.id === activeId);
@@ -296,6 +306,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
     setActiveId(id);
     navigate('task');
   }
+  const [chooseDraft,setChooseDraft]=useState<{toolId:ToolId;options?:Options}>();
   const pendingResume = useRef<string | null>(null);
   function resumeFromOverview(id: string) {
     pendingResume.current = id;
@@ -309,8 +320,13 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   }, [page, activeId]);
   function openTool(toolId: ToolId, fresh = false, input?: string, options?: Options, origin?: Pick<Task, 'fileName' | 'encoding' | 'source' | 'originFile' | 'sensitiveOrigin'>) {
     if (!hasTool(toolId)) return;
-    const existing = fresh ? undefined : tasksRef.current.find(task =>
+    const matches = fresh || input !== undefined ? [] : tasksRef.current.filter(task =>
       availableTask(task) && task.toolId === toolId && (!options || Object.entries(options).every(([key, value]) => task.options[key] === value)));
+    const existing = matches.length === 1 ? matches[0] : undefined;
+    if (matches.length > 1) {
+      setChooseDraft({toolId, options});
+      return;
+    }
     let openedId = existing?.id;
     if (existing) focusTask(existing.id);
     else {
@@ -336,8 +352,10 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
   const openDetection: OpenDetection = (match, file, archives) => {
     if (!catalog.accepts(match)) return;
     if (match.kind === 'tool') {
+      const opener = document.activeElement;
       const openedId = openTool(match.id, true, match.input, match.options, match.input !== undefined ? file : undefined);
-      if (openedId && archives) fileDrafts.current.set(openedId, { file: archives[0], right: archives[1] });
+      if (openedId && opener instanceof HTMLButtonElement && opener.closest('.smart-open')) libraryOrigins.current.set(openedId,opener);
+      if (openedId && archives) fileDrafts.current.set(openedId, overviewFileDraft(archives));
       return;
     }
     if (match.httpDraft) setHttpInitial(match.httpDraft);
@@ -485,18 +503,28 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       else setWorkspaceError(message);
     }
     try {
-      if (/\.zip$/i.test(file.name)) throw new Error('工作区需要 JSON 文件。配置备份 ZIP 请在「配置与备份」中恢复。');
+      if (/\.(?:zip|dkcfg)$/i.test(file.name)) throw new Error('工作区需要 JSON 文件。配置备份请在「配置文件」中选择备份文件。');
       if (file.size > workspaceFileByteLimit) throw new Error('工作区文件超过大小限制。');
-      const restored = importWorkspace(await file.text());
+      const content=await file.text();
+      if (/^\s*\{/.test(content) && content.includes('devkit-preferences') && JSON.parse(content)?.format==='devkit-preferences')
+        throw new Error('这是设置文件。请到偏好设置的「数据与偏好」中导入，现有任务未改变。');
+      const restored = importWorkspace(content);
       if (!restored.tasks.length) { reportError('工作区没有可恢复的文本任务。'); return; }
+      const waiting = restored.tasks.filter(task => !availableTask(task)).length;
+      const review = restored.tasks.filter(task => task.toolId === 'json-csv' && task.options.columnsReview === 'required').length;
+      if((waiting || review) && !await ask({
+        title:'核对后追加工作区任务',context:file.name,
+        detail:<><p>当前任务全部保留。将追加 {restored.tasks.length} 个任务，导入的结果需要重新处理。</p>
+          {!!waiting && <p>{waiting} 个任务的原插件不可用，暂时只读。</p>}
+          {!!review && <p>{review} 个 CSV 任务缺少列选择，需重新选列才能运行或导出。</p>}</>,
+        primary:true,confirm:'追加任务',cancel:'取消',
+      })) return;
       setTasks(current => [...current, ...restored.tasks.map(task => ({ ...task, saved: true }))]);
       const preferred = restored.tasks[restored.active];
       const target = availableTask(preferred) ? preferred : restored.tasks.find(availableTask);
       setRecent(current => [...new Set([...restored.tasks.map(task => toolAddress(task.toolId)), ...current])]);
       if (target) focusTask(target.id, target);
       else navigate('home');
-      const waiting = restored.tasks.filter(task => !availableTask(task)).length;
-      const review = restored.tasks.filter(task => task.toolId === 'json-csv' && task.options.columnsReview === 'required').length;
       notice(['已恢复 ' + restored.tasks.length + ' 个任务。',
         waiting ? '其中 ' + waiting + ' 个任务需启用原插件。' : '',
         review ? review + ' 个转换任务需要重新选列。' : '',
@@ -583,7 +611,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       }
       if (document.querySelector("dialog[open]")) return;
       if (event.target instanceof Element && event.target.closest('[data-local-run]')) return;
-      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && execute.current) {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && execute.current) {
         event.preventDefault();
         if (!document.querySelector('.task-pane:not([hidden]) [data-block-run="true"]')) execute.current();
       }
@@ -762,7 +790,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       <ProjectReturn page={page} />
       <MotionPresence kind="panel" present={openTabs.length > 0}>{openTabs.length > 0 && <div className="task-strip">
         <button className={`home-tab ${!currentSharedId && page !== 'task' && page !== 'plugins' ? 'selected' : ''}`} onClick={() => navigate('home')} title="工作台总览" aria-label="工作台总览"><LayoutGrid size={16} /></button>
-        <WorkspaceTabs showCount={reading} countInStatus={showCounter && !reading} items={openTabs} active={selectedTab} label="已打开的任务与共享栏目"
+        <WorkspaceTabs showCount={reading || visibleTasks.length > 3} countInStatus={showCounter && !reading} items={openTabs} active={selectedTab} label="已打开的任务与共享栏目"
           onEmpty={() => navigate('home')} fallbackFocus={() => document.querySelector('.breadcrumb .icon-button')} />
         <ActionPopover className="task-create" triggerClassName="icon-button" label="新建任务" trigger={<Plus size={16} />}>
           <button type="button" onClick={() => chooseTask(false)}>打开工具<small>已打开时回到原任务</small></button>
@@ -771,7 +799,7 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       </div>}</MotionPresence>
       <div className="workspace-stage">
         {window.devkitPlugins && <WorkspacePane data-motion-page className="workspace official-plugin-page" hidden={page !== 'plugins'} aria-label="官方插件">
-          <OfficialPluginManager taskCounts={drafts.impact} active={page === 'plugins'} target={pluginVisit.target} view={pluginVisit.view} intent={pluginVisit.intent}
+          <OfficialPluginManager taskCounts={drafts.impact} taskImpacts={drafts.details} active={page === 'plugins'} target={pluginVisit.target} view={pluginVisit.view} intent={pluginVisit.intent}
             onTryTheme={key=>{
               if(failedAppearance || !themeStyle(key)){notice('当前无法试用，请检查主题或恢复外观。','error');return}
               navigate('settings');
@@ -791,18 +819,18 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
         <WorkspacePane idleDeps={[plugins.registry, hostDraft]} id="panel-lan-hosts" data-motion-page hidden={page !== 'lan-hosts'} className="workspace"><LanHosts onNotice={notice} initialDraft={hostDraft} consumeDraft={() => setHostDraft(undefined)} active={page === 'lan-hosts'} onOpenMonitor={id => { setMonitorFocus({ id }); navigate('monitor'); }} /></WorkspacePane>
         <WorkspacePane idleDeps={[plugins.registry, monitorFocus]} id="panel-monitor" data-motion-page hidden={page !== 'monitor'} className="workspace"><MonitorCenter active={page === 'monitor'} focus={monitorFocus} /></WorkspacePane>
         <WorkspacePane idleDeps={[plugins.registry, workspaceSeed]} id="panel-net-diag" data-motion-page hidden={page !== 'net-diag'} className="workspace"><NetDiagWorkspace active={page === 'net-diag'} seed={workspaceSeed?.page === 'net-diag' ? workspaceSeed : undefined} /></WorkspacePane>
-        <WorkspacePane idleDeps={[plugins.registry, overviewMode]} data-motion-page hidden={!currentOverview} className="workspace overview-workspace"><Overview activity={activity.current} pausedTasks={[...drafts.paused.values()]} unavailableFavorites={favorites.length - visibleFavorites.length} onClearRecent={() => setRecent([])} onDetect={openDetection} mode={overviewMode} onScreen={setHomeScreen} onMode={mode => navigate(mode, false, 'library')} onDirectory={openDirectory} homeVisit={homeVisit} onBrowse={() => navigate('home', false, 'library')} onChoose={(id, fresh, trigger, options) => {
+        <WorkspacePane idleDeps={[plugins.registry, overviewMode]} data-motion-page hidden={!currentOverview} className="workspace overview-workspace"><Overview missingFavorites={missingFavorites} activity={activity.current} pausedTasks={[...drafts.paused.values()]} unavailableFavorites={favorites.length - visibleFavorites.length} onClearRecent={() => setRecent([])} onDetect={openDetection} mode={overviewMode} onScreen={setHomeScreen} onMode={mode => navigate(mode, false, 'library')} onDirectory={openDirectory} homeVisit={homeVisit} onBrowse={() => navigate('home', false, 'library')} onChoose={(id, fresh, trigger, options) => {
           const openedId = openTool(id, fresh, undefined, options);
           if (openedId && trigger) {
             const openCard = trigger.closest('.tool-card')?.querySelector<HTMLButtonElement>('.tool-card-open');
             libraryOrigins.current.set(openedId, openCard ?? trigger);
           }
         }} favorites={visibleFavorites} onFavorite={toggleFavorite} recent={visibleRecent} tasks={visibleTasks} onResume={resumeFromOverview} sharedModules={sharedModules} pinnedShared={pinnedShared} onOpenWorkspace={navigate} activeId={activeId} library={preferences.library} onLibrary={library => setPreferences(current => ({ ...current, library }))} /></WorkspacePane>
-        <WorkspacePane idleDeps={[trial, preferences, plugins.registry]} data-motion-page hidden={page !== 'settings'} className="workspace"><Settings onPreviewLayout={next => next === 'settings' ? navigate('settings') : navigate('home', false, next)} recentTools={visibleRecent} canSave={canSave} onSave={openSaveDialog} onRestore={() => workspaceFile.current?.click()} performanceVisit={performanceVisit} trial={trial} setTrial={setTrial} preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} onOpenGuide={(opts) => setGuideConfig(opts ?? { tab: 'shared' })} /></WorkspacePane>
+        <WorkspacePane idleDeps={[trial, preferences, plugins.registry]} data-motion-page hidden={page !== 'settings'} className="workspace"><Settings onPreviewLayout={next => next === 'settings' ? navigate('settings') : navigate('home', false, next)} previewText={page === 'settings' && activeTask && !workspaceSensitivity(activeTask) ? activeTask.input.slice(0, 240) : undefined} recentTools={visibleRecent} canSave={canSave} onSave={openSaveDialog} onRestore={() => workspaceFile.current?.click()} performanceVisit={performanceVisit} trial={trial} setTrial={setTrial} preferences={preferences} onChange={setPreferences} favorites={favorites} onFavorites={setFavorites} onNotice={notice} onOpenGuide={(opts) => setGuideConfig(opts ?? { tab: 'shared' })} /></WorkspacePane>
         {[...drafts.paused.values()].map(entry => <WorkspacePane key={'paused-' + entry.task.id} data-motion-page
           className="workspace task-pane paused-task-pane" id={'task-' + entry.task.id} role="tabpanel"
           aria-labelledby={'tab-' + entry.task.id} hidden={page !== 'task' || activeId !== entry.task.id}>
-          <PausedTaskView entry={entry} notify={notice} resume={() => focusTask(entry.task.id)}/>
+          <PausedTaskView active={page === 'task' && activeId === entry.task.id} entry={entry} notify={notice} resume={() => focusTask(entry.task.id)}/>
         </WorkspacePane>)}
         {visibleTasks.map(task => { const CustomWorkbench = toolClient(task.toolId)?.Workbench; const tool = toolIndex.get(task.toolId)!, Icon = toolIcons[task.toolId]; const opener = libraryOrigins.current.get(task.id);
           const inlineControls = clientHeading(task.toolId) || reportTools.has(task.toolId) || documentTools.has(task.toolId) || isColorTool(task.toolId)
@@ -833,7 +861,12 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
             onOpen={local => {
               const route = siblingTool(plugins.registry.tools, task.toolId, local);
               if (route && availableTask(task)) openTool(route);
-            }} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft => { fileDrafts.current.set(task.id, draft); }} /> : isColorTool(task.toolId) ? <ColorWorkbench headingActions={toolActions} mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : task.toolId === 'screen-capture' ? <CaptureWorkbench taskId={task.id} guards={captureGuards.current} reportCapture={reportCapture} headingActions={toolActions} initialImage={imageInputs.current.get(task.id)} scroll={task.options.mode==='scroll'} onNotice={notice} sendImage={sendImage} /> : CustomWorkbench ? <CustomWorkbench relatedWorkspaces={siblingWorkspaces(workspaceRoutes, task.toolId, () => liveWorkspaceRoutes.current)} headingActions={toolActions} initialImage={imageInputs.current.get(task.id)} task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : task.toolId === 'css-motion-shadow' ? <MotionShadowWorkbench headingActions={toolActions} task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} headingActions={toolActions} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft=>{fileDrafts.current.set(task.id,draft)}} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace headingActions={toolActions} cursor={task.provider ? drafts.cursor(task.id) : undefined} onMaximize={reportMaximized} onDebug={config => { setHttpInitial({ config, name: '从代码生成器导入' }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options, transferOrigin(task))} />}</WorkspacePane>; })}
+            }} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft => { fileDrafts.current.set(task.id, draft); }} /> : isColorTool(task.toolId) ? <ColorWorkbench headingActions={toolActions} mode={task.toolId} primary={sharedColor} onPrimary={setSharedColor} favorites={colorFavorites} onFavorites={setColorFavorites} /> : task.toolId === 'screen-capture' ? <CaptureWorkbench taskId={task.id} guards={captureGuards.current} reportCapture={reportCapture} headingActions={toolActions} initialImage={imageInputs.current.get(task.id)} scroll={task.options.mode==='scroll'} onNotice={notice} sendImage={sendImage} /> : CustomWorkbench ? <CustomWorkbench relatedWorkspaces={siblingWorkspaces(workspaceRoutes, task.toolId, () => liveWorkspaceRoutes.current)} headingActions={toolActions} initialImage={imageInputs.current.get(task.id)}
+              initialDraft={fileDrafts.current.get(task.id)} onDraft={({file,right})=>{
+                if (!tasksRef.current.some(item => item.id === task.id)) return;
+                fileDrafts.current.set(task.id, { file, right });
+                if ((file || right) && !task.fileOnly) patch(task.id, { fileOnly: true });
+              }} task={task} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} /> : task.toolId === 'css-motion-shadow' ? <MotionShadowWorkbench headingActions={toolActions} task={task} onEdit={values => edit(task.id, values)} onNotice={notice} /> : ['qr-code', 'css-flex'].includes(task.toolId) ? <VisualWorkbench task={task} headingActions={toolActions} initialDraft={fileDrafts.current.get(task.id)} onDraft={draft=>{fileDrafts.current.set(task.id,draft)}} onEdit={values => edit(task.id, values)} onNotice={notice} /> : <ToolWorkspace headingActions={toolActions} cursor={task.provider ? drafts.cursor(task.id) : undefined} onMaximize={reportMaximized} onDebug={config => { setHttpInitial({ config, name: '从代码生成器导入' }); navigate('http'); }} task={task} preferences={preferences} onEdit={values => edit(task.id, values)} onRun={() => run(task.id)} onCancel={() => cancel(task.id)} onNotice={notice} onSend={(toolId, text, options) => openTool(toolId, true, text, options, transferOrigin(task))} />}</WorkspacePane>; })}
       </div>
       <footer className="app-statusbar">
         <RunningTasks running={runningTasks} tabs={taskTabs} selected={selectedTab} jump={jumpToTab}
@@ -895,7 +928,14 @@ function Workbench({ preferences, setPreferences }: { preferences: Preferences; 
       </Suspense>
     )}
     <div className="paused-task-notice" role="status" aria-atomic="true">{drafts.announcement}</div>
-    <CommandPalette tasks={freshSearch ? [] : visibleTasks} onResume={focusTask} open={!!searchOpen} resumeQuery={searchOpen === 'resume'} onClose={() => { setSearchOpen(false); setFreshSearch(false); }} onChoose={(id, fresh, options) => openTool(id, freshSearch || fresh, undefined, options)} favorites={visibleFavorites} recent={visibleRecent} pages={freshSearch ? [] : sharedModules.map(item => item.id)} />
+    {chooseDraft && <ResumeChoice
+      name={toolIndex.get(chooseDraft.toolId)?.name || '工具'}
+      tasks={availableTasks.filter(task=>task.toolId===chooseDraft.toolId && Object.entries(chooseDraft.options??{}).every(([key,value])=>task.options[key]===value))}
+      activity={activity.current}
+      close={()=>setChooseDraft(undefined)}
+      resume={id=>{setChooseDraft(undefined);resumeFromOverview(id)}}
+      fresh={()=>{setChooseDraft(undefined);openTool(chooseDraft.toolId,true,undefined,chooseDraft.options)}}/>}
+    <CommandPalette onDetect={openDetection} activity={activity.current} tasks={freshSearch ? [] : visibleTasks} onResume={focusTask} open={!!searchOpen} resumeQuery={searchOpen === 'resume'} onClose={() => { setSearchOpen(false); setFreshSearch(false); }} onChoose={(id, fresh, options) => openTool(id, freshSearch || fresh, undefined, options)} favorites={visibleFavorites} recent={visibleRecent} pages={freshSearch ? [] : sharedModules.map(item => item.id)} />
     <dialog className="save-dialog motion-native" ref={saveDialog} aria-labelledby="save-title" onCancel={event => { if (savingWorkspace) event.preventDefault(); else setSaveOpen(false); }}>
       <div className="dialog-heading"><h2 id="save-title">保存当前工作区</h2><button className="icon-button" aria-label="关闭保存窗口" disabled={savingWorkspace} onClick={() => setSaveOpen(false)}><X size={17} /></button></div>
       <p><code>devkit-workspace.json</code> · 未加密</p>

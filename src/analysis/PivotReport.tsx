@@ -131,14 +131,14 @@ export default function PivotReport() {
                   )}
                   <button type="button" className="text-button" onClick={() => copy(report)}>
                     <Copy size={14} />
-                    复制表格
+                    复制全部 {results.rows.length} 组
                   </button>
                 </>
               }
               footer={
                 <>
                   {pager}
-                  <span>合计与导出包含全部分组</span>
+                  <span>当前匹配 {ordered.length} 组 · 合计与导出包含全部 {results.rows.length} 组</span>
                   <div className="rp-end">
                     <ExportReport />
                   </div>
@@ -190,7 +190,7 @@ export default function PivotReport() {
                   </tbody>
                   <tfoot>
                     <tr>
-                      <th colSpan={results.keys.length}>合计</th>
+                      <th colSpan={results.keys.length}>全部 {results.rows.length} 组合计</th>
                       {!count && <td data-number="true">{data.rows.length}</td>}
                       <td data-number="true">{results.finalValue}</td>
                       <td data-number="true">{results.denominator ? '100.00%' : '—'}</td>

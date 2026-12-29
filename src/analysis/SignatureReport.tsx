@@ -22,6 +22,9 @@ export default function SignatureReport({ file, report, save, copy, filename }: 
         <b>{name}</b>
         <span>{prefix.mime}</span>
         <span>{status}</span>
+        <span>已检查文件头 {prefix.prefix.length.toLocaleString()} 字节。
+          {!prefix.mime ? '无法确定类型，请核对来源或查看原始字节。'
+            : !prefix.ext ? '文件没有扩展名，请结合来源核实用途。' : '请对照扩展名与签名。签名不能证明文件安全。'}</span>
         <div className="rp-line rp-end">
           <small title={filename}>{filename}</small>
           <button

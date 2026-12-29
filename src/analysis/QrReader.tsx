@@ -1,3 +1,4 @@
+import { useSingleFile } from '../ToolFileAssignment';
 import { useEffect, useRef, useState } from 'react';
 import { ClipboardCopy, ScanLine, X } from 'lucide-react';
 import LocalFilePicker from '../LocalFilePicker';
@@ -14,9 +15,10 @@ type Props = {
   busy: boolean;
   error: string;
   result?: string;
+  onGenerate?: (text: string) => void;
 };
 
-export default function QrReader({ file, pick, run, cancel, busy, error, result }: Props) {
+export default function QrReader({ file, pick, run, cancel, busy, error, result, onGenerate }: Props) {
   const panel = useRef<HTMLElement>(null);
   const sequence = useRef(0);
   const [summary, show] = useState<{ file: File; url: string; width: number; height: number }>();
@@ -77,6 +79,7 @@ export default function QrReader({ file, pick, run, cancel, busy, error, result 
       notice('复制失败，请手动选择文本');
     }
   }
+  const pickFile = useSingleFile(load);
   return (
     <section
       ref={panel}
@@ -85,17 +88,17 @@ export default function QrReader({ file, pick, run, cancel, busy, error, result 
       className="qr-reader"
       aria-label="从图片或截图识别二维码"
       onPaste={(event) => {
-        const pasted = event.clipboardData.files[0];
-        if (!pasted) return;
+        const pasted = event.clipboardData.files;
+        if (!pasted.length) return;
         event.preventDefault();
         event.stopPropagation();
-        void load(pasted);
+        if (!busy && !loading) void pickFile(pasted);
       }}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (event.dataTransfer.files.length) void load(event.dataTransfer.files[0]);
+        if (!busy && !loading) void pickFile(event.dataTransfer.files);
       }}
     >
       <div className="rp-line qr-import">
@@ -104,7 +107,7 @@ export default function QrReader({ file, pick, run, cancel, busy, error, result 
           accept="image/*"
           showSelection={false}
           disabled={loading || busy}
-          onFiles={(files) => void load(files[0])}
+          onFiles={pickFile}
         />
         <span>拖入图片，或聚焦此区域后粘贴截图 · 最大 64 MiB</span>
         {busy ? (
@@ -179,6 +182,10 @@ export default function QrReader({ file, pick, run, cancel, busy, error, result 
               footer={
                 <>
                   <span>内容仅在本地显示，链接不会自动打开。</span>
+                  {onGenerate && (
+                    <button type="button" className="secondary-button" disabled={busy || loading || !result}
+                      onClick={() => onGenerate(result)}>用识别结果生成</button>
+                  )}
                   {status && <span role="status">{status}</span>}
                 </>
               }

@@ -113,7 +113,7 @@ export default function StatsDocuments() {
   async function save() {
     if (!output) return;
     try {
-      await saveText(output, 'devkit-text-selection.json', onNotice);
+      await saveText(output, range ? 'devkit-text-selection-' + range.from + '-' + range.to + '.json' : 'devkit-text-stats.json', onNotice);
     } catch (e) {
       onNotice((e as Error).message, 'error');
     }
@@ -143,7 +143,7 @@ export default function StatsDocuments() {
       </div>
       <button className="text-button rp-end" onClick={() => void copy(output)}>
         <Copy size={14} />
-        {range ? '复制选区统计' : '复制统计'}
+        {range ? '复制选区统计' : '复制全文统计'} · {stats.utf16Units.toLocaleString()} 码元
       </button>
     </div>
   );
@@ -159,7 +159,7 @@ export default function StatsDocuments() {
           {range && output && (
             <button className="text-button" onClick={() => void save()}>
               <Download size={14} />
-              导出选区统计
+              导出选区统计 · {(range.to - range.from).toLocaleString()} 码元
             </button>
           )}
         </>

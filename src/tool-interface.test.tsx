@@ -1,3 +1,4 @@
+import { ConfirmationProvider } from './Confirmation';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import AnalysisTable from './analysis/AnalysisTable';
@@ -13,15 +14,15 @@ const noop = () => {};
 describe('tool presentation', () => {
   it('announces the failed document operation and its reason in the same alert', () => {
     const task = { ...createTask('json'), status: 'error' as const, error: '输入格式无效' };
-    const html = render(<ToolWorkspace task={task} preferences={defaultPreferences}
-      onEdit={noop} onRun={noop} onCancel={noop} onNotice={noop} onSend={noop} />);
+    const html = render(<ConfirmationProvider><ToolWorkspace task={task} preferences={defaultPreferences}
+      onEdit={noop} onRun={noop} onCancel={noop} onNotice={noop} onSend={noop} /></ConfirmationProvider>);
     expect(html).toMatch(/role="alert"><span class="sr-only">本次处理失败。<\/span><span>输入格式无效<\/span>/);
   });
 
   it.each(['csv-health', 'json', 'text'] as const)('keeps cancellation in the footer outside the scrollable %s document', (id) => {
     const task = { ...createTask(id), status: 'running' as const };
-    const html = render(<ToolWorkspace task={task} preferences={defaultPreferences}
-      onEdit={noop} onRun={noop} onCancel={noop} onNotice={noop} onSend={noop} />);
+    const html = render(<ConfirmationProvider><ToolWorkspace task={task} preferences={defaultPreferences}
+      onEdit={noop} onRun={noop} onCancel={noop} onNotice={noop} onSend={noop} /></ConfirmationProvider>);
     expect(html).toMatch(/class="rp-scroll( tool-document)?"/);
     expect(html.match(/class="rp-shortcuts"/g)).toHaveLength(1);
     expect(html).toMatch(/<\/div><nav class="rp-shortcuts"[^>]*>.*取消处理<\/button><\/nav>/);

@@ -23,6 +23,10 @@ import type { EditorLanguage } from './CodeEditor';
 import FileMeta from './FileMeta';
 import ToolOptions, { hasPanelOptions } from './ToolOptions';
 import ToolInput from './ToolInput';
+import { useFileAssignment } from './ToolFileAssignment';
+import { inputHistory, inputLabel, reportedOffset } from './task-input';
+import { readSessionClipboard } from './remote-clipboard';
+import './tool-delivery.css';
 import ToolResult from './ToolResult';
 import { defaultOptions, tools } from './tools';
 import { byAnalysis, stateDiagramExtension } from './analysis/catalog';
@@ -56,6 +60,7 @@ function countLines(value: string) {
 }
 
 export default function ToolWorkspace({ task, headingActions, cursor, preferences, onEdit, onRun, onCancel, onNotice, onSend, onDebug, onMaximize }: Props) {
+  const assignFiles = useFileAssignment();
   const active = task.toolId, busy = task.status === 'running';
   const tool = tools.find(item => item.id === active)!;
   const experience = experienceFor(active, task.options), workflow = experience.workflow;
@@ -97,10 +102,10 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
   const [errorOffset, setErrorOffset] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
-    setErrorOffset(null);
+    setErrorOffset(task.error && !/定义|模板|Schema|对照|右侧/i.test(task.error) ? reportedOffset(task.input, task.error) : null);
     if (active === 'xml' && task.error && task.input.length <= 200_000) {
       void import('@codemirror/lang-xml').then(({ xmlLanguage }) => {
-        const cursor = xmlLanguage.parser.parse(task.input).cursor();
+        const cursor = xmlLanguage.parser.parse(task.input.replace(/\r\n?/g, '\n')).cursor();
         do {
           if (cursor.type.isError || cursor.name === 'MissingCloseTag' || cursor.name === 'MismatchedCloseTag') { if (live) setErrorOffset(cursor.from); break; }
         } while (cursor.next());
@@ -229,30 +234,53 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
     });
   }
 
-  async function copy(text: string) {
-    try { await copyText(text); onNotice('已复制到剪贴板', 'success'); }
+  async function copy(text: string, receipt?: string) {
+    if (active === 'password' || active === 'otp-debug' || active === 'hmac' || active === 'jwt') {
+      // Never expose a secret in the manual-copy fallback or in the toast.
+      try { await navigator.clipboard.writeText(text); onNotice(receipt || '已复制到剪贴板', 'success'); }
+      catch { onNotice('未能复制，请检查剪贴板权限后重试。', 'error'); }
+      return;
+    }
+    try { await copyText(text); onNotice('已复制到剪贴板 · ' + text.length.toLocaleString() + ' 字符', 'success'); }
     catch { onNotice('剪贴板不可用，请选中文本后手动复制。', 'error'); }
   }
-  async function load(file?: File, right = false) {
-    if (!file || busy || fileBusy) return;
+  async function load(incoming?: File | FileList, right = false) {
+    if (!incoming || busy || fileBusy) return;
+    const files = incoming instanceof File ? [incoming] : Array.from(incoming);
+    if (!files.length) return;
+    const pair = files.length > 1 && (compareFiles || (active === 'json-schema' && task.options.mode === 'validate')
+      || (active === 'repro-anonymize' && task.options.mode === 'restore'));
+    const labels = pair ? ['左侧 · ' + (analysis?.sources?.[0] || analysis?.inputLabel || experience.input),
+      '右侧 · ' + (analysis?.sources?.[1] || secondLabel)] : [right ? secondLabel : experience.input];
+    const selected = await assignFiles(files, labels, true);
+    if (!selected.length || liveResult.current?.task !== task) return;
     setFileBusy(true);
     try {
-      const { text, encoding } = await readText(file);
+      const contents = await Promise.all(selected.map(async file => {
+        try { return { ...await readText(file), name: file.name }; }
+        catch (error) { throw Error(file.name + ' · ' + (error instanceof Error ? error.message : '文件导入失败')); }
+      }));
+      if (liveResult.current?.task !== task) return;
+      const first = contents[0], second = contents[1] ?? (right ? first : undefined);
       setUndo(task);
-      if (right) onEdit({ options: { ...task.options, [secondKey]: text, targetFileName: file.name, targetEncoding: encoding } });
-      else onEdit({ input: text, fileName: file.name, encoding });
-      setDocumentTab('input'); if (!reportTools.has(active)&&!documentPanel) onNotice(`已导入 ${file.name} · ${encoding}`, 'success');
+      onEdit({
+        ...((pair || !right) && { input: first.text, fileName: first.name, encoding: first.encoding }),
+        ...(second && { options: { ...task.options, [secondKey]: second.text, targetFileName: second.name, targetEncoding: second.encoding },
+          inputMeta: { targetModified: false } }),
+      });
+      setDocumentTab(!pair && right ? 'target' : 'input');
+      if (pair || (!reportTools.has(active) && !documentPanel)) onNotice('已导入 ' + contents.map(f => f.name + ' · ' + f.encoding).join(' → '), 'success');
     } catch (error) { onNotice(error instanceof Error ? error.message : '文件导入失败', 'error'); }
     finally { setFileBusy(false); }
   }
   function dropFile(event: DragEvent, right = false) {
-    const file = event.dataTransfer.files[0];
-    if (!file) return;
+    const files = event.dataTransfer.files;
+    if (!files.length) return;
     // Take file drops before CodeMirror can insert their contents at the caret.
     event.preventDefault();
     event.stopPropagation();
     setDragging(false);
-    if (!generated) void load(file, right);
+    if (!generated) void load(files, right);
   }
   async function download() {
     const extension = (active==='tokens'&&task.options.format==='json'?'json':undefined) ?? analysisExtension ?? presentation?.extension ?? (active === 'json-csv' ? task.options.delimiter === 'tab' ? 'tsv' : 'csv' : outputLanguage === 'typescript' ? 'ts' : outputLanguage === 'diff' ? 'patch' : outputLanguage === 'text' ? 'txt' : outputLanguage);
@@ -265,14 +293,14 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
   function editInput(input: string) { onEdit({ input }); }
   function sample() {
     setUndo(task); setDocumentTab('input');
-    onEdit(taskExample(task));
+    onEdit({ ...taskExample(task), inputMeta: { kind: 'sample', modified: false, targetModified: false } });
   }
   const runShortcut = modShortcut('↵');
   const findShortcut = modShortcut('F');
   const pasteShortcut = modShortcut('V');
   const editorProps = { wrap: wrapping, tabSize: Number(preferences.indent) };
   const optionArea = (area: 'all' | 'toolbar' | 'input' | 'output', keys?: readonly string[]) => <ToolOptions keys={keys} area={area} toolId={active} options={task.options} busy={busy || fileBusy} onChange={(key, value) => {
-    if (active === 'ulid' && key === 'mode') setUndo(task);
+    if (key === 'mode' && ['ulid', 'yaml', 'sql', 'json-schema', 'state-rbac-verify', 'cors-csp'].includes(active)) setUndo(task);
     onEdit(changeToolOption(task, key, value));
   }} />;
   const options=optionArea('toolbar');
@@ -297,7 +325,28 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
       {busy ? <LoaderCircle size={15} className="spin" /> : <ArrowRight size={15} />}{busy ? '正在处理' : runLabel}<kbd>{runShortcut}</kbd>
     </MotionButton>
   </div>;
-  const inputActions = !generated && <><button className="icon-button" title="导入文本文件" aria-label="导入文本文件" disabled={busy || fileBusy} onClick={() => inputFile.current?.click()}><Upload size={14} /></button><button className="icon-button" title="粘贴" aria-label="粘贴输入内容" disabled={busy || fileBusy} onClick={async () => { try { const text = await navigator.clipboard.readText(); setUndo(task); editInput(text); } catch { onNotice(`请在编辑器内使用 ${pasteShortcut} 粘贴。`); } }}><ClipboardPaste size={14} /></button><button className="icon-button" title="清空输入（可撤销）" aria-label="清空输入" disabled={busy || fileBusy} onClick={() => { setUndo(task); onEdit({ input: '', fileName: undefined, encoding: undefined }); }}><Trash2 size={14} /></button></>;
+  async function pasteInput() {
+    try {
+      const text = await readSessionClipboard();
+      if (liveResult.current?.task !== task) return;
+      if (!text) { onNotice('剪贴板中没有文本，已保留当前输入。'); return; }
+      const limit = toolClient(active)?.inputLimit ?? 2_000_000;
+      if (text.length > limit) {
+        onNotice('文本超过 ' + limit.toLocaleString() + ' 字符，已保留当前输入。', 'error');
+        return;
+      }
+      setUndo(task);
+      onEdit({ input: text, fileName: undefined, encoding: undefined, inputMeta: { kind: 'clipboard' } });
+    } catch { onNotice(`请在编辑器内使用 ${pasteShortcut} 粘贴。`); }
+  }
+  const inputActions = !generated && <>
+    <button className="icon-button" title="导入文本文件" aria-label="导入文本文件" disabled={busy || fileBusy}
+      onClick={() => inputFile.current?.click()}><Upload size={14} /></button>
+    <button className="icon-button" title="粘贴并替换全部输入（可撤销）" aria-label="粘贴输入内容" disabled={busy || fileBusy}
+      onClick={pasteInput}><ClipboardPaste size={14} /></button>
+    <button className="icon-button" title="清空输入（可撤销）" aria-label="清空输入" disabled={busy || fileBusy}
+      onClick={() => { setUndo(task); onEdit({ input: '', fileName: undefined, encoding: undefined }); }}><Trash2 size={14} /></button>
+  </>;
   const maximize = (area: string) => {
     const label = (focus === area ? "还原" : "最大化") + (area === "input" ? "输入区" : "结果区");
     return <button className="icon-button" title={label} aria-label={label} onClick={() => {
@@ -328,12 +377,15 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
   const StatusIcon = statusIcons[task.status];
   const status = <span className={`task-status status-${task.status}`} role="status"><StatusIcon size={14} aria-hidden="true" />{statusLabels[task.status]}{currentResult && task.elapsed !== null && ` · ${task.elapsed || '<1'} ms`}</span>;
   const resultRouting = (task.output || currentResult) && <ActionPopover className="result-routing-popover" triggerClassName="secondary-button result-routing-trigger" label="发送到其他工具" trigger={<><Send size={13} /><span>发送到</span></>}><div className="result-routing"><span><Send size={13} />{tool.name} · 整份结果</span><select aria-label="结果发送目标" value={selectedDestination} onChange={event => setDestination(event.target.value as ToolId)}>{destinations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><p>{experienceFor(selectedDestination, { ...defaultOptions[selectedDestination], ...resultInputOptions(active, task.options, selectedDestination, outputLanguage) }).action}</p><button type="button" className="secondary-button" disabled={!currentResult || task.output.length > 2_000_000} onClick={() => sendResult(selectedDestination)}>在新任务中打开<ArrowRight size={13} /></button>{!currentResult ? <small>请重新处理后使用结果</small> : task.output.length > 2_000_000 && <small>超过 2,000,000 字符，请缩小结果后再发送。</small>}</div></ActionPopover>;
-  const resultActions=<>{active!=='json-map' && nextStep && <button type="button" className="result-next" onClick={() => sendResult(nextStep)}>{nextStep === 'json-csv' ? '转为 CSV' : '提取记录'}<ArrowRight size={13} /></button>}{resultRouting}<MotionButton variant="copy" className="icon-button" title={active==='template-render'?'复制合并后的全文':'复制结果'} aria-label={active==='template-render'?'复制合并后的全文':'复制结果'} disabled={!currentResult} onClick={() => void copy(task.output)}><Copy size={14} /></MotionButton><button className="icon-button" title={active==='json-code'?'下载完整文件':'另存结果'} aria-label="导出结果文件" disabled={!currentResult} onClick={() => void download()}><Download size={14} /></button></>;
+  const resultActions=<>{active!=='json-map' && nextStep && <button type="button" className="result-next" onClick={() => sendResult(nextStep)}>{nextStep === 'json-csv' ? '转为 CSV' : '提取记录'}<ArrowRight size={13} /></button>}{resultRouting}<MotionButton variant="copy" className="icon-button" title={'复制全文 · ' + task.output.length.toLocaleString() + ' 字符'} aria-label={active==='template-render'?'复制合并后的全文':'复制结果'} disabled={!currentResult} onClick={() => void copy(task.output)}><Copy size={14} /></MotionButton><button className="icon-button" title={'另存完整结果 · ' + task.output.length.toLocaleString() + ' 字符'} aria-label="导出结果文件" disabled={!currentResult} onClick={() => void download()}><Download size={14} /></button></>;
   const controls = {
+    save: (text: string, filename: string) => {
+      void saveText(text, filename, onNotice).catch(error => onNotice('保存失败 · ' + String(error), 'error'));
+    },
     task, run, status, headingActions, onRun, onEdit, onCancel,
     saveUndo: () => setUndo(task), onSample: sample, busy: busy || fileBusy,
     undo: undo ? () => {
-      onEdit({input:undo.input,options:undo.options,fileName:undo.fileName,encoding:undo.encoding});
+      onEdit(inputHistory(undo));
       setUndo(null);
     } : undefined,
     inputActions, resultActions, wrap: wrapping, toggleWrap: () => setWrap(!wrapping),
@@ -352,18 +404,18 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
   const inputPanel = <section tabIndex={-1} aria-busy={fileBusy || busy} data-mode-hidden={inputHidden} inert={inputHidden} className={`editor-card input-card ${dragging ? 'dragging' : ''}`} onDragOver={event => { event.preventDefault(); if (!busy && !fileBusy && !generated) setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDropCapture={event => dropFile(event)}>
     <MotionDrop active={dragging} /><div className="editor-title"><div className="editor-label"><span className="panel-dot" /><strong key={swaps} className={swaps ? "swap-left" : undefined}>{experience.input}</strong>{!compact && !generated && <small>{inputLanguage.toUpperCase()}</small>}</div><div className="editor-actions">{inputActions}{maximize('input')}</div></div>
     {!formatSettings && panelOptions('input')}
-    <input ref={inputFile} type="file" hidden aria-label="选择输入文件" accept={analysis ? undefined : ".json,.jsonl,.ndjson,.yaml,.yml,.csv,.tsv,.sql,.txt,.log,.xml,.md,.js,.ts,.java,.css,.html,.patch,.env,.properties,.scss,.jsx,.tsx,.sh"} onChange={event => { void load(event.target.files?.[0]); event.target.value = ''; }} />
+    <input ref={inputFile} type="file" hidden aria-label="选择输入文件" accept={analysis ? undefined : ".json,.jsonl,.ndjson,.yaml,.yml,.csv,.tsv,.sql,.txt,.log,.xml,.md,.js,.ts,.java,.css,.html,.patch,.env,.properties,.scss,.jsx,.tsx,.sh"} onChange={event => { void load(event.target.files ?? undefined); event.target.value = ''; }} />
     {generated ? <div className="generator-config"><h2>{active === 'password' ? '按需构造随机密码' : '批量生成唯一标识'}</h2>{options}{active !== 'password' && <label>生成数量<input aria-label={`${active.toUpperCase()} 生成数量`} type="number" min="1" max="1000" disabled={busy} value={task.input} onChange={event => editInput(event.target.value)} /><small>每次 1–1,000 个</small></label>}{run}<small>{active === 'ulid' ? 'ULID 含可见时间，不用于密码或令牌。' : '使用系统安全随机源，生成结果默认不落盘。'}</small></div> : <>
-      {task.fileName && <FileMeta name={task.fileName} encoding={task.encoding || '文本'} />}
+      {inputLabel(task) && <FileMeta name={inputLabel(task)} encoding={task.encoding || '文本'} />}
       {compact ? <div className="compact-form" onKeyDown={event => { if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement && event.target.type !== 'checkbox' && !busy && !fileBusy) { event.preventDefault(); onRun(); } }}>{active !== 'cron' && <div className="compact-options">{options}</div>}<ToolInput id={active} value={task.input} options={task.options} label={experience.input} placeholder={experience.placeholder} disabled={busy || fileBusy} onChange={editInput} /><div className="compact-run">{run}</div>{active === 'cron' && <details className="cron-preview-options"><summary>预览设置</summary>{options}</details>}</div> : <div className="editor-body"><CodeEditor onReady={bindSourceEditor} label={active === 'diff' ? '原始文本' : '输入内容'} language={inputLanguage} value={task.input} onChange={text => {
           const doc = sourceEditor.current?.state.doc;
           edited.current = doc ? { text, lines: doc.lines } : undefined;
           editInput(text);
         }} readOnly={busy || fileBusy} {...editorProps} placeholder="粘贴内容，或拖入本地文本文件…" /></div>}
     </>}
-    <div className="editor-footer"><span>{generated ? '本地生成' : `${inputLines} 行 · ${task.input.length.toLocaleString()} 字符`}</span><div>{undo && <button disabled={busy || fileBusy} onClick={() => { onEdit({ input: undo.input, options: undo.options, fileName: undo.fileName, encoding: undo.encoding }); setUndo(null); }}><Undo2 size={13} />撤销</button>}{!generated && <button disabled={busy || fileBusy} onClick={sample}><FlaskConical size={13} />示例</button>}</div></div>
+    <div className="editor-footer"><span>{generated ? '本地生成' : `${inputLines} 行 · ${task.input.length.toLocaleString()} 字符`}</span><div>{undo && <button disabled={busy || fileBusy} onClick={() => { controls.undo?.(); }}><Undo2 size={13} />撤销</button>}{!generated && <button disabled={busy || fileBusy} onClick={sample}><FlaskConical size={13} />示例</button>}</div></div>
   </section>;
-  const outputPanel = <section tabIndex={-1} data-mode-hidden={outputHidden} inert={outputHidden} className="editor-card output-card" data-result-state={task.status}><div className="editor-title"><div className="editor-label"><span className="panel-dot" /><strong>{experience.output}</strong>{task.status === 'stale' && task.output && <small className="previous-result">待更新</small>}{canPreview && <SegmentedControl className="result-view-choice" label="结果视图" value={showPreview ? 'preview' : 'source'}
+  const outputPanel = <section tabIndex={-1} data-mode-hidden={outputHidden} inert={outputHidden} className="editor-card output-card" data-result-state={task.status}><div className="editor-title"><div className="editor-label"><span className="panel-dot" /><strong>{experience.output}</strong>{!currentResult && !busy && task.output && <small className="previous-result">待更新</small>}{canPreview && <SegmentedControl className="result-view-choice" label="结果视图" value={showPreview ? 'preview' : 'source'}
       options={[{ value: 'source', label: '源码' }, { value: 'preview', label: '预览', disabled: !currentResult }]} onChange={value => setPreview(value === 'preview')} />}</div><div className="editor-actions">{resultActions}{maximize('output')}</div></div>
     {panelOptions('output')}
     {active === 'json-schema' && task.options.mode !== 'validate' && currentResult && <button className="secondary-button" onClick={() => onEdit({ options: { ...task.options, mode: 'validate', schema: task.output } })}>用此 Schema 校验样本</button>}
@@ -387,7 +439,7 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
       if (view) view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
     }} id={active} input={task.input} output={currentResult?task.output:''} options={task.options} onOption={(key,value)=>onEdit({options:{...task.options,[key]:value}})}/>}
     {(!formatSettings || workflow !== 'format') && <div className="workbench-controls">{status}<div>{editorSettings}{!formatSettings && !compact && !generated && <button className="text-button" onClick={() => setWrap(!wrapping)} aria-pressed={wrapping}><WrapText size={14} />换行</button>}{adjustable && canSplit && <button className="text-button" onClick={() => setLayout(arrangement === 'split' ? 'stack' : 'split')} aria-label="切换编辑区布局">{arrangement === 'split' ? <Rows2 size={14} /> : <Columns2 size={14} />}{arrangement === 'split' ? '上下布局' : '左右布局'}</button>}</div></div>}
-    <MotionPresence kind="panel" present={!!(task.status === 'stale' && task.output)}>{task.status === 'stale' && task.output && <div className="stale-banner"><span>输入或配置已变化。此处保留上次结果，重新处理后更新。</span><button type="button" className="secondary-button" disabled={busy || fileBusy} onClick={onRun}>重新处理<kbd>{runShortcut}</kbd></button></div>}</MotionPresence>
+    <MotionPresence kind="panel" present={!!(!currentResult && !busy && task.output)}>{!currentResult && !busy && task.output && <div className="stale-banner"><span>上次结果{task.outputOrigin && ' · ' + task.outputOrigin}。重新处理后更新。</span><button type="button" className="secondary-button" disabled={busy || fileBusy} onClick={onRun}>重新处理<kbd>{runShortcut}</kbd></button></div>}</MotionPresence>
     <MotionPresence kind="panel" present={!!(task.error)}>{task.error && <div className="task-error" role="alert"><AlertCircle size={17} /><div><strong>本次处理失败</strong><p>{task.error}</p></div>{errorOffset !== null && <button className="text-button" onClick={() => {
       setDocumentTab('input');
       requestAnimationFrame(() => {
@@ -411,7 +463,7 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
         onDropCapture={e => { if (compareFiles) dropFile(e, true); }}>
         <div className="editor-title"><strong key={swaps} className={swaps ? 'swap-right' : undefined}>{secondLabel}</strong><div className="editor-actions">
           {compareFiles && <>
-            <input type="file" hidden ref={rightFile} aria-label="选择右侧文件" onChange={e => { void load(e.target.files?.[0], true); e.target.value = ''; }} />
+            <input type="file" hidden ref={rightFile} aria-label="选择右侧文件" onChange={e => { void load(e.target.files ?? undefined, true); e.target.value = ''; }} />
             <button className="icon-button" disabled={busy || fileBusy} aria-label="导入右侧文件" title="导入右侧文件" onClick={() => rightFile.current?.click()}><Upload size={14} /></button>
             {reportOptions?.swap !== false && <button className="text-button" disabled={busy || fileBusy} onClick={() => {
               setSwaps(value => value + 1); setUndo(task);
@@ -422,7 +474,7 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
             setUndo(task); onEdit({ options: { ...task.options, [secondKey]: '', ...(compareFiles ? { targetFileName: '', targetEncoding: '' } : {}) } });
           }}><Trash2 size={14} /></button>
         </div></div>
-        {compareFiles && task.options.targetFileName && <FileMeta name={task.options.targetFileName} encoding={task.options.targetEncoding || '文本'} />}
+        {compareFiles && inputLabel(task, true) && <FileMeta name={inputLabel(task, true)} encoding={task.options.targetEncoding || '文本'} />}
         <div className="editor-body"><CodeEditor label={secondLabel} language={reportOptions?.secondaryLanguage ?? (active === 'json-schema' || task.options.mode === 'json' ? 'json' : 'text')}
           value={task.options[secondKey] || ''} onChange={value => onEdit({ options: { ...task.options, [secondKey]: value } })} readOnly={busy || fileBusy} {...editorProps} /></div>
         <div className="editor-footer">{(task.options[secondKey] || '').length.toLocaleString()} 字符</div>
@@ -432,7 +484,7 @@ export default function ToolWorkspace({ task, headingActions, cursor, preference
     </div>
     <UpgradePanel id={active} current={task.input}/>
     <ToolRecipes input={task.input} />
-    <MotionDetails className="tool-help"><summary>使用提示与边界</summary><p>{experience.hint}</p><p>{tool.description}</p><p>输入上限 2,000,000 字符。正则任务超时 3 秒，其他文本任务 10 秒；可主动取消。JSON 结构预览保留数字原文与重复字段，支持最多 8,000 节点。</p><p>代码编辑器支持 {findShortcut} 查找、撤销与重做；按 Esc 再按 Tab 离开编辑区。拖入文件会替换当前输入，可通过底部“撤销”恢复。</p></MotionDetails>
+    <MotionDetails className="tool-help"><summary>使用提示与边界</summary><p>{experience.hint}</p><p>{tool.description}</p><p>输入上限 {active === 'xml' ? '200,000' : '2,000,000'} 字符。正则任务超时 3 秒，其他文本任务 10 秒；可主动取消。JSON 结构预览保留数字原文与重复字段，支持最多 8,000 节点。</p><p>代码编辑器支持 {findShortcut} 查找、撤销与重做；按 Esc 再按 Tab 离开编辑区。拖入文件会替换当前输入，可通过底部“撤销”恢复。</p></MotionDetails>
     </div>
     <nav className="mobile-task-actions" aria-label="当前任务快捷操作">{narrow && status}<button type="button" onClick={() => jumpTo('input')}>{generated ? '参数' : '输入'}</button>
       {compareSteps && <button type="button" onClick={() => jumpTo('target')}>{active === 'json-schema' ? '定义' : '对照'}</button>}

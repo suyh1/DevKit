@@ -80,6 +80,7 @@ export type Session = {
   nginxControl?: boolean;
   authenticated: boolean;
   visitor?: string;
+  draftIdentity?: string;
   projectScopeId?: string;
   role: "owner" | "editor" | "viewer";
 };

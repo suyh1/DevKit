@@ -12,7 +12,7 @@ import {
   type CodecIndex,
   type CodecSelection,
 } from './codec-links';
-import { parameters, queryPart } from './query-links';
+import { parameters, urlTransfer } from './query-links';
 
 export type InspectProps = { index: CodecIndex; current: CodecSelection; select: (at: number) => void };
 const display = (value: string) =>
@@ -218,13 +218,12 @@ export function Compression({ plain, code, short }: { plain: string; code: strin
 }
 
 export function UrlLinks({ source }: { source: string }) {
-  const { onSend } = useDocuments();
-  const address = /^[a-z][\w+.-]*:\/\//i.test(source.trim());
-  const query = address ? queryPart(source, true).text : source.trim();
+  const { onSend, task, copy } = useDocuments();
+  const { address, query, comparison } = useMemo(() => urlTransfer(task.input, source), [task.input, source]);
   return (
     <div className="rp-line codec-links">
       {address && (
-        <button type="button" className="text-button" onClick={() => onSend('url-inspect', source, {})}>
+        <button type="button" className="text-button" onClick={() => onSend('url-inspect', address, {})}>
           解析完整地址
         </button>
       )}
@@ -233,7 +232,20 @@ export function UrlLinks({ source }: { source: string }) {
           Query 转换
         </button>
       )}
-      <span>URL 解码保留 +，表单参数将 + 解析为空格。</span>
+      <span>URL 解码保留 +，表单参数将 + 解析为空格。%2B 都还原为加号。</span>
+      {comparison && (
+        <div className="codec-comparison">
+          {([['URL 解码', comparison.component], ['表单解码', comparison.form]] as const).map(([label, value]) => (
+            <div key={label}>
+              <b>{label}</b>
+              <code>{value.length > 140 ? value.slice(0, 140) + '…' : value}</code>
+              <button type="button" className="text-button" onClick={() => copy(value)}>
+                {value.length > 140 ? '复制全部' : '复制'}{label}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -259,7 +271,8 @@ export function UrlInspector({
         .filter((row) => row.count),
     [plain],
   );
-  const rows = useMemo(() => parameters(plain, plain.includes('?')), [plain]);
+  const { task } = useDocuments();
+  const rows = useMemo(() => parameters(urlTransfer(task.input, plain).query), [task.input, plain]);
   const { value, token, text } = current;
   const bytes = new TextEncoder().encode(value.slice(0, 24));
   return (

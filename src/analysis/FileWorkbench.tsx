@@ -63,7 +63,8 @@ const accept: Record<string, string> = {
   'cert-inspect': '.pem,.der,.crt,.cer',
 };
 export type FileAnalysisDraft = { file?: File; right?: File; options?: Record<string, string>; pasteText?: string };
-export default function FileWorkbench({ id, preset, initialDraft, onDraft, headingActions, onOpen }: {
+export default function FileWorkbench({ id, preset, initialDraft, onDraft, headingActions, onOpen, onGenerateQr }: {
+  onGenerateQr?: (text: string) => void;
   onOpen?: (localId:string) => void;
   headingActions?: React.ReactNode;
   id: string; preset?: Record<string, string>; initialDraft?: FileAnalysisDraft; onDraft?: (draft: FileAnalysisDraft) => void;
@@ -359,7 +360,7 @@ export default function FileWorkbench({ id, preset, initialDraft, onDraft, headi
     busy={busy} cancel={reset} error={error} run={run} report={report}
   />;
   if (id === 'qr-code') return <QrReader file={file} pick={pick} busy={busy} run={run}
-    cancel={reset} error={error} result={images?.text} />;
+    cancel={reset} error={error} result={images?.text} onGenerate={onGenerateQr} />;
   if (id === 'zip-inventory') return <ZipDesk
     file={file} right={right} report={report} error={error} busy={busy}
     run={run} cancel={reset} pick={pick} headingActions={headingActions}

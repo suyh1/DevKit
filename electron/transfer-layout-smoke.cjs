@@ -90,6 +90,8 @@ module.exports = async function checkTransferLayout(dist) {
       await tick();
       const box = send.getBoundingClientRect();
       return {
+        host: one('.transfer-link-host bdi')?.textContent,
+        storage: /主机暂存.*在线直传.*当前设备/.test(one('.transfer-link-storage')?.textContent),
         onScreen: box.top >= 0 && box.bottom <= innerHeight && box.height >= 40,
         stable: Math.abs(box.top-top) < 1,
         hit: send.contains(document.elementFromPoint(box.left+box.width/2, box.top+box.height/2)),
@@ -98,7 +100,7 @@ module.exports = async function checkTransferLayout(dist) {
         fits: document.documentElement.scrollWidth <= innerWidth,
       };
     })()`);
-    assert.deepEqual(result, { onScreen: true, stable: true, hit: true, range: true, count: 30, fits: true });
+    assert.deepEqual(result, { host: 'transfer.invalid', storage: true, onScreen: true, stable: true, hit: true, range: true, count: 30, fits: true });
   } finally {
     page.destroy();
     isolated.protocol.unhandle('https');

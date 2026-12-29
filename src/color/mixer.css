@@ -1,6 +1,8 @@
 .color-workbench .color-mix-controls {
   padding: 10px var(--rp-pad);
 }
+.color-mix-exchange { display:flex; flex-wrap:wrap; gap:3px; }
+.color-mix-exchange button { min-height:32px; font-variant-numeric:tabular-nums; }
 .color-workbench .color-mixer,
 .color-workbench .color-mix-panels {
   display: grid;
@@ -187,9 +189,13 @@
 }
 @container color-tool (max-width:570px) {
   .color-workbench .color-axis {
-    overflow: auto;
-    grid-template-columns: minmax(484px, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
+  .color-workbench .color-axis input[type=range],
+  .color-mixer[data-table='true'] .color-axis input[type=range] { margin-inline:0; width:100%; min-width:0; }
+  .color-mix-band { grid-template-columns:repeat(auto-fit,minmax(48px,1fr)); gap:6px 0; }
+  .color-mix-band button .color-sample { height:44px; }
+  .color-mix-band button { font-size:12px; gap:4px; }
   .color-workbench .color-mix-panels {
     gap: 8px;
   }

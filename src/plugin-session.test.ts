@@ -202,15 +202,15 @@ it('allows retry after the initial timeout instead of reporting empty access', a
   expect(current().ready).toBe(true);
 });
 
-it('locks a stale tab when the same visitor changes project selection with identical service grants', async () => {
+it.each(['projectScopeId', 'draftIdentity'] as const)('locks a stale tab when %s changes with identical service grants', async key => {
   const expired = vi.fn(lockPluginSession);
   window.addEventListener('devkit:session-required', expired);
   const user = visitor('甲');
   user.services.projects.enabled = true;
-  setRemoteAccess({ ...user, projectScopeId: 'first' });
+  setRemoteAccess({ ...user, [key]: 'first' });
   changePluginSession(false);
   fetchMock.mockResolvedValueOnce(response())
-    .mockResolvedValueOnce(Response.json({ access: { ...user, projectScopeId: 'second' } }));
+    .mockResolvedValueOnce(Response.json({ access: { ...user, [key]: 'second' } }));
   await refreshOfficialPlugins();
   await refreshOfficialPlugins();
   expect(expired).toHaveBeenCalledTimes(1);

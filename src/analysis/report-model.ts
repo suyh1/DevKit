@@ -1,7 +1,7 @@
 import { parseCsv } from '../practical';
-import { fieldNames, table, type Opt } from './tabular';
+import { fieldNames, table, tableDelimiter, type Opt } from './tabular';
 
-export type SourceTable = { header: string[]; rows: string[][] };
+export type SourceTable = { header: string[]; rows: string[][]; lines?: { first: number; last: number }[] };
 export type SourceRow = { number: number; cells: string[] };
 
 export function reportTable(text: string) {
@@ -10,10 +10,12 @@ export function reportTable(text: string) {
   return { header, rows };
 }
 
-export function tablePreview(text: string, firstHeader = true, strict = false): SourceTable {
+export function tablePreview(text: string, firstHeader = true, strict = false, trackLines = false): SourceTable {
   if (text.trim()) {
     try {
-      const data = table(text, strict);
+      const lines: { first: number; last: number }[] = [];
+      const data = table(text, strict, trackLines ? (first, last) => lines.push({ first, last }) : undefined);
+      if (trackLines) return { ...data, lines };
       if (!firstHeader)
         return {
           header: data.header.map((_, i) => '第' + (i + 1) + '列'),
@@ -118,12 +120,7 @@ export function groupIssues(report: SourceTable) {
 // Replace only the selected *logical* record. Leave the BOM, the original
 // separator, quoted multiline cells and the other records' line endings alone.
 export function replaceRecord(text: string, number: number, values: string[]) {
-  const separator = text
-    .split(/\r?\n/, 1)[0]
-    .replace(/"(?:[^"]|"")*"/g, '')
-    .includes('\t')
-    ? '\t'
-    : ',';
+  const separator = tableDelimiter(text);
   let start = text.startsWith('\uFEFF') ? 1 : 0,
     row = 1,
     quoted = false;

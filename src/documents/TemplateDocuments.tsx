@@ -51,11 +51,11 @@ function TemplateRows({
       tabIndex={-1}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
-        const file = e.dataTransfer.files[0];
-        if (file) {
+        const files = e.dataTransfer.files;
+        if (files.length) {
           e.preventDefault();
           e.stopPropagation();
-          void load(file, false);
+          void load(files, false);
         }
       }}
     >

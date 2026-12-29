@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight, Copy, SlidersHorizontal, UsersRound } from 'lucide-react';
 import { auditAction, auditOutcome } from './audit-labels';
 import FloatingDetails from './FloatingDetails';
@@ -7,7 +7,7 @@ import { projectRequest, type Sharing, type SharingAudit } from './project-api';
 import { Field } from './project-components';
 import SegmentedControl from './SegmentedControl';
 import SharingPassword from './SharingPassword';
-import { type SharingService } from './sharing-grants';
+import { visitorGrantState, type SharingService } from './sharing-grants';
 import { TextInput } from './TextControl';
 
 type Props = {
@@ -23,11 +23,35 @@ type Props = {
   visible: boolean;
 };
 
-export function AccessHistory() {
+const auditDay = (at: string) => new Date(at).toLocaleDateString();
+const auditKey = (item: SharingAudit) => [item.at, item.visitor, item.action].join('|');
+const auditName = (item: SharingAudit) => item.visitor ||
+  (item.action === 'session.login' && item.outcome === 'denied' ? '未核实身份' :
+   item.action === 'projects.scope-migration' ? '主机' : '通用口令');
+
+export function AccessHistory({ saved, draft, catalog, locate, opened }: Pick<Props, 'saved' | 'draft' | 'catalog'> & {
+  locate: (index: number) => void; opened: () => void;
+}) {
   const [audit, setAudit] = useState<SharingAudit[] | null>(null);
   const [error, setError] = useState('');
   const records = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
+  const [day, setDay] = useState(''), [filter, setFilter] = useState('');
+  const anchor = useRef<{ key: string; top: number } | null>(null);
+  const dates = [...new Set(audit?.map(row => auditDay(row.at)))];
+  const matches = audit?.filter(item => (!day || auditDay(item.at) === day) &&
+    [auditName(item), auditAction(item.action), auditOutcome(item.outcome)].join(' ')
+      .toLowerCase().includes(filter.trim().toLowerCase()));
+  useLayoutEffect(() => {
+    if (!audit || !anchor.current) return;
+    const list = records.current?.querySelector('ul');
+    const target = Array.from(list?.querySelectorAll<HTMLButtonElement>('[data-audit-visitor]') ?? [])
+      .find(button => button.dataset.auditVisitor === anchor.current!.key);
+    if (list) list.scrollTop = anchor.current.top;
+    (target ?? records.current)?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest' });
+    anchor.current = null;
+  }, [audit]);
   async function load() {
     const request = ++generation.current;
     setAudit(null);
@@ -40,10 +64,11 @@ export function AccessHistory() {
     }
   }
   return <FloatingDetails className="sharing-production sharing-history" onToggle={event => {
-    if (event.currentTarget.open) void load();
+    if (event.currentTarget.open) { opened(); void load(); }
     else {
       // Forget addresses on dismissal, including results still in flight.
       generation.current++;
+      if (!anchor.current) { setDay(''); setFilter(''); }
       setAudit(null);
       setError('');
     }
@@ -55,14 +80,39 @@ export function AccessHistory() {
       records.current?.focus();
       void load();
     }}>重新读取</button></p>
-      : audit?.length ? <ul className="sharing-audit" tabIndex={0} aria-label="最近访问记录">{audit.map((item, index) => <li key={index}>
+      : audit?.length ? <>
+        <div className="sharing-audit-filter">
+          <select aria-label="按本地日期筛选访问记录" value={day} onChange={event => setDay(event.target.value)}>
+            <option value="">全部日期</option>
+            {[...new Set([...dates, ...(day ? [day] : [])])].map(date => <option key={date}>{date}</option>)}
+          </select>
+          <TextInput type="search" value={filter} aria-label="搜索访问记录" placeholder="访客、操作或结果"
+            onChange={event => setFilter(event.target.value)} />
+        </div>
+        <p className="pc-hint">本地时间 · 匹配 {matches?.length} / {audit.length} 条。来源地址只表示本次连接。</p>
+        <ul className="sharing-audit" tabIndex={0} aria-label="最近访问记录">{matches?.map((item, index) => {
+        const account = saved.visitors?.find(row => row.name === item.visitor);
+        const target = item.visitor ? draft.visitors?.findIndex(row => row.hasPassword && row.name === item.visitor) ?? -1 : -1;
+        const state = !item.visitor ? auditName(item) !== '通用口令' ? '' :
+          saved.allowDefault === false ? '已停用' : saved.running ? '可用全部开放权限' : '共享未开启'
+          : !account ? '账号已移除' : !saved.running ? '共享未开启'
+          : '当前授权 ' + catalog.filter(service => visitorGrantState(account, saved.services, service).active).length + ' 栏';
+        return <li key={auditKey(item) + index}>
         <div>
           <time dateTime={item.at}>{new Date(item.at).toLocaleString()}</time>
           <strong>{auditOutcome(item.outcome)}</strong>
         </div>
         <div>
-          <span>{item.visitor || '通用口令'}</span>
+          <span>{auditName(item)}</span>
+          {state && <small>{state}</small>}
           <span>{auditAction(item.action)}</span>
+          {target >= 0 && <button type="button" className="text-button" data-audit-visitor={auditKey(item)}
+            onClick={event => {
+              anchor.current = { key: auditKey(item), top: event.currentTarget.closest('ul')?.scrollTop ?? 0 };
+              const parent = records.current?.closest('details');
+              if (parent) parent.open = false;
+              locate(target);
+            }}>核对访客权限</button>}
         </div>
         {item.sourceAddress ? <details onToggle={event => {
           if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'nearest' });
@@ -70,7 +120,9 @@ export function AccessHistory() {
           <summary>来源地址</summary>
           <code dir="ltr">{item.sourceAddress}</code>
         </details> : <small>来源未记录</small>}
-      </li>)}</ul> : <p role="status">{audit ? '暂无访问记录。' : '正在读取审计记录…'}</p>}
+      </li>})}</ul>
+      {!matches?.length && <button className="text-button" type="button" onClick={() => { setFilter(''); setDay(''); }}>清除筛选</button>}
+      </> : <p role="status">{audit ? '暂无访问记录。' : '正在读取审计记录…'}</p>}
     </div>
   </FloatingDetails>;
 }

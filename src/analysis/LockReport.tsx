@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { csv } from './csv';
 import { Copy } from 'lucide-react';
 import { TextInput } from '../TextControl';
 import { EditLink, ExportReport, PairFiles, ReportCard, usePages } from './ReportControls';
@@ -163,7 +164,7 @@ function LockGroup({
   );
 }
 export default function LockReport() {
-  const { task, report, header, ready } = useReport();
+  const { task, report, header, ready, save } = useReport();
   const before = task.input,
     after = task.options.target ?? '';
   const a = useMemo(() => lockSnapshot(before), [before]);
@@ -172,7 +173,7 @@ export default function LockReport() {
   const [query, filter] = useState('');
   const [status, setStatus] = useState('');
   const [name, select] = useState('');
-  const records = useMemo(() => reportTable(report).rows, [report]);
+  const { header: columns, rows: records } = useMemo(() => reportTable(report), [report]);
   const groups = useMemo(() => dependencyGroups(records, a, b, rootOnly), [records, a, b, rootOnly]);
   const states = [...new Set(groups.flatMap((group) => group.rows.map((row) => row.status)))];
   const change = states.includes(status) ? status : '';
@@ -182,6 +183,7 @@ export default function LockReport() {
       group.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
   const pages = usePages(found, 50, query + '#' + change + '#' + rootOnly, '包名');
+  const scoped = found.flatMap(item => item.rows.filter(row => !change || row.status === change));
   const group = pages.visible.find((group) => group.name === name) ?? pages.visible[0];
   return (
     <>
@@ -229,9 +231,11 @@ export default function LockReport() {
                 ))}
               </select>
             )}
-            <span className="rp-end rp-scope">
-              {found.length} 个包 · {rootOnly || change || query ? '导出保留全部位置的变化' : '按安装位置比较'}
-            </span>
+            <span className="rp-end rp-scope">{found.length} 个包 · {scoped.length} 条变化 · 完整报告 {records.length} 条</span>
+            {scoped.length < records.length && <button type="button" className="text-button" disabled={!scoped.length}
+              onClick={() => save(csv([columns, ...scoped.map(row => [row.status, row.path, row.before, row.after])]), 'npm-lock-matches.csv')}>
+              导出当前匹配 {scoped.length} 条
+            </button>}
           </div>
           {group ? (
             <LockGroup group={group} status={change} files={[a, b]} key={group.name} />

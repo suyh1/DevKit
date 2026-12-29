@@ -22,7 +22,7 @@ export type OfficialPlugin = {
   rollbackVersion?:string;publisher?:string;logicalId?:string;contributes?:Record<string,unknown[]>;translations?:Record<string,Record<string,string[]>>;
   service?: { consent?: { enable: string; disable: string } }; online?: boolean; localOnly?: boolean; sha256?: string; id: string; category?: string; categoryName?: string; icon?: string; capability?: string; tools?: string[]; platforms?: string[]; name: string; description: string; version: string; size: number; filename: string; status: PluginStatus; preference?: 'enabled' | 'disabled'; recordedSha256?: string; recordedVersion?: string; installedVersion?: string; installedSha256?: string; updateAvailable?: boolean };
 export type PluginView = 'catalog' | 'offline' | 'lan' | 'local';
-export type PluginIntent = { address?: string; share?: boolean };
+export type PluginIntent = { singlePackage?: boolean; address?: string; share?: boolean };
 export type OfflinePackage = { filename: string; plugin?: OfficialPlugin & {sha256: string}; problem?: string };
 export type OfflineScan = { folder: string; packages: OfflinePackage[]; warning?: string };
 export type LanScan = { address: string; packages: OfflinePackage[]; warning?: string };
@@ -116,7 +116,7 @@ function publish(next: typeof snapshot) {
 
 export type PluginSnapshot = {
   version?: string;
-  access?: {visitor?:string; projectScopeId?:string; services?: import('../shared/sharing.mjs').SharingServices};
+  access?: {visitor?:string; projectScopeId?:string; draftIdentity?:string; services?: import('../shared/sharing.mjs').SharingServices};
   extensions?: Extension[];
   resources?: string[];
   collaboration?: string[];
@@ -184,7 +184,7 @@ export function lockPluginSession() {
 function matchesAccess(data: PluginSnapshot) {
   const access = remoteAccess();
   return access && (!data.access || ((data.access.visitor || '') === (access.visitor || '') &&
-    data.access.projectScopeId === access.projectScopeId &&
+    data.access.projectScopeId === access.projectScopeId && data.access.draftIdentity === access.draftIdentity &&
     sameSharingGrants(sessionServices(data.access), access.services)));
 }
 

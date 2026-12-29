@@ -135,9 +135,16 @@ export function cache(input: string, o: Opt) {
 }
 export async function cookie(input: string, o: Opt) {
   const { getDomain } = await import('tldts');
-  const origin = new URL(o.origin),
-    req = new URL(o.url),
-    page = new URL(o.page);
+  const address = (value: string, label: string) => {
+    try {
+      const url = new URL(value);
+      if (url.protocol === 'http:' || url.protocol === 'https:') return url;
+    } catch { /* Use the same field label as the form. */ }
+    throw Error('请为「' + label + '」填写完整的 HTTP 或 HTTPS 地址。');
+  };
+  const origin = address(o.origin, '设置来源'),
+    req = address(o.url, '请求地址'),
+    page = address(o.page, '顶层页面');
   const site = (u: URL) =>
     u.protocol + '//' + (getDomain(u.hostname, { allowPrivateDomains: true }) ?? u.hostname);
   const reqSite = site(req), pageSite = site(page), same = reqSite === pageSite;

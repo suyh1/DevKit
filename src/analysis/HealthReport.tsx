@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, AlertTriangle, ChevronRight } from 'lucide-react';
 import { useReport } from './report-context';
+import { tableDelimiter } from './tabular';
 import { ReportCard, ExportReport, EditLink, SourceGrid, usePages, useSorting } from './ReportControls';
 import {
   groupIssues,
@@ -13,6 +14,7 @@ import {
 
 function Correction({ group, data }: { group: IssueGroup; data: SourceTable }) {
   const { task, edit, disabled } = useReport();
+  const line = data.lines?.[group.number - 1];
   const source = group.number === 1 ? data.header : data.rows[group.number - 2];
   const [fields, setFields] = useState(() =>
     Array.from({ length: Math.max(source.length, data.header.length) }, (_, i) => source[i] ?? ''),
@@ -21,17 +23,18 @@ function Correction({ group, data }: { group: IssueGroup; data: SourceTable }) {
   const changed = source.length !== fields.length || fields.some((v, i) => v !== source[i]);
   return (
     <ReportCard
-      title={'修正第 ' + group.number + ' 行'}
+      title={'修正第 ' + group.number + ' 条记录'}
       subtitle={group.issues.map((i) => i.kind + ' · ' + i.detail).join('，')}
       className="rp-correction"
-      actions={<EditLink line={group.number} />}
+      actions={<EditLink line={line?.first ?? group.number}
+        label={line ? '定位原文第 ' + line.first + (line.last > line.first ? '–' + line.last : '') + ' 行' : '编辑源表'} />}
     >
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (!changed || disabled) return;
           try {
-            edit({ input: replaceRecord(task.input, group.number, fields) }, true);
+            edit({ input: replaceRecord(task.input, group.number, fields), inputMeta: { modified: true } }, true);
           } catch (error) {
             setProblem((error as Error).message);
           }
@@ -66,7 +69,7 @@ function Correction({ group, data }: { group: IssueGroup; data: SourceTable }) {
           </button>
         )}
         <button type="submit" className="secondary-button" disabled={!changed || disabled}>
-          保存并复查
+          应用并复查
         </button>
       </form>
       {problem && <p role="alert">{problem}</p>}
@@ -76,7 +79,8 @@ function Correction({ group, data }: { group: IssueGroup; data: SourceTable }) {
 
 export default function HealthReport() {
   const {
-    task: { input },
+    task: { input, fileName, inputMeta },
+    save,
     ready,
     report,
     header,
@@ -84,7 +88,12 @@ export default function HealthReport() {
   const [selected, select] = useState<number>();
   const [facet, setFacet] = useState('');
   const [search, setSearch] = useState('');
-  const data = useMemo(() => tablePreview(input), [input]);
+  const data = useMemo(() => tablePreview(input, true, false, true), [input]);
+  const format = tableDelimiter(input) === '\t' ? 'TSV' : 'CSV';
+  const saveSource = <button type="button" className="text-button" onClick={() =>
+    save(input, (fileName?.replace(/\.[^.]+$/, '') || 'table') + '-checked.' + format.toLowerCase())}>
+    另存{inputMeta?.modified ? '修正版' : '当前表格'} {format}
+  </button>;
   const records = useMemo(() => reportTable(report), [report]);
   const { counts, groups } = useMemo(() => groupIssues(records), [records]);
   const current = counts.has(facet) ? facet : '';
@@ -128,7 +137,7 @@ export default function HealthReport() {
               title="源表"
               subtitle={data.rows.length.toLocaleString() + ' 行'}
               actions={<EditLink />}
-              footer="首行为列名，按原始记录编号"
+              footer={<>首条为列名，按原始记录编号。{saveSource}</>}
             >
               <SourceGrid
                 data={data}

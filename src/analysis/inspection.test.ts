@@ -1,3 +1,4 @@
+import { ConfirmationProvider } from '../Confirmation';
 import { describe, it, expect } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -37,10 +38,10 @@ describe('reference lists and file evidence', () => {
   it('provides a keyboard target for failed inspections without adding an extra tab stop', () => {
     const noop = () => {};
     for (const id of ['encoding-repair', 'file-signature', 'binary-struct'] as const) {
-      const html = renderToStaticMarkup(createElement(InspectorDesk, {
+      const html = renderToStaticMarkup(createElement(ConfirmationProvider, { children: createElement(InspectorDesk, {
         id, file: new File(['<'], 'sample.dat'), error: '无法解析文件', busy: false,
         pick: noop, paste: false, text: '', onText: noop, options: {}, option: noop, run: noop, cancel: noop,
-      }));
+      }) }));
       expect(html).toMatch(/role="alert"[^>]*tabindex="-1">无法解析文件/i);
       expect(html).toContain('查看结果');
     }

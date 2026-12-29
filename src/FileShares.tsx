@@ -3,7 +3,8 @@ import { TextInput } from './TextControl';
 import Skeleton from './Skeleton';
 import FileShareCollection, { ShareRoots, ShareViewPicker } from './FileShareCollection';
 import FileShareEditor, { type EditShare } from './FileShareEditor';
-import { emptySearch, filterShares, localLink, sharesPerPage, scopeLabel } from './share-presentation';
+import { emptySearch, filterShares, localLink, sharesPerPage, scopeLabel, visitorAvailability } from './share-presentation';
+import { useVerifiedSharingStatus } from './sharing-status';
 export { ShareRoots };
 import { measureDirectoryRoom } from './directory-room';
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -197,6 +198,7 @@ export function PublishedFileShares({ active }: { active: boolean }) {
 }
 
 export default function FileShares({ active }: { active: boolean }) {
+  const host = useVerifiedSharingStatus();
   const [state, setState] = useState<FileShareState | null>(null),
     [editor, setEditor] = useState<EditShare | null>(null);
   const [error, setError] = useState(''),
@@ -301,6 +303,7 @@ export default function FileShares({ active }: { active: boolean }) {
               saved.running ? '已启动' : saved.error || '已保存，未启动',
               scopeLabel(saved.roots),
               saved.running ? (saved.links.some((link) => !localLink(link)) ? '局域网可直连' : '仅本机直连') : '',
+              visitorAvailability(saved, host),
             ]
               .filter(Boolean)
               .join(' · ');

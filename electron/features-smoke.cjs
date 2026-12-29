@@ -61,7 +61,7 @@ module.exports = async function featuresSmoke(window, output) {
   await click('返回清单', pane+' .checksum-panel');
   await js('[...document.querySelectorAll(".tab-close")].forEach(button=>button.click())');
   await openTool('JSON 格式化');
-  await require('./result-details-smoke.cjs')({ js, wait, fill, click, pane });
+  await require('./result-details-smoke.cjs')({ window, js, wait, fill, click, pane });
   await click('返回流程', pane);
   await js(`document.querySelector('${pane} .recipe-panel > header button').click()`);
   await js(`document.querySelector('${pane} .rp-input-menu button').click()`);

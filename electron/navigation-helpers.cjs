@@ -108,5 +108,5 @@ module.exports = function navigationHelpers(window) {
     await wait('!document.querySelector("#shared-sidebar-panel")');
     await wait('!document.querySelector(".workspace:not([hidden]) > .loading-skeleton")');
   }
-  return { catalog, filterLibrary, libraryIds, openTool, openSharedPanel, openWorkspace, visitLibrary, openSettings };
+  return { wait, expand, catalog, filterLibrary, libraryIds, openTool, openSharedPanel, openWorkspace, visitLibrary, openSettings };
 };

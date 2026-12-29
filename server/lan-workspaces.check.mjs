@@ -155,6 +155,9 @@ test('host import previews duplicates and invalid rows, stores metadata and hono
   assert.deepEqual(preview.map(item => !!item.error), [false, true, true]);
   assert.deepEqual(await lan.hostRequest('list'), []);
   const [host] = await lan.hostRequest('import-connections', rows);
+  assert.equal(host.imported, true);
+  assert.equal((await lan.hostRequest('import-connections', rows))[0].imported, false);
+  assert.equal((await lan.hostRequest('list'))[0].imported, undefined);
   assert.deepEqual([host.group, host.tags, host.pinned, host.mac], ['Test', ['api'], true, '02:ab:34:56:78:90']);
   assert.deepEqual(lan.displayTarget(host.id,'viewer'),{address:'192.0.2.5',port:4999});
   assert.throws(()=>lan.displayTarget(host.id,'unknown'),{status:404});

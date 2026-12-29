@@ -98,7 +98,7 @@ export default function ResultSelection({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onCopy(selection.text)}
           >
-            复制选区
+            复制选区 · {selection.text.split(/\r\n?|\n/).length} 行
           </button>,
           document.body,
         )}

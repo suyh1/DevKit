@@ -4,7 +4,7 @@ import type { ProjectState } from '../shared/projects.mjs';
 import { useConfirmation } from './Confirmation';
 import { TextInput } from './TextControl';
 import { projectRequest, type Sharing, type SharingVisitor } from './project-api';
-import { batchVisitorGrants, changeVisitorGrant, sharingChanges, toggleVisitorAction, visitorGrantState, type SharingService } from './sharing-grants';
+import { batchVisitorGrants, changeVisitorGrant, effectiveVisitorAccess, sharingChanges, toggleVisitorAction, visitorGrantState, type SharingService } from './sharing-grants';
 import VisitorProjectScope, { projectScopeRows } from './VisitorProjectScope';
 
 type Props = {
@@ -48,7 +48,20 @@ export default function VisitorPermissions({ visitor, draft, catalog, update, op
   const host = draft.services;
   const search = query.trim().toLowerCase();
   const enabled = catalog.filter(({ id }) => host[id]?.enabled);
-  const count = enabled.filter(({ id }) => visitor.services[id]?.enabled).length;
+  const preview = effectiveVisitorAccess(visitor, host, catalog);
+  const count = preview.filter(row => row.active).length;
+  const scope = visitor.projectScope;
+  const [review, setReview] = useState(false);
+  const [projects, setProjects] = useState<Set<string> | null>();
+  useEffect(() => {
+    if (!review || scope?.mode !== 'selected' || !host.projects.enabled || !visitor.services.projects.enabled) return;
+    let disposed = false;
+    setProjects(undefined);
+    void projectRequest<ProjectState>('get').then(value => {
+      if (!disposed) setProjects(new Set(projectScopeRows(value).map(row => row.id)));
+    }, () => { if (!disposed) setProjects(null); });
+    return () => { disposed = true; };
+  }, [review, scope?.mode, host.projects.enabled, visitor.services.projects.enabled]);
   const matching = catalog.filter(({ name, permissions }) => !search ||
     [name, ...permissions.map(p => p.label)].join(' ').toLowerCase().includes(search));
   const shown = matching.filter(({ id }) => visitor.services[id]?.enabled || (!onlyGranted && host[id]?.enabled));
@@ -82,10 +95,35 @@ export default function VisitorPermissions({ visitor, draft, catalog, update, op
       projectRow.current?.scrollIntoView({ block: 'nearest' });
     });
   }
+  async function toggleAction(item: SharingService, key: string, label: string) {
+    if (!visitor.services[item.id]?.enabled && !await confirm({
+      title: '同时授予栏目查看权限？',
+      detail: <>「{visitor.name || '新访客'}」需要先获得「{item.name}」的{item.readLabel || '查看权限'}才能使用「{label}」。只添加这两项，其他操作保持关闭。</>,
+      confirm: '授予查看与该操作', cancel: '取消', primary: true,
+    })) return;
+    update(toggleVisitorAction(visitor, host, item, key));
+  }
   return <>
+    <details className="visitor-effective" onToggle={event => setReview(event.currentTarget.open)}>
+      <summary>按当前草稿，此访客可访问 {count} 栏 · 核对实际权限</summary>
+      {review && <>
+        <p>列出全部栏目，不受下方筛选影响。应用成功后生效。</p>
+        <ul>{preview.map(row => <li key={row.id} data-access={row.id}>
+          <strong>{row.name}</strong>
+          {row.denied ? <span>{row.denied}</span> : <>
+            <span>{[row.base, ...row.allowed].join('、')}</span>
+            {row.restricted && scope?.mode === 'selected' && <span>{!scope.allow.length ? '尚未分配项目' :
+              projects === null ? '未能读取项目，请展开项目范围重试' : !projects ? '正在核对项目…' :
+              '当前有效 ' + scope.allow.filter(id => projects.has(id)).length + ' / 已选 ' + scope.allow.length + ' 个项目'}。不可编辑、探测或下载配置备份。</span>}
+            {!!row.missing.length && <span>访客未获准 · {row.missing.join('、')}</span>}
+            {!!row.unavailable.length && <span>主机未开放 · {row.unavailable.join('、')}</span>}
+          </>}
+        </li>)}</ul>
+      </>}
+    </details>
     <div className="sharing-services-title">
       <h3>可访问栏目 <span className="sharing-summary-pill">{count} / {enabled.length}</span></h3>
-      {!!shown.length && <small>勾选操作会同时授予查看权限</small>}
+      {!!shown.length && <small>首次授予操作需确认查看权限</small>}
       {needsHost ? <button type="button" className="secondary-button visitor-closed" onClick={openClosed}>选择开放栏目</button> :
         <button type="button" className="text-button" onClick={() => openServices(search)}>管理开放栏目</button>}
     </div>
@@ -144,7 +182,7 @@ export default function VisitorPermissions({ visitor, draft, catalog, update, op
               onClick={() => expandProjects(!projectsOpen)}>{projectsOpen ? '收起' : '项目范围'}<ChevronDown size={14} /></button>}
             {options.map(p => <label key={p.key} title={p.detail}>
               <input type="checkbox" className="form-check" data-permission={p.key} checked={state.granted && !!service[p.key]}
-                onChange={() => update(toggleVisitorAction(visitor, host, item, p.key))} />
+                onChange={() => void toggleAction(item, p.key, p.label)} />
               {p.label}{!state.available.includes(p) && '（已暂停）'}
             </label>)}
             {(!host[id]?.enabled || (blocked.length > 0 && !limited && scope?.mode !== 'closed')) &&

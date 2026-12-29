@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { EditorBody } from '../documents/DocumentCode';
 import { ReportCard, usePages } from './ReportControls';
 import { type InspectorState } from './inspection';
-import { byteRange, offsetLabel } from './file-evidence';
+import { byteRange } from './file-evidence';
 import AnalysisTable from './AnalysisTable';
 import BytePreview from './BytePreview';
 import { bitString, pointLabel, sizeDefinition, structurePoints, type StructurePoint } from './structure-fields';
@@ -115,7 +115,7 @@ function StructureData({ report, copy, save, filename, options, compact }: Inspe
             }
             footer={
               <>
-                {selected.note} · {selected.length} 字节 · {offsetLabel(selected.start)}
+                {selected.note} · {selected.length} 字节 · 偏移 {selected.start} · {byteRange(selected)}
               </>
             }
           >
@@ -141,7 +141,7 @@ function StructureData({ report, copy, save, filename, options, compact }: Inspe
               >
                 <b>{pointLabel(point, template)}</b>
                 <code>
-                  {offsetLabel(point.start)} · {point.length} 字节
+                  偏移 {point.start} · {byteRange(point)} · {point.length} 字节
                 </code>
                 {point.value && <span>{point.value}</span>}
                 {point.note && <small>{point.note}</small>}

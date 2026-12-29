@@ -61,8 +61,10 @@ async function passwordHash(password, salt) {
     else running--;
   }
 }
-export async function passwordRecord(password) {
+export async function passwordRecord(password, existing) {
   if (typeof password !== 'string' || password.length < 8 || password.length > 128) fail('访问口令需为 8–128 字符。');
+  if (existing?.hash && await matchesPassword(password, existing))
+    return { salt: existing.salt, hash: existing.hash };
   const salt = randomBytes(16).toString('hex');
   return { salt, hash: (await passwordHash(password, salt)).toString('hex') };
 }
@@ -82,7 +84,10 @@ export async function updateVisitors(input, previous = [], declarations) {
     if (!name || names.has(name)) fail('访客名称必须唯一，仅可用字母、数字、下划线、点和短横线。');
     names.add(name);
     const existing = previous.find(record => record.name === name);
-    const credentials = item.password ? await passwordRecord(item.password) : existing;
+    // Replacing a row with a newly created visitor of the same name must
+    // never inherit credentials or resume that visitor's open drafts.
+    const previousCredentials = item.hasPassword === false ? undefined : existing;
+    const credentials = item.password ? await passwordRecord(item.password, previousCredentials) : previousCredentials;
     if (!credentials) fail(`请设置访客 ${name} 的访问口令。`);
     const services = sharingServices({ services: item.services }, declarations);
     const value = item.projectScope === undefined ? existing?.projectScope : item.projectScope;

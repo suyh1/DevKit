@@ -1,0 +1,5 @@
+.tool-file-assignment, .tool-file-assignment label { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.tool-file-assignment label { padding:10px; border-radius:8px; background:var(--soft); }
+.tool-file-assignment select { max-width:100%; min-width:0; }
+.tool-file-assignment label span { overflow-wrap:anywhere; }
+:is(.document-desk, .text-workbench, .report-desk) .stale-banner { overflow-wrap:anywhere; }

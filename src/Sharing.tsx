@@ -304,7 +304,8 @@ function SharingPanel({
   const { registry } = useOfficialPlugins();
   const { serviceCatalog, preset } = useMemo(() => registeredSharingServices(registry), [registry]);
   const published = useSharingStatus();
-  const visitorEditor = useRef<{ add: () => void }>(null);
+  const visitorEditor = useRef<{ add: () => void; locate: (index: number) => void }>(null);
+  const [returnHistory, setReturnHistory] = useState(false);
   const [draft, updateDraft] = useState<Sharing | null>(null),
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(true);
@@ -441,7 +442,8 @@ function SharingPanel({
         setMessage('共享已停止，草稿仍待保存。');
       } else {
         savedDraft(value);
-        if (action === 'start' && !draft.running) {
+        const newAddress = action === 'start' && (!draft.running || draft.addresses.join('|') !== value.addresses.join('|'));
+        if (newAddress) {
           columnSource.current = null;
           scrollPositions.current.settings = 0;
           switchPage('settings');
@@ -449,14 +451,15 @@ function SharingPanel({
         }
         setMessage(action === 'stop' ? '共享已停止，自动启动已关闭。'
           : action === 'save-sharing-stopped' ? value.autoStart ? '设置已保存，下次启动时自动开启共享。' : '设置已保存，共享和自动启动均已关闭。'
-          : draft.running ? '共享设置已应用。' : '工作台共享已启动。');
+          : draft.running ? newAddress ? '共享设置已应用，请将新地址提供给访客。' : '共享设置已应用。' : '工作台共享已启动。');
       }
     } catch (failure) {
       setError((failure as Error).message);
       try {
         const value = await refresh();
+        setBaseline(value);
         updateDraft(current => current && { ...current, running: value.running, addresses: value.addresses });
-        if (value.running) setError('设置未应用，原权限仍然有效。' + (failure as Error).message);
+        if (value.running) setError('设置未应用，原权限仍然有效。草稿已保留，可修正后重试。' + (failure as Error).message);
         else if (action === 'stop') setError('共享已停止，自动启动设置未能保存。' + (failure as Error).message);
       } catch {}
     } finally {
@@ -484,7 +487,13 @@ function SharingPanel({
         icon={<Radio size={18} />}
         headerActions={draft && <>
           <span className="sharing-header-state" data-running={draft.running}>{draft.running ? '共享中' : '未开启'}</span>
-          <AccessHistory />
+          <AccessHistory saved={baseline ?? draft} draft={draft} catalog={serviceCatalog}
+            opened={() => setReturnHistory(false)}
+            locate={index => {
+              switchPage('visitors');
+              setReturnHistory(true);
+              visitorEditor.current?.locate(index);
+            }} />
         </>}
         closeLabel="关闭共享设置"
         discardDetail="放弃后，本次编辑的登录方式、连接设置、开放栏目与访客授权都不会保存。"
@@ -560,6 +569,12 @@ function SharingPanel({
               {error || `局域网共享未能自动启动。 ${published?.startupError}`}
             </p>}
             {draft && <>
+              {canPublish && <div className="sharing-live-summary">
+                <strong>{baseline?.running ? '生效中 · 端口 ' + baseline.port + ' · ' +
+                  serviceCatalog.filter(item => baseline.services[item.id]?.enabled).length + ' 栏' : '当前未开启'}</strong>
+                <span>{draft.running ? '应用成功后替换权限，受影响的访客需重新登录。'
+                  : '仅保存不会立即开放。开启共享后访客可连接。'}</span>
+              </div>}
               {!canPublish && <p className="sharing-save-hint" role="status">
                 {!enabledCount ? page === 'services' ? '至少选择一个栏目。' :
                   <button type="button" className="text-button" onClick={() => openServices('', page === 'visitors' ? '当前访客' : undefined)}>尚未开放栏目</button>
@@ -570,6 +585,8 @@ function SharingPanel({
                 onClick={() => switchPage(columnSource.current!.page)}>
                 {columnSource.current.page === 'visitors' ? '返回访客权限' : '返回共享设置'}
               </button> : null}
+              {page === 'visitors' && returnHistory && <button type="button" className="text-button visitor-return"
+                onClick={() => panel.current?.querySelector<HTMLElement>('.sharing-history > summary')?.click()}>返回访问记录</button>}
               {enabledCount > 0 && page !== 'visitors' && draft.allowDefault === false && !active &&
                 <button type="button" className="text-button visitor-return" onClick={openVisitors}>
                   {draft.visitors?.length ? '分配访客权限' : '添加访客'}</button>}

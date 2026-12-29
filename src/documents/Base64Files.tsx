@@ -1,3 +1,4 @@
+import { useSingleFile } from '../ToolFileAssignment';
 import { useState } from 'react';
 import { Copy, Download, Files } from 'lucide-react';
 import { base64File } from '../base64-file';
@@ -29,6 +30,7 @@ export default function Base64Files() {
     note('');
     warn('');
   }
+  const pickFile = useSingleFile(encode);
   async function encode(source: File) {
     reset();
     wait(true);
@@ -132,7 +134,7 @@ export default function Base64Files() {
                   label="编码文件"
                   showSelection={false}
                   disabled={busy}
-                  onFiles={(files) => void encode(files[0])}
+                  onFiles={pickFile}
                 />
                 <span>可拖入任意文件 · 最大 16 MB</span>
                 <label className="rp-line">

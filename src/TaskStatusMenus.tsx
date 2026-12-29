@@ -126,7 +126,7 @@ export function RunningTasks({
                 {name}
                 {!!context.length && <small>{context.join(' · ')}</small>}
               </span>
-              <small>运行中</small>
+              <small>进行中 · 可切换</small>
             </button>
           );
         })}

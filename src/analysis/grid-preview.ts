@@ -1,5 +1,5 @@
 import type { Opt } from './tabular';
-import { readGrid } from './visual';
+import { GridInputError, readGrid } from './visual';
 
 export type GridCell = {
   name: string;
@@ -61,7 +61,13 @@ export function previewGrid(input: string, options: Opt) {
         .trim(),
     };
   } catch (e) {
-    return { message: (e as Error).message };
+    if (!(e instanceof GridInputError)) return { message: (e as Error).message };
+    const rows = input.slice(0, end).split('\n', e.line);
+    const line = rows.pop() ?? '';
+    const offset = rows.reduce((n, row) => n + row.length + 1, 0);
+    const token = [...line.matchAll(/\S+/g)][e.column - 1];
+    const from = offset + (token?.index ?? line.trimEnd().length);
+    return { message: e.message, issue: { from, to: from + (token?.[0].length ?? 0), line: e.line } };
   }
 }
 

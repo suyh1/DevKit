@@ -449,6 +449,10 @@ test('named grants intersect publication permissions and removing one visitor re
     return { cookie: response.headers.get('set-cookie').split(';')[0], session: await response.json() };
   }
   const a = await login(visitors[0]), b = await login(visitors[1]);
+  assert.ok(a.session.draftIdentity);
+  assert.notEqual(a.session.draftIdentity, b.session.draftIdentity);
+  const same = await login(visitors[1]);
+  assert.equal(same.session.draftIdentity, b.session.draftIdentity);
   assert.deepEqual(a.session.services.projects, { enabled: true, edit: false, probe: false, configBackup: false });
   assert.equal(a.session.services.http.enabled, false);
   assert.equal(b.session.services.http.send, false);
@@ -456,6 +460,27 @@ test('named grants intersect publication permissions and removing one visitor re
   await host.start({ ...options, password: '', services: global, allowDefault: false, visitors: [{ name: visitors[1].name, services: http }] });
   assert.equal((await call('/api/projects/state', undefined, 'GET', a.cookie)).status, 401);
   assert.equal((await call('/api/http/get-library', {}, 'POST', b.cookie)).status, 200);
+  await host.start({ ...options, password: '', services: global, allowDefault: false, visitors: [visitors[1]] });
+  assert.equal((await call('/api/http/get-library', {}, 'POST', b.cookie)).status, 401);
+  const reauthenticated = await login(visitors[1]);
+  assert.equal(reauthenticated.session.draftIdentity, b.session.draftIdentity);
+  const replacement = { ...visitors[1], password: 'new-test-password' };
+  await host.start({ ...options, password: '', services: global, allowDefault: false, visitors: [replacement] });
+  const next = await login(replacement);
+  assert.notEqual(next.session.draftIdentity, b.session.draftIdentity);
+  assert.equal((await call('/api/http/get-library', {}, 'POST', reauthenticated.cookie)).status, 401);
+  await host.start({ ...options, password: '', services: global, allowDefault: false, visitors: [{ ...replacement, hasPassword: false }] });
+  assert.equal((await call('/api/http/get-library', {}, 'POST', next.cookie)).status, 401);
+  assert.notEqual((await login(replacement)).session.draftIdentity, next.session.draftIdentity);
+  await host.start({ ...options, services: global, allowDefault: true, visitors: [replacement] });
+  const anonymous = await call('/api/sharing/login', { password: options.password }, 'POST', '');
+  const previous = await anonymous.json();
+  await host.start({ ...options, services: global, allowDefault: true, visitors: [replacement] });
+  assert.equal((await call('/api/http/get-library', {}, 'POST', anonymous.headers.get('set-cookie').split(';')[0])).status, 401);
+  const resume = await call('/api/sharing/login', { password: options.password }, 'POST', '');
+  assert.ok(previous.draftIdentity);
+  assert.equal((await resume.json()).draftIdentity, previous.draftIdentity);
+  assert.equal((await call('/api/sharing/login', { password: options.password, visitor: '  ' }, 'POST', '')).status, 401);
   const records = await host.audit();
   assert.ok(records.some(item => item.visitor === visitors[0].name && item.outcome === 'revoked' && !Object.hasOwn(item, 'sourceAddress')));
   assert.ok(!JSON.stringify(records).includes(visitors[1].password));

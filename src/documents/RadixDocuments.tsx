@@ -157,10 +157,10 @@ export default function RadixDocuments() {
             if (e.dataTransfer.types.includes('Files')) e.preventDefault();
           }}
           onDrop={(e) => {
-            const file = e.dataTransfer.files[0];
-            if (!file) return;
+            const files = e.dataTransfer.files;
+            if (!files.length) return;
             e.preventDefault();
-            if (!busy) void load(file, false);
+            if (!busy) void load(files, false);
           }}
         >
           <header className="rp-line">

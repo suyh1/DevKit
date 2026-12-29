@@ -154,6 +154,7 @@ async function basicTools(window, output) {
   const { pane, run, text, click, fill, wait } = controls(window);
   const open = async id => { await openTool(entries.find(entry => entry.id === id).name); };
   const close = () => run(() => document.querySelector('.task-tab.selected .tab-close').click());
+  await require('./tool-input-smoke.cjs')(window, output, { pane, run, text, click, fill, wait, open, close });
   const mode = value => click('.field-mode button[value="' + value + '"]');
   async function drop(side, name, content) {
     await run((s, name, content) => {

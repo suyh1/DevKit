@@ -8,6 +8,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { animate, reducedMotion } from './motion-primitives';
 import { Search, ArrowUp, ArrowDown, CornerDownLeft, X, SearchX } from 'lucide-react';
 import { tools, type Options, type ToolId } from './tools';
+import type { Suggestion } from './detection';
 import type { Task } from './workbench';
 import { toolIcons, categoryMeta } from './ui';
 import { searchToolResults, searchWorkspaceResults } from './discovery';
@@ -18,7 +19,7 @@ import { workspaceModuleNav } from './ui';
 import { workspaceModules } from './catalog';
 import { shiftEnterShortcut } from './platform-keys';
 
-export default function CommandPalette({ open, resumeQuery, onClose, onChoose, favorites = [], recent = [], pages = [], tasks = [], onResume }: { open: boolean; resumeQuery?: boolean; onClose: () => void; onChoose?: (id: ToolId, fresh?: boolean, options?: Options) => void; favorites?: ToolId[]; recent?: ToolId[]; pages?: WorkspacePage[]; tasks?: Task[]; onResume?: (id: string) => void }) {
+export default function CommandPalette({ onDetect, activity, open, resumeQuery, onClose, onChoose, favorites = [], recent = [], pages = [], tasks = [], onResume }: { onDetect?: (match: Suggestion) => void; activity?: ReadonlyMap<string,number>; open: boolean; resumeQuery?: boolean; onClose: () => void; onChoose?: (id: ToolId, fresh?: boolean, options?: Options) => void; favorites?: ToolId[]; recent?: ToolId[]; pages?: WorkspacePage[]; tasks?: Task[]; onResume?: (id: string) => void }) {
   const { hasTool } = useActiveCatalog();
   const dialog = useRef<HTMLDialogElement>(null), input = useRef<HTMLInputElement>(null), results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [selection, setSelection] = useState('');
@@ -30,12 +31,15 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
   const { action: suggested, pending, unavailable, retry } = useTaskSuggestion(open ? query : '');
   const pageKey = pages.join(',');
   const { revisions } = useOfficialPlugins();
+  const failedPages = useRef<WorkspacePage[]>([]);
+  const [readAttempt, retryResources] = useState(0);
   const completed = useRef(false);
   // Changing the result filter must not discard a batch while another
   // source is pending. A local-only query still never starts a shared read.
   const wantsResources = open && !!query.trim() && !!pageKey && (scope !== 'tool' || indexState === 'loading');
   useEffect(() => {
     completed.current = false;
+    failedPages.current = [];
     setResources([]);
     setIndexState('ready');
   }, [open, pageKey, revisions]);
@@ -53,8 +57,11 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
       setResources(previous => previous.concat(rows));
     };
     const timer = setTimeout(() => {
-      setResources([]);
-      void workspaceSearch(pages, next => {
+      const failed = failedPages.current;
+      const requested = workspaceModules.filter(item =>
+        pages.includes(item.id) && (!failed.length || failed.includes(item.id))).map(item => item.id);
+      setResources(previous => failed.length ? previous.filter(row => !failed.includes(row.page)) : []);
+      void workspaceSearch(requested, next => {
         if (controller.signal.aborted) return;
         for (const row of next) if (row.id) buffer.push(row);
         if (!frame && buffer.length) frame = requestAnimationFrame(publish);
@@ -62,12 +69,13 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
         if (controller.signal.aborted) return;
         cancelAnimationFrame(frame);
         publish();
-        completed.current = !states.some(state => state.status === 'rejected');
+        failedPages.current = requested.filter((_, index) => states[index]?.status === 'rejected');
+        completed.current = !failedPages.current.length;
         setIndexState(completed.current ? 'ready' : 'partial');
       });
     }, 100);
     return () => { clearTimeout(timer); cancelAnimationFrame(frame); controller.abort(); };
-  }, [wantsResources, pageKey, revisions]);
+  }, [wantsResources, pageKey, revisions, readAttempt]);
   const resourceIndex = useMemo(() => {
     const names = new Map(workspaceModules.map(item => [item.id, item.name]));
     const visible = new Set(pages);
@@ -84,12 +92,14 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
     const terms = normalized.split(/\s+/);
     const hashAt = query.indexOf('#');
     const pasted = hashAt >= 0 ? parseWorkspaceLink(query.slice(hashAt).trim()) : undefined;
-    const allShared: (WorkspaceResult & { taskMatch?: boolean })[] = pasted && pages.includes(pasted.page)
+    const allShared: (WorkspaceResult & { taskMatch?: boolean; seed?: Suggestion })[] = pasted && pages.includes(pasted.page)
       ? [{ ...pasted, label: '打开资源链接', detail: workspaceModules.find(module => module.id === pasted.page)?.name || '共享资源', taskMatch: true }]
       : [
         ...searchWorkspaceResults(query, suggested ?? null).filter(({ item }) => pages.includes(item.id))
           .map(({ item, action }) => ({
             page: item.id, label: action?.reason ?? item.name, detail: action ? item.name : item.description, taskMatch: !!action,
+            seed: action?.kind === 'workspace' && (action.workspaceInput !== undefined || action.httpDraft ||
+              action.payload || action.service || action.hostDraft) ? action : undefined,
             id: action?.kind === 'workspace' ? action.resourceId : undefined,
           })),
         ...(normalized ? resourceIndex.filter(({ text }) => terms.every(term => text.includes(term))).map(row => row.item) : []),
@@ -99,7 +109,8 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
       if (!tool || !hasTool(task.toolId)) return [];
       const file = task.fileName || task.originFile;
       const title = file || tool.name;
-      const detail = [file && tool.name, '任务 ' + (index + 1), task.status === 'running' ? '运行中' : task.status === 'error' ? '失败' : !task.saved && task.input ? '未保存' : ''].filter(Boolean).join(' · ');
+      const last = activity?.get(task.id);
+      const detail = [file && tool.name, last && ('最近操作 ' + new Date(last).toLocaleString()), '任务 ' + (index + 1), task.status === 'running' ? '运行中' : task.status === 'error' ? '失败' : !task.saved && task.input ? '未保存' : ''].filter(Boolean).join(' · ');
       if (!terms.every(term => (title + ' ' + detail + ' ' + tool.id).normalize('NFKC').toLowerCase().includes(term))) return [];
       return [{ key: 'task:' + task.id, title, detail, action: '继续任务', Icon: toolIcons[task.toolId], local: true, taskMatch: false,
         category: categoryMeta[tool.category].key, choose: (fresh: boolean) => fresh ? onChoose?.(tool.id, true) : onResume(task.id) }];
@@ -107,10 +118,11 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
     const toolResults = allMatches.map(({ item: tool, action }) => ({ key: 'tool:' + tool.id, title: action?.reason ?? tool.name,
       detail: action ? tool.name : (normalized ? tool.description : tool.category + ' · ' + tool.english),
       action: '打开工具', local: true, taskMatch: !!action, category: categoryMeta[tool.category].key, Icon: toolIcons[tool.id],
-      choose: (fresh: boolean) => onChoose?.(tool.id, fresh, action?.kind === 'tool' ? action.options : undefined) }));
+      choose: (fresh: boolean) => action?.kind === 'tool' && action.input !== undefined && onDetect
+        ? onDetect(action) : onChoose?.(tool.id, fresh, action?.kind === 'tool' ? action.options : undefined) }));
     const sharedResults = allShared.map(item => ({ key: JSON.stringify([item.page, item.id, item.host]), title: item.label,
       detail: item.detail, action: item.id && !item.taskMatch ? '进入资源' : '打开栏目', local: false, taskMatch: !!item.taskMatch, category: '', Icon: workspaceModuleNav[item.page].Icon,
-      choose: () => openWorkspaceLink(item.page, item.id) }));
+      choose: () => onDetect && item.seed ? onDetect(item.seed) : openWorkspaceLink(item.page, item.id) }));
     const local = scope === 'shared' ? [] : normalized ? [...toolResults, ...taskResults] : [...taskResults, ...toolResults];
     const shared = scope === 'tool' ? [] : sharedResults;
     // Four stable priority buckets avoid repeated Unicode normalization in a sort comparator.
@@ -124,7 +136,7 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
       return { entries: groupPalette(groups.flat()), localCount: taskResults.length + toolResults.length, sharedCount: sharedResults.length };
     }
     return { entries: groupPalette(entries), localCount: taskResults.length + toolResults.length, sharedCount: sharedResults.length };
-  }, [open, query, suggested, scope, tasks, onChoose, onResume, favorites, recent, pageKey, resourceIndex, hasTool, wantsResources, toolIndex]);
+  }, [open, query, suggested, scope, tasks, activity, onDetect, onChoose, onResume, favorites, recent, pageKey, resourceIndex, hasTool, wantsResources, toolIndex]);
   const scopePending = !!query.trim() && !completed.current && scope === 'tool';
   const total = entries.length;
   // Preserve keyboard selection when a late resource batch shifts the result past the fold.
@@ -193,7 +205,10 @@ export default function CommandPalette({ open, resumeQuery, onClose, onChoose, f
           onMouseDown={event => event.preventDefault()} onClick={() => { setScope(value); resetSelection(); input.current?.focus(); }}>{label}</button>
       ))}
     </div>}
-    <div className="command-section-label" role="status">{keys.length < total ? `已显示 ${keys.length} / ${total}` : query ? `找到 ${total} 项` : '快速打开'}{wantsResources && (indexState === 'loading' ? ' · 正在读取资源' : indexState === 'partial' ? ' · 部分来源读取失败' : '')}{onChoose && !query && <span> · 按名称查找，粘贴识别请到工作台</span>}</div>
+    <div className="command-section-label" role="status">{keys.length < total ? `已显示 ${keys.length} / ${total}` : query ? `找到 ${total} 项` : '快速打开'}{wantsResources && (indexState === 'loading' ? ' · 正在读取资源' : indexState === 'partial' ? ' · 部分来源读取失败' : '')}
+      {wantsResources && indexState === 'partial' && <button type="button" className="text-button" onClick={() => {
+        retryResources(attempt => attempt + 1); input.current?.focus();
+      }}>重试未读取的来源</button>}{onChoose && !query && <span> · 按名称查找，粘贴识别请到工作台</span>}</div>
     <MotionReveal><MotionGroup groupRef={results} className="command-results" id="command-results" role="listbox" aria-label="搜索结果">
       {!total && <div className="command-empty"><SearchX size={30} /><strong role="status">{pending ? '正在本地匹配操作…' : '暂时没有匹配结果'}</strong>
         {unavailable && <button type="button" onClick={retry}>重试本地语义匹配</button>}

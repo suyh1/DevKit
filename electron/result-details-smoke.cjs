@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { clipboard } = require('electron');
 
 // Runs in the JSON workspace opened by the feature suite.
-module.exports = async function resultDetails({ js, wait, fill, click, pane }) {
+module.exports = async function resultDetails({ window, js, wait, fill, click, pane }) {
   const inPane = selector => `document.querySelector(${JSON.stringify(pane + ' ' + selector)})`;
   const filter = pane + ' .preview-toolbar input';
   async function importJson(source, name) {
@@ -33,6 +33,9 @@ module.exports = async function resultDetails({ js, wait, fill, click, pane }) {
     await wait('!document.querySelector(".app-toast")');
     const marker = require('node:crypto').randomUUID();
     await clipboard.writeText(marker);
+    // macOS suppresses focus events on inactive renderer windows.
+    window.focus(); window.webContents.focus();
+    await wait('document.hasFocus()');
     await js(`document.querySelector(${JSON.stringify(tree + ' .json-field-key[title="' + path + '"]')}).parentElement.focus()`);
     await wait(`${inPane('.json-path')}.textContent.includes(${JSON.stringify(path)})`);
     await js(`${inPane('.json-more')}.click()`);

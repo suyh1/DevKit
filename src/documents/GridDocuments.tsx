@@ -12,7 +12,7 @@ import { lineIndex } from './source-range';
 import './grid-documents.css';
 
 export default function GridDocuments() {
-  const { task, busy, ready, option, edit, onEdit, focusDocument, maximized } = useDocuments();
+  const { task, busy, ready, option, edit, onEdit, focusDocument, maximized, copy, onRun, invalidDraft } = useDocuments();
   const { input, options: o } = task;
   const [guides, toggle] = useState(true);
   const [editing, expand] = useState(false);
@@ -31,8 +31,11 @@ export default function GridDocuments() {
   // A new mark also asks CodeMirror to reveal its line. Keep the mark
   // stable when focus moves from the input to CSS in the stacked view.
   const sourceMarks = useMemo(
-    () => (current ? [{ from: current.from, to: current.to, active: true }] : undefined),
-    [current],
+    () => {
+      const cell = preview.issue ?? current;
+      return cell && cell.to > cell.from ? [{ from: cell.from, to: cell.to, active: true }] : undefined;
+    },
+    [current, preview.issue],
   );
   const css = useMemo(() => {
     if (ready) return task.output;
@@ -44,7 +47,7 @@ export default function GridDocuments() {
   useEffect(() => {
     if (ready && !document.activeElement?.closest('.input-card, .grid-gap, .grid-ratios')) expand(false);
   }, [ready]);
-  const sourcePoint = current?.from ?? 0;
+  const sourcePoint = preview.issue?.from ?? current?.from ?? 0;
   function locate() {
     expand(true);
     focusDocument('input', sourcePoint);
@@ -142,7 +145,7 @@ export default function GridDocuments() {
         hidden={!show && maximized !== 'input'}
         placeholder="每行一组区域名，空格分隔，以 . 表示空位"
         subtitle={<span>名称用空格分隔，空位用 .</span>}
-        highlight={current && lines.line(current.from)}
+        highlight={preview.issue?.line ?? (current && lines.line(current.from))}
         marks={sourceMarks}
         onCursor={(from) => {
           const match = model?.areas.find((area) => area.from <= from && from <= area.to);
@@ -163,6 +166,7 @@ export default function GridDocuments() {
               </span>
             )}
           </header>
+          {preview.issue && <button className="text-button" onClick={locate}>定位到第 {preview.issue.line} 行</button>}
           <GridPreview
             input={source}
             options={o}
@@ -181,7 +185,15 @@ export default function GridDocuments() {
           copyLabel="复制 CSS"
           value={css}
           placeholder="输入有效区域和列宽比例后预览 CSS"
-          subtitle={!ready && css ? <span>预览 · 生成后可复制和导出</span> : undefined}
+          subtitle={!ready && css ? <span>实时预览</span> : undefined}
+          hideTools={!ready}
+          actions={!ready && css ? (
+            <button type="button" className="text-button" disabled={busy || invalidDraft} onClick={() => {
+              // This preview uses the same complete grid as the worker. Truncated previews never reach this action.
+              onRun();
+              void copy(css, '已复制当前网格 CSS');
+            }}>更新并复制 CSS</button>
+          ) : undefined}
           highlight={current?.line}
           footer={note}
           onCursor={(_, __, line) => {

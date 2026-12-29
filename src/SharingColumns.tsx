@@ -193,7 +193,7 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
           {!!permissions.length && <fieldset className="sharing-service-permissions" data-expanded aria-label={name + '访问权限'}>
             <div className="sharing-service-perm-head">
               <p>{on ? '基础权限包含' + (item.readLabel || base[id] || '查看栏目内容') + '。' :
-                '直接勾选操作会同时开放栏目。'}{audience.paused ? '重新开放将恢复原有访客的访问。' : ''}</p>
+                '勾选操作时需核对栏目开放范围。'}{audience.paused ? '重新开放将恢复原有访客的访问。' : ''}</p>
               {available.length > 1 && <div className="sharing-service-perm-actions">
                 <button type="button" className="text-button" disabled={granted === available.length}
                   onClick={() => void review(preset('full', [item]), [item])}>全选本项</button>
@@ -209,7 +209,9 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
                 <input className="form-check" type="checkbox" data-permission={p.key} disabled={!allowed}
                   checked={allowed && on && !!policy[p.key]} onChange={event => {
                     const initial = on ? policy : emptySharingServices(catalog)[id];
-                    update({ ...current, [id]: { ...initial, enabled: true, [p.key]: event.target.checked } });
+                    const next = { ...current, [id]: { ...initial, enabled: true, [p.key]: event.target.checked } };
+                    if (!on) void review(next, [item]);
+                    else update(next);
                   }} />
                 <span><strong>{p.label}</strong><small>{detail}</small></span>
               </label>;

@@ -1,3 +1,4 @@
+import { ConfirmationProvider } from './Confirmation';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { jsonObjectFields, patchJsonField } from './result-model';
@@ -82,13 +83,13 @@ describe('input and result interaction audit', () => {
   it('disables stale/failed/imported copy, export and routing, but allows a successful empty result', () => {
     const base = { ...createTask('base64'), input: 'abc', output: 'YWJj', elapsed: 1 };
     for (const status of ['idle', 'stale', 'error', 'cancelled', 'running', 'success'] as const) {
-      const html = renderToStaticMarkup(<ToolWorkspace task={{ ...base, status }} preferences={defaultPreferences} onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} onSend={() => {}} />);
+      const html = renderToStaticMarkup(<ConfirmationProvider><ToolWorkspace task={{ ...base, status }} preferences={defaultPreferences} onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} onSend={() => {}} /></ConfirmationProvider>);
       for (const label of ['复制结果', '导出结果文件']) {
         const tag = html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))?.[0];
         expect(!tag || tag.includes('disabled=""'), `${status} ${label}`).toBe(status !== 'success');
       }
     }
-    const html = renderToStaticMarkup(<ToolWorkspace task={{ ...base, status: 'success', output: '' }} preferences={defaultPreferences} onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} onSend={() => {}} />);
+    const html = renderToStaticMarkup(<ConfirmationProvider><ToolWorkspace task={{ ...base, status: 'success', output: '' }} preferences={defaultPreferences} onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} onSend={() => {}} /></ConfirmationProvider>);
     expect(html).toContain('处理完成，结果为空');
     expect(html.match(/<button[^>]*aria-label="复制结果"[^>]*>/)![0]).not.toContain('disabled');
   });

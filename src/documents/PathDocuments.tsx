@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Copy, LocateFixed } from 'lucide-react';
 import { TextInput } from '../TextControl';
 import ActionPopover from '../ActionPopover';
-import { selectJsonMatches } from '../developer';
+import { inspectJsonPath } from '../developer';
 import { usePages } from '../analysis/ReportControls';
 import { DocumentFrame, DocumentPair } from './DocumentFrame';
 import DocumentCode from './DocumentCode';
@@ -24,19 +24,21 @@ export default function PathDocuments() {
   const [all, showAll] = useState(false);
   const pattern = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const hits = useMemo(() => {
-    if (!ready) return [];
+  const { hits, miss } = useMemo(() => {
+    if (!ready) return { hits: [], miss: undefined };
     try {
       const { line } = lineIndex(input);
-      return selectJsonMatches(input, path || '$').map(({ node, path }, n) => ({
+      const { matches, miss } = inspectJsonPath(input, path || '$');
+      const hits = matches.map(({ node, path }, n) => ({
         node,
         path: shortPath(path),
         first: line(node.start),
         last: line(node.end - 1),
         n,
       }));
+      return { hits, miss };
     } catch {
-      return [];
+      return { hits: [], miss: undefined };
     }
   }, [input, path, ready]);
   const pages = usePages(hits, 40, path, '匹配项');
@@ -117,7 +119,11 @@ export default function PathDocuments() {
       {!hits.length && (
         <div className="rp-line">
           <span>没有匹配项</span>
-          <button className="text-button" onClick={() => editPath()}>
+          {miss && <span className="rp-scope" style={{ overflowWrap: 'anywhere' }}>
+            最后匹配到 <code>{shortPath(miss.parent)}</code>。
+            {miss.choices.length ? '可尝试 ' + miss.choices.join('、') : '没有可列出的子键。'}
+          </span>}
+          <button className="text-button" onClick={() => editPath(miss?.offset)}>
             修改路径
           </button>
         </div>

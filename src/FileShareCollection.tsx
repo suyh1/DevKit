@@ -19,7 +19,8 @@ import SegmentedControl from './SegmentedControl';
 import { WorkspaceShortcuts } from './related-workspaces';
 import { measureDirectoryRoom } from './directory-room';
 import type { FileShare } from './planning-share-api';
-import { copyAddress, localLink, scopeLabel, sharesPerPage, shareStatus, shareTone } from './share-presentation';
+import { copyAddress, localLink, scopeLabel, sharesPerPage, shareStatus, shareTone, visitorAvailability } from './share-presentation';
+import { useVerifiedSharingStatus } from './sharing-status';
 
 export function ShareRoots({
   roots,
@@ -60,6 +61,7 @@ type Actions = {
 };
 
 function State({ item }: { item: FileShare }) {
+  const host = useVerifiedSharingStatus();
   return (
     <span className="fs-state">
       <span className="pl-state" data-tone={shareTone(item)}>
@@ -67,7 +69,7 @@ function State({ item }: { item: FileShare }) {
         {shareStatus(item)}
       </span>
       <span title="发布由访客访问权限控制，服务运行时可用">
-        {item.published ? (item.running ? '已发布 · 需授权' : '已设为发布 · 待启动') : '未发布'}
+        {visitorAvailability(item, host)}
       </span>
     </span>
   );

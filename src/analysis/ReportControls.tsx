@@ -1,3 +1,4 @@
+import { inputLabel } from '../task-input';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, Download, FileUp, PencilLine, X } from 'lucide-react';
 import ActionPopover from '../ActionPopover';
@@ -35,12 +36,12 @@ export function ReportCard({
   );
 }
 
-export function ExportReport() {
+export function ExportReport({ label }: { label?: string } = {}) {
   const { ready, download, exportLabel } = useReport();
   return (
     <button type="button" className="text-button" disabled={!ready} onClick={download}>
       <Download size={15} />
-      {exportLabel}
+      {label || exportLabel}
     </button>
   );
 }
@@ -406,7 +407,7 @@ export function PairFiles({ labels, summary }: { labels: [string, string]; summa
     <div className="rp-pair-files">
       {labels.map((label, i) => {
         const side = i ? 'target' : 'input',
-          title = i ? task.options.targetFileName : task.fileName || task.originFile;
+          title = inputLabel(task, !!i);
         return (
           <div key={side} className="rp-line">
             <button

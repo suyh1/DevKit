@@ -169,10 +169,10 @@ export default function CronDocuments() {
               if (e.dataTransfer.types.includes('Files')) e.preventDefault();
             }}
             onDrop={(e) => {
-              const file = e.dataTransfer.files[0];
-              if (file) {
+              const files = e.dataTransfer.files;
+              if (files.length) {
                 e.preventDefault();
-                void load(file, false);
+                void load(files, false);
               }
             }}
           >

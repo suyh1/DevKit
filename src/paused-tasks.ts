@@ -3,7 +3,7 @@ import type { OfficialPlugin } from './official-plugins';
 import type { EditorLanguage } from './CodeEditor';
 import type { Task } from './workbench';
 
-type Identity = { name: string; pluginId?: string };
+type Identity = { files?: string[]; name: string; pluginId?: string };
 export type PausedTask = Identity & { task: Task; ready: boolean; label: string; language?: EditorLanguage };
 export type EditorPosition = { anchor: number; head: number; top: number; left: number };
 export type TaskCursor = { position?: EditorPosition; focus?: boolean; language?: EditorLanguage };
@@ -11,7 +11,8 @@ export type TaskCursor = { position?: EditorPosition; focus?: boolean; language?
 // Session-only display metadata. Do not hold plugin components or callbacks
 // once their authorized registry entries have gone away.
 export function usePausedTasks(tasks: Task[], available: Task[], tools: Map<string, { name: string }>,
-  providers: Record<string,string>, plugins: OfficialPlugin[]) {
+  providers: Record<string,string>, plugins: OfficialPlugin[],
+  files: ReadonlyMap<string, {file?: File; right?: File}>) {
   const identities = useRef(new Map<string, Identity>());
   const cursors = useRef(new Map<string, TaskCursor>());
   const [waiting, setWaiting] = useState<Set<string>>(() => new Set());
@@ -46,16 +47,28 @@ export function usePausedTasks(tasks: Task[], available: Task[], tools: Map<stri
   }
   const paused = new Map<string, PausedTask>();
   const impact = new Map<string, number>();
+  const details = new Map<string,{text:number;files:number;running:number;names:string[]}>();
+
   for (const task of tasks) {
     const ready = !unavailable.has(task.id);
     const identity = identities.current.get(task.id);
     const owner = task.provider && plugins.find(plugin =>
       plugin.id === task.provider || (plugin.publisher && plugin.logicalId && plugin.publisher + '/' + plugin.logicalId === task.provider));
     const pluginId = ready ? providers[task.toolId] : identity?.pluginId || (owner ? owner.id : undefined);
-    if (pluginId && pluginId !== 'core') impact.set(pluginId, (impact.get(pluginId) ?? 0) + 1);
+    const draft = files.get(task.id);
+    const fileNames = [draft?.file?.name, draft?.right?.name].filter((name): name is string => !!name);
+    if (pluginId && pluginId !== 'core') {
+      impact.set(pluginId, (impact.get(pluginId) ?? 0) + 1);
+      const summary = details.get(pluginId) ?? {text:0,files:0,running:0,names:[] as string[]};
+      if(task.fileOnly || fileNames.length)summary.files++;
+      if(task.input)summary.text++;
+      if(task.status==='running')summary.running++;
+      summary.names.push(fileNames.join(' / ') || task.fileName || task.originFile || identity?.name || tools.get(task.toolId)?.name || '未命名任务');
+      details.set(pluginId,summary);
+    }
     if (ready && !waiting.has(task.id)) continue;
     const plugin = plugins.find(item => item.id === pluginId);
-    paused.set(task.id, { task, ready, pluginId, language: cursors.current.get(task.id)?.language, name: identity?.name || plugin?.name || task.toolId,
+    paused.set(task.id, { task, ready, pluginId, files: fileNames, language: cursors.current.get(task.id)?.language, name: identity?.name || plugin?.name || task.toolId,
       label: ready ? '继续编辑' : plugin?.status === 'disabled' ? '已停用' : '暂不可用' });
   }
   function resume(id: string) {
@@ -67,5 +80,5 @@ export function usePausedTasks(tasks: Task[], available: Task[], tools: Map<stri
       return next;
     });
   }
-  return { paused, impact, resume, cursor, announcement };
+  return { paused, impact, details, resume, cursor, announcement };
 }

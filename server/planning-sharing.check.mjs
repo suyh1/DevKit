@@ -65,7 +65,9 @@ test('file shares persist independently, scope browsing and stream valid folder 
     const second = (await shares.request('save', { revision: result.revision, value: { ...value, name: '另一个共享', port: await freePort(), published: false } })).shares[1];
     assert.equal((await fetch(new URL('/', link))).status, 404);
     assert.match(await (await fetch(link)).text(), /共享资料/);
+    assert.match(await (await fetch(link)).text(), /id="root-0"/);
     const listing = await (await fetch(link + '0/')).text();
+    assert.match(listing, /#root-0">共享资料<\/a>/);
     assert.match(listing, /报告 #1\.txt/);
     assert.doesNotMatch(listing, /不限本页或筛选结果/);
     assert.match(listing, /只读下载/);
@@ -304,6 +306,12 @@ test('directory browsing reuses compact listings independently of ZIP limits and
     assert.match(await read('1/?page=251'), /other-25001/);
     assert.equal(scans, 4, 'an oversize listing does not evict other listings');
     assert.equal((await fetch(state.shares[0].links[0] + '1/?zip=1')).status, 413);
+    const zipLink = second.match(/class="primary" href="([^"]+)"/)[1].replaceAll('&amp;', '&');
+    const busy = await fetch(new URL(zipLink, state.shares[0].links[0]), { headers: { accept: 'text/html' } });
+    assert.equal(busy.status, 413);
+    const resume = (await busy.text()).match(/href="([^"]+)">返回目录/)[1].replaceAll('&amp;', '&');
+    assert.match(resume, /1\/\?q=HIT-&page=2$/);
+    assert.match(await (await fetch(new URL(resume, state.shares[0].links[0]))).text(), /hit-101/);
   } finally {
     mock.mock.restore(); syncBuiltinESMExports();
     await shares.close();

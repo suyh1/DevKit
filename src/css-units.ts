@@ -30,6 +30,19 @@ export function cssUnits(input: string, options: Options) {
     .join('\n');
 }
 
+// Keep blank slots aligned for editing, including invalid rows on another page.
+export function unitPreview(lines: string[], options: Options) {
+  const values = lines.map((line) => {
+    try {
+      return cssUnits(line, options);
+    } catch {
+      return '';
+    }
+  });
+  const valid = values.filter(Boolean);
+  return { values, text: valid.join('\n'), count: valid.length, firstError: values.indexOf('') };
+}
+
 export function equation(line: string, result: string, options: Options) {
   const { from, to, base, viewport } = cssBasis(options);
   const factor = (unit: string) => (unit === 'vw' ? '(' + viewport + ' ÷ 100)' : String(base));

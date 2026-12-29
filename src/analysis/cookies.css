@@ -38,6 +38,14 @@
 .cookie-field > input {
   width: 100%;
 }
+.cookie-scenario { display:flex; gap:4px 12px; padding:8px var(--rp-pad); flex-wrap:wrap; }
+.cookie-scenario > strong { flex:1 0 100%; font-size:13px; }
+.cookie-scenario .text-button { overflow-wrap:anywhere; text-align:start; white-space:normal; }
+.cookie-mini-input, .cookie-outcome, .cookie-check details { overflow-wrap:anywhere; min-width:0; }
+@container report (max-width:570px) {
+  .cookie-forms .cookie-actions > .rp-end { display:none; }
+  .cookie-forms .cookie-fields { padding-block:6px; gap:5px; }
+}
 .cookie-forms .rp-editor {
   box-shadow: none;
   border: 0;

@@ -59,7 +59,10 @@ type ToolClient = {
   validate?(options: Options): void;
   mergeOutput?(previous: string, next: string): string;
   imageAction?: string;
-  Workbench?: ComponentType<{ relatedWorkspaces?: WorkspaceLink[]; headingActions?:React.ReactNode; initialImage?: File; task: Task; onEdit(patch: Partial<Task>): void; onRun(): void; onCancel(): void; onNotice: Notify }>;
+  Workbench?: ComponentType<{ relatedWorkspaces?: WorkspaceLink[]; headingActions?:React.ReactNode; initialImage?: File;
+    initialDraft?: { file?: File; right?: File };
+    onDraft?(draft: { file?: File; right?: File }): void;
+    task: Task; onEdit(patch: Partial<Task>): void; onRun(): void; onCancel(): void; onNotice: Notify }>;
   Preview?: ComponentType<{ source: string }>;
   extra?: { operation: string; sourceLabel?: string; multiline?: boolean; title: string; sample: string;
     options: Options; labels: Record<string, string | string[]>; ext: string };

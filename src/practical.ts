@@ -83,15 +83,16 @@ export function parseCsv(input: string, delimiter: string, preserveBlankRecords 
     if (char === delimiter) { cell(i); started = true; }
     else if (char === '\n' || char === '\r') { if (started || field || row.length || preserveBlankRecords) line(i); if (char === '\r' && text[i + 1] === '\n') i++; cellStart=i+1; firstLine = ++physicalLine; }
     else if (char === '"' && !field && state === 'plain') { state = 'quoted'; started = true; }
-    else { if (state === 'closed' || char === '"') throw new Error(`CSV 第 ${rows.length + 1} 条记录的引号格式不正确。`); field += char; started = true; }
+    else { if (state === 'closed' || char === '"') throw new Error(`CSV 第 ${rows.length + 1} 条记录的引号格式不正确，见第 ${physicalLine} 行。`); field += char; started = true; }
   }
-  if (state === 'quoted') throw new Error('CSV 引号未闭合。');
+  if (state === 'quoted') throw new Error(`CSV 引号未闭合。请检查第 ${firstLine} 行开始的记录。`);
   if (started || field || row.length) line(text.length);
   if (!rows.length) throw new Error('没有可转换的记录。');
   return rows;
 }
 function csvToJson(input: string, options: Options): string {
-  const rows = parseCsv(input, options.delimiter === 'tab' ? '\t' : ',');
+  const lines: number[] = [];
+  const rows = parseCsv(input, options.delimiter === 'tab' ? '\t' : ',', false, 100_000, first => lines.push(first));
   const headers = options.headers !== 'none' ? rows.shift()! : null;
   const positions = new Map<string, number>();
   headers?.forEach((name, i) => {
@@ -112,7 +113,7 @@ function csvToJson(input: string, options: Options): string {
     return value;
   };
   return JSON.stringify(rows.map((row, index) => {
-    if (row.length !== width) throw new Error(`第 ${index + (headers ? 2 : 1)} 条记录有 ${row.length} 列，应为 ${width} 列。`);
+    if (row.length !== width) throw new Error(`第 ${index + (headers ? 2 : 1)} 条记录有 ${row.length} 列，应为 ${width} 列。请检查第 ${lines[index + (headers ? 1 : 0)]} 行。`);
     return headers ? Object.fromEntries(headers.map((key, i) => [key, cast(row[i], i)])) : row.map(cast);
   }), null, 2);
 }

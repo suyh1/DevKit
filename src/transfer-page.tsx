@@ -35,6 +35,7 @@ createRoot(document.getElementById('root')!).render(
         </span>
         <TransferAppearance/>
       </header>
+      <p className="transfer-link-storage">主机暂存会把内容上传至上方主机，保留时长见发送设置。在线直传需保持发送页打开，接收文件保存在当前设备。</p>
       <QuickTransfer active edit quickLink />
     </main>
   </ConfirmationProvider>,

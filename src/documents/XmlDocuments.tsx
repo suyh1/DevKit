@@ -46,7 +46,7 @@ export default function XmlDocuments() {
       clearTimeout(timer);
     };
   }, [input, output, ready]);
-  const errorLine = task.error && errorOffset != null ? lines(input.slice(0, errorOffset)) + Number(!errorOffset) : undefined;
+  const errorLine = task.error && errorOffset != null ? lines(input.replace(/\r\n?/g, '\n').slice(0, errorOffset)) + Number(!errorOffset) : undefined;
   const target = showing ? 'output' : 'input';
   const elements = positions?.[target] ?? [];
   const index =
@@ -106,6 +106,7 @@ export default function XmlDocuments() {
         onChange={(mode) => option({ mode })}
       />
       <FormatSettings />
+      <span className="preview-note" role={input.length > 200_000 ? 'alert' : undefined}>XML 最多处理 20 万字符{input.length > 200_000 && '，请缩小输入'}</span>
       {errorLine != null && <span>首个问题在第 {errorLine} 行</span>}
     </>
   );

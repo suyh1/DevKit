@@ -82,7 +82,7 @@ export default function TraceDocuments() {
           </label>
           {trace && (
             <span className="tr-picked" title={trace.chosenId}>
-              {options.traceId?.trim() ? '指定' : '自动选择'} {trace.chosenId} · {trace.nodes.length} 个节点
+              {options.traceId?.trim() ? '指定' : '自动选择节点最多的链路'} {trace.chosenId} · {trace.nodes.length} 个节点
             </span>
           )}
           <ActionPopover

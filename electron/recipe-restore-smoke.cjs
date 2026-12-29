@@ -65,6 +65,7 @@ exports.workspace = async ({ window, js, wait, click, pane, snap }) => {
   assert.equal(path.basename(file), 'orders.csv');
   assert.equal(await fs.readFile(file, 'utf8'), expected);
   await restore({ ...task, options: {} });
+  await click('追加任务', '.confirm-dialog[open]');
   await wait(`!!${current('.sheet-order [role=alert]')} && ${current('.doc-settings .run-button')}.disabled`);
   await snap('restore-missing-columns');
   await js(`${current('[aria-label="选择导出列"]')}.click()`);

@@ -25,7 +25,12 @@ export type ColorProps = {
 };
 
 function useSession(props: ColorProps) {
-  const { primary, favorites, onFavorites } = props;
+  const { favorites, onFavorites } = props;
+  const [fixed, setFixed] = useState<string>();
+  const primary = fixed ?? props.primary;
+  const onPrimary: ColorProps['onPrimary'] = fixed === undefined ? props.onPrimary : (next) => {
+    setFixed((previous) => typeof next === 'function' ? next(previous ?? props.primary) : next);
+  };
   const color = useMemo(() => readColor(primary).color, [primary]);
   const [message, announce] = useState('');
   const [library, setLibrary] = useState(false);
@@ -49,7 +54,11 @@ function useSession(props: ColorProps) {
   function saveColor(value: Color) {
     const hex = hexColor(value);
     if (favorites.includes(hex)) return announce(hex + ' 已在收藏中。');
-    if (favorites.length >= 40) return announce('最多收藏 40 个颜色，请先移除不需要的颜色。');
+    if (favorites.length >= 40) {
+      setLibrary(true);
+      requestAnimationFrame(() => focusVisible(closeButton.current));
+      return announce('已达 40 色上限，请移除不需要的收藏色后重试。');
+    }
     onFavorites((old) => [...old, hex]);
     announce('已收藏 ' + hex + '，保存在本机。');
   }
@@ -70,6 +79,13 @@ function useSession(props: ColorProps) {
   }
   return {
     ...props,
+    primary,
+    onPrimary,
+    linked: fixed === undefined,
+    toggleLink: () => {
+      setFixed(fixed === undefined ? primary : undefined);
+      announce(fixed === undefined ? '本页单独调整主色，其他颜色工具不会跟随。' : '已重新使用共享主色。');
+    },
     color,
     message,
     announce,

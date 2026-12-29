@@ -1,3 +1,4 @@
+import { inputLabel } from '../task-input';
 import { useEffect, useState, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import type { EditorView } from '@codemirror/view';
 import { ArrowLeftRight, ChevronDown, FileUp, FlaskConical, PencilLine, Trash2, Undo2 } from 'lucide-react';
@@ -44,9 +45,10 @@ export type ReportDeskProps = {
   toggleWrap: () => void;
   tabSize: number;
   asCsv: (text: string) => void;
-  copy: (text: string) => Promise<void>;
+  copy: (text: string, receipt?: string) => Promise<void>;
   download: () => Promise<void>;
-  load: (file: File | undefined, right?: boolean) => Promise<void>;
+  save: (text: string, filename: string) => void;
+  load: (file: File | FileList | undefined, right?: boolean) => Promise<void>;
   inputFile: RefObject<HTMLInputElement | null>;
   targetFile: RefObject<HTMLInputElement | null>;
   hint: string;
@@ -184,6 +186,8 @@ export default function ReportDesk(props: ReportDeskProps) {
     const frame = requestAnimationFrame(() => focusEditor(focus.side, editors.current[focus.side]));
     return () => cancelAnimationFrame(frame);
   }, [editing, focus]);
+  const errorSide = spec.second && /^右表/.test(task.error) ? 'target' : 'input';
+  const errorLine = Number(/第\s*(\d+)\s*行/.exec(task.error)?.[1]);
   function editSource(side: Side = 'input', line?: number) {
     // Return to the file or record that opened the editor. The dock and
     // toolbar switch documents, so they should reveal the result itself.
@@ -229,12 +233,12 @@ export default function ReportDesk(props: ReportDeskProps) {
     );
   }
   function drop(e: React.DragEvent, side: Side) {
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
+    const files = e.dataTransfer.files;
+    if (!files.length) return;
     e.preventDefault();
     e.stopPropagation();
     setEditing(true);
-    void load(file, side === 'target');
+    void load(files, side === 'target');
   }
   function editor(side: Side) {
     const right = side === 'target';
@@ -250,6 +254,7 @@ export default function ReportDesk(props: ReportDeskProps) {
       >
         <header className="rp-line">
           <h2>{label}</h2>
+          {spec.sources && <DocumentName label={label || (right ? '右侧' : '左侧')} name={inputLabel(task, right)} encoding={right ? options.targetEncoding : task.encoding} />}
           <div className="rp-line rp-end">
             {right && (
               <>
@@ -327,14 +332,19 @@ export default function ReportDesk(props: ReportDeskProps) {
         {task.error && (
           <div className="task-error" role="alert">
             {task.error}
+            {errorLine > 0 && (!spec.second || /^[左右]表/.test(task.error)) && (
+              <button type="button" onClick={() => editSource(errorSide, errorLine)}>
+                定位{errorSide === 'target' ? '右表' : spec.second ? '左表' : '原文'}第 {errorLine} 行
+              </button>
+            )}
             <button type="button" onClick={onRun}>
               重试
             </button>
           </div>
         )}
-        {task.status === 'stale' && (
+        {(task.status === 'stale' || (!ready && !busy && !!task.output)) && (
           <div className="rp-line stale-banner">
-            输入或配置已更改，请重新{spec.action}。
+            {task.output ? '上次结果' + (task.outputOrigin ? ' · ' + task.outputOrigin : '') : '输入或配置已更改'}，请重新{spec.action}。
             {!editing && (
               <button className="text-button" onClick={() => editSource()}>
                 检查原文
@@ -397,6 +407,7 @@ export default function ReportDesk(props: ReportDeskProps) {
     asCsv: props.asCsv,
     copy: props.copy,
     download: props.download,
+    save: props.save,
     resultLabel: spec.outputLabel,
     exportLabel: exportNames[id] ?? '导出报告',
   };
@@ -538,11 +549,11 @@ export default function ReportDesk(props: ReportDeskProps) {
               </ActionPopover>
             </div>
           </div>
-          {!spec.sources && (task.fileName || task.originFile || options.targetFileName) && (
+          {!spec.sources && (inputLabel(task) || inputLabel(task, true)) && (
             <div className="rp-line rp-files" role="status">
-              <DocumentName label={spec.inputLabel} name={task.fileName || task.originFile} encoding={task.encoding} />
+              <DocumentName label={spec.inputLabel} name={inputLabel(task)} encoding={task.encoding} />
               {spec.second && (
-                <DocumentName label={spec.second} name={options.targetFileName} encoding={options.targetEncoding} />
+                <DocumentName label={spec.second} name={inputLabel(task, true)} encoding={options.targetEncoding} />
               )}
             </div>
           )}

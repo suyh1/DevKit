@@ -232,10 +232,17 @@ export async function createLanHostStore(directory, profiles = () => Object.crea
       return list.find(item => item.id === host.id);
     },
     previewImport: (values, web) => planImport(hosts, values, web, profiles()).rows,
-    importConnections: (values, web) => update(current => {
-      const { next } = planImport(current, values, web, profiles());
-      return next.length === current.length ? current : next;
-    }, web?.ensureCurrent),
+    async importConnections(values, web) {
+      // Capture the IDs while this particular write owns the queue. Never
+      // persist an import receipt or infer it from two different list reads.
+      const added = new Set();
+      const result = await update(current => {
+        const { next } = planImport(current, values, web, profiles());
+        for (const item of next.slice(current.length)) added.add(item.id);
+        return added.size ? next : current;
+      }, web?.ensureCurrent);
+      return result.map(item => ({ ...item, imported: added.has(item.id) }));
+    },
     password: host => decrypt(host, 'secret'),
     setDisplayPassword: (expected, password) => update(async current => {
       const host = current.find(item => item.id === expected.id);

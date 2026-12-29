@@ -62,7 +62,7 @@ function MessageSection({
       actions={
         body !== undefined && (
           <button type="button" className="text-button" onClick={() => copy(body)}>
-            复制正文
+            复制正文 · {body.length.toLocaleString()} 字符
           </button>
         )
       }
@@ -78,10 +78,12 @@ function MessageSection({
           >
             <b>{row.label}</b>
             <code>{row.value.length > 1200 ? row.value.slice(0, 1200) + '…' : row.value}</code>
+            {row.value.length > 1200 && <small>当前显示 1,200 / {row.value.length.toLocaleString()} 字符</small>}
             {row.note && <small>{row.note}</small>}
             <span>第 {row.line} 行</span>
           </button>
-          <button type="button" className="icon-button" aria-label={'复制 ' + row.label} onClick={() => copy(row.value)}>
+          <button type="button" className="icon-button" title={(row.note?.includes('仅预览') ? '复制预览' : '复制全文') + ' · ' + row.value.length.toLocaleString() + ' 字符'}
+            aria-label={(row.note?.includes('仅预览') ? '复制预览 ' : '复制 ') + row.label} onClick={() => copy(row.value)}>
             <Copy size={14} />
           </button>
         </div>
@@ -294,12 +296,12 @@ export default function MessageDocuments() {
           )}
           {report && (
             <details className="message-full" open={full} onToggle={(e) => expand(e.currentTarget.open)}>
-              <summary>完整解析结果 · JSON</summary>
+              <summary>解析报告 · JSON · {output.length.toLocaleString()} 字符</summary>
               {full && (
                 <>
                   <div className="rp-line">
                     <button className="text-button" onClick={() => copy(output)}>
-                      复制完整结果
+                      复制解析报告
                     </button>
                     <button className="text-button" onClick={() => void download()}>
                       导出 JSON

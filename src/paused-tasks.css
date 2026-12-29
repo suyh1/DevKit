@@ -51,3 +51,31 @@
   .paused-draft header > div { flex-basis:100%; }
   .paused-draft { min-height:240px; }
 }
+
+.paused-draft > p.paused-export-info { padding: 6px 14px; overflow-wrap:anywhere; }
+.resume-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-height: min(26rem, 46dvh);
+  overflow: auto;
+  padding: 3px;
+}
+.resume-choice .resume-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 12px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: inherit;
+}
+.resume-entry:hover, .resume-entry:focus-visible { border-color: var(--accent); }
+.resume-entry span { color: var(--accent); font-weight: 600; font-size: 13px; }
+.resume-entry small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }

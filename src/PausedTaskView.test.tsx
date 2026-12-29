@@ -20,7 +20,7 @@ it('keeps empty drafts read-only and only offers editing after the provider retu
       <PausedTaskView entry={draft(ready, fileOnly)} resume={vi.fn()} notify={vi.fn()} />,
     );
     const disabled = render(false);
-    expect(disabled).toContain(fileOnly ? '不包含文本草稿' : '没有输入文字');
+    expect(disabled).toContain(fileOnly ? '工作区不会保存文件内容' : '没有输入文字');
     expect(disabled).toContain('管理插件');
     expect(disabled).not.toMatch(/继续编辑<\/button>|复制原文|导出草稿/);
     const ready = render(true);
@@ -37,4 +37,12 @@ it('uses file and session metadata for paused rows without rendering draft text 
   expect(html).toContain('已停用 · 未保存 · 本次会话');
   expect(html).toContain('aria-label="管理插件 · 文档工具"');
   expect(html).not.toMatch(/private-text|private-key/);
+});
+
+it('names both file inputs without offering an empty export even for a custom panel', () => {
+  const entry = { ...draft(false), files: ['left.fixture', 'right.fixture'] };
+  const html = renderToStaticMarkup(<PausedTaskView entry={entry} resume={vi.fn()} notify={vi.fn()} />);
+  expect(html).toContain('left.fixture / right.fixture');
+  expect(html).toContain('保留原文件');
+  expect(html).not.toContain('导出草稿');
 });

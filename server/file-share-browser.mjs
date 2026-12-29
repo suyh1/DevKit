@@ -217,14 +217,16 @@ const folderAnchor = name => 'folder-' + Buffer.from(name).toString('base64url')
 function page(share, base, relative, rows, { name, parent, archive, back, query = '', page = 1, pages = 1, portal, total = rows.length, hasEntries = total > 0 } = {}) {
   const pageLink = number => escape(base + relative + '?' + new URLSearchParams({ q: query, page: String(number), ...back }));
   const from = query || page > 1 ? '?' + new URLSearchParams({ parentQuery: query, parentPage: String(page) }) : '';
-  const listItems = rows.map(row => `
+  // Root folders with the same display name can come from different paths.
+  const rootLink = base + '#root-' + relative.split('/')[0];
+  const listItems = rows.map((row, index) => `
     <li>
       <span class="item-icon" data-folder="${row.directory}" aria-hidden="true"></span>
-      <div class="entry"><a class="item-name" ${row.directory ? `id="${folderAnchor(row.label)}"` : ''} href="${escape(row.href + (row.directory ? from : ''))}">${escape(row.label)}</a>
+      <div class="entry"><a class="item-name" ${row.directory ? `id="${relative ? folderAnchor(row.label) : 'root-' + index}"` : ''} href="${escape(row.href + (row.directory ? from : ''))}">${escape(row.label)}</a>
         ${row.label.length > 42 ? `<details><summary><span>展开完整名称</span><span>收起名称</span></summary></details>` : ''}</div>
       <span class="item-type">${row.directory ? '文件夹' : escape(path.extname(row.label).slice(1, 10).toUpperCase() || '文件')}</span>
       <span class="item-size">${formatSize(row.size)}</span>
-      <a class="download" href="${escape(row.href + (row.directory ? '?zip=1' : ''))}" aria-label="${escape('下载 ' + row.label + (row.directory ? ' ZIP' : ''))}">${row.directory ? '下载 ZIP' : '下载'}</a>
+      <a class="download" href="${escape(row.href + (row.directory ? (from ? from + '&zip=1' : '?zip=1') : ''))}" aria-label="${escape('下载 ' + row.label + (row.directory ? ' ZIP' : ''))}">${row.directory ? '下载 ZIP' : '下载'}</a>
     </li>`).join('');
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(name || share.name)} · DevKit 文件共享</title>
@@ -304,7 +306,7 @@ function page(share, base, relative, rows, { name, parent, archive, back, query 
 </head><body><main>
 <nav class="trail" aria-label="共享位置"><span>只读下载</span>
   ${portal ? '<a href="/#file-shares">共享工作台</a>' : '<span>DevKit 文件共享</span>'}
-  ${name ? `<span aria-hidden="true">/</span><a href="${escape(base)}">${escape(share.name)}</a>` : ''}
+  ${name ? `<span aria-hidden="true">/</span><a href="${escape(rootLink)}">${escape(share.name)}</a>` : ''}
   ${parent && parent !== base ? `<span aria-hidden="true">/</span><a href="${escape(parent)}">返回上一级</a>` : ''}
 </nav>
 <header class="heading"><h1>${escape(name || share.name)}</h1>
@@ -400,30 +402,35 @@ export async function browseFileShare(share, { request, response, url, base, pro
   const label = names.at(-1) || root.label;
   if (info.isDirectory()) {
     if (!safeName(label)) throw denied();
+    const relative = [index, ...encoded].join('/') + '/';
+    const query = (url.searchParams.get('q') ?? '').trim().slice(0, 160);
+    const back = names.length && url.searchParams.has('parentPage') ? {
+      parentPage: String(Math.max(1, Math.min(100000, Math.trunc(Number(url.searchParams.get('parentPage'))) || 1))),
+      parentQuery: (url.searchParams.get('parentQuery') || '').slice(0, 160),
+    } : undefined;
+    const cursor = page => ({ ...(query && { q: query }), ...(page > 1 && { page: String(page) }), ...back });
+    const requestedPage = Math.max(1, Math.min(100000, Math.trunc(Number(url.searchParams.get('page'))) || 1));
     if (url.searchParams.get('zip') === '1') {
       try { return await streamArchive(response, target, label, protectedRoot, signal, check, request.method); }
       catch (error) {
         if (error.status !== 413 || response.headersSent || !request.headers.accept?.includes('text/html')) throw error;
         response.statusCode = 413;
-        return sendPage(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>请分批下载</title><style>main{max-width:38rem;margin:10vh auto;padding:1rem}</style><main><h1>请分批下载</h1><p>${escape(error.message)}</p><a href="${escape(base + [index,...encoded].join('/') + '/')}">返回目录</a></main></html>`);
+        const params = new URLSearchParams(cursor(requestedPage));
+        const destination = base + relative + (params.size ? '?' + params : '');
+        return sendPage(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>请分批下载</title><style>main{max-width:38rem;margin:10vh auto;padding:1rem}</style><main><h1>请分批下载</h1><p>${escape(error.message)}</p><a href="${escape(destination)}">返回目录</a></main></html>`);
       }
     }
-    const relative = [index, ...encoded].join('/') + '/';
-    const query = (url.searchParams.get('q') ?? '').trim().slice(0, 160);
     const { contents, entries } = await directoryPage(target, protectedRoot, info, query);
     const pages = Math.max(1, Math.ceil(entries.length / entriesPerPage));
-    const current = Math.max(1, Math.min(pages, Math.trunc(Number(url.searchParams.get('page'))) || 1));
+    const current = Math.min(pages, requestedPage);
     const rows = entries.slice((current - 1) * entriesPerPage, current * entriesPerPage).map(entry => ({
       source: path.join(target, entry.name), label: entry.name, href: base + relative + encodeURIComponent(entry.name) + (entry.directory ? '/' : ''), directory: entry.directory,
     }));
     await showSizes(rows, protectedRoot, check);
-    const back = names.length && url.searchParams.has('parentPage') ? {
-      parentPage: String(Math.max(1, Math.min(100000, Math.trunc(Number(url.searchParams.get('parentPage'))) || 1))),
-      parentQuery: (url.searchParams.get('parentQuery') || '').slice(0, 160),
-    } : undefined;
     const previous = back ? '?' + new URLSearchParams({ q: back.parentQuery, page: back.parentPage }) : '';
     const parent = names.length ? base + [index, ...encoded.slice(0, -1)].join('/') + '/' + previous + '#' + folderAnchor(label) : base;
-    return sendPage(page(share, base, relative, rows, { name: label, parent, back, archive: base + relative + '?zip=1', query, page: current, pages, portal, total: entries.length, hasEntries: contents.length > 0 }));
+    const archive = base + relative + '?' + new URLSearchParams({ zip: '1', ...cursor(current) });
+    return sendPage(page(share, base, relative, rows, { name: label, parent, back, archive, query, page: current, pages, portal, total: entries.length, hasEntries: contents.length > 0 }));
   }
   const file = await openSharedFile(target, protectedRoot);
   try {

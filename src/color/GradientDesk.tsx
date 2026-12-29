@@ -21,6 +21,7 @@ export default function GradientDesk() {
   const [angle, setAngle] = useState(135);
   const [extra, setExtra] = useState<Stop[]>([]);
   const [active, setActive] = useState('start');
+  const [undo, setUndo] = useState<{ primary: string; end: string; extra: Stop[]; active: string; after: Stop[]; action: string }>();
   const list = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   useMotionList(list, extra.map((item) => item.id).join('|'));
@@ -41,15 +42,28 @@ export default function GradientDesk() {
       focusVisible(list.current?.querySelectorAll<HTMLInputElement>('.color-value-input')[index]),
     );
   }
-  function exchange() {
+  function exchange(reverse: boolean) {
+    const after = reverse ? mirrorStops(extra) : extra;
+    setUndo({ primary, end, extra, active, after, action: reverse ? '反转' : '交换' });
     onPrimary(end);
     setEnd(primary);
+    setExtra(after);
+    if (reverse) setActive(active === 'start' ? 'end' : active === 'end' ? 'start' : active);
   }
-  function reverse() {
-    exchange();
-    setExtra(mirrorStops);
-    setActive(active === 'start' ? 'end' : active === 'end' ? 'start' : active);
-  }
+  // Editing a stop or changing the linked primary invalidates the previous snapshot.
+  const canUndo = undo && primary === undo.end && end === undo.primary && extra === undo.after;
+  const undoAction = canUndo && (
+    <button className="text-button" onClick={() => {
+      onPrimary(undo.primary);
+      setEnd(undo.end);
+      setExtra(undo.extra);
+      setActive(undo.active);
+      setUndo(undefined);
+      focus(stops.findIndex((stop) => stop.id === undo.active));
+    }}>
+      撤销{undo.action}
+    </button>
+  );
   function add() {
     const { index, position } = stopInWidestGap(extra.map((stop) => stop.position));
     const id = crypto.randomUUID();
@@ -99,10 +113,11 @@ export default function GradientDesk() {
           disabled={type === 'radial'}
           onChange={setAngle}
         />
-        <button type="button" className="text-button color-secondary-button" onClick={reverse}>
+        <button type="button" className="text-button color-secondary-button" onClick={() => exchange(true)}>
           <Repeat2 size={15} />
-          反转整条渐变
+          反转整条渐变 · 镜像所有色标
         </button>
+        {undo?.action === '反转' && undoAction}
         {valid && (
           <div className="color-export">
             <CopyColor text={css} strong>
@@ -196,10 +211,11 @@ export default function GradientDesk() {
             <h2>
               色标 · {total} / {maxGradientStops}
             </h2>
-            <button className="text-button rp-end color-secondary-button" onClick={exchange}>
+            <button className="text-button rp-end color-secondary-button" onClick={() => exchange(false)}>
               <ArrowLeftRight size={15} />
-              交换端点
+              交换端点 · 保留中间色
             </button>
+            {undo?.action === '交换' && undoAction}
           </header>
           <div className="color-stop-list" ref={list}>
             {stops.map((stop, index) => {

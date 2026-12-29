@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import SegmentedControl from '../SegmentedControl';
 import NumberStepper from '../NumberStepper';
 import { TextInput, TextArea } from '../TextControl';
-import { snowflakeLayout, type SnowflakeLayout } from '../analysis/snowflake-layout';
+import { snowflakeLayout, snowflakeSegments, type SnowflakeLayout } from '../analysis/snowflake-layout';
 import { usePages } from '../analysis/ReportControls';
 import { DocumentFrame } from './DocumentFrame';
 import { useDocuments } from './document-context';
@@ -120,6 +120,13 @@ function SnowRows({
       )}
       {reveal && (
         <div ref={block} tabIndex={-1}>
+          <button className="text-button" type="button" onClick={() => void copy([
+            'ID ' + current.id,
+            '布局 ' + snowflakeSegments(layout).map(item => item.label + ' ' + item.bits + ' 位').join(' · '),
+            '纪元 ' + layout.epoch + ' ms · 单位 ' + layout.unitMs + ' ms',
+            '时间 ' + current.utc + ' · ' + current.timestamp + ' ms',
+            '数据中心 ' + current.dc + ' · 机器 ' + current.worker + ' · 序列 ' + current.seq,
+          ].join('\n'))}>复制解析说明</button>
           <SnowflakeReading row={current} layout={layout} />
         </div>
       )}
@@ -227,10 +234,10 @@ export default function SnowflakeDocuments() {
           if (e.dataTransfer.types.includes('Files')) e.preventDefault();
         }}
         onDrop={(e) => {
-          const file = e.dataTransfer.files[0];
-          if (file) {
+          const files = e.dataTransfer.files;
+          if (files.length) {
             e.preventDefault();
-            void load(file, false);
+            void load(files, false);
           }
         }}
       >

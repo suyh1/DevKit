@@ -1,3 +1,4 @@
+import { inputLabel } from '../task-input';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeftRight, ArrowUp, FileUp, Pencil } from 'lucide-react';
 import type { EditorView } from '@codemirror/view';
@@ -144,7 +145,7 @@ export default function DiffDocuments() {
   }
   function caption(side: Side) {
     const right = side === 'target';
-    const name = right ? options.targetFileName : task.fileName;
+    const name = inputLabel(task, right);
     const encoding = right ? options.targetEncoding : task.encoding;
     return (
       <header className="rp-line" key={side} data-side={side}>
@@ -340,8 +341,8 @@ export default function DiffDocuments() {
             e.preventDefault();
             e.stopPropagation();
             const right = (e.target as HTMLElement).closest('[data-side]')?.getAttribute('data-side') === 'target';
-            const file = e.dataTransfer.files[0];
-            if (file) void load(file, right);
+            const files = e.dataTransfer.files;
+            if (files.length) void load(files, right);
           }}
           aria-label="差异对照"
           onKeyDown={(e) => {

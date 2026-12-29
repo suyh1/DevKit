@@ -21,6 +21,7 @@ export default function RecurrenceDocuments() {
   const { input, options, output } = task;
   const zone = options.zone ?? 'Asia/Shanghai';
   const matches = useMemo(() => (ready ? scheduleDates(output, zone) : []), [ready, output, zone]);
+  const start = input.match(/^DTSTART(?:;[^:\r\n]*)?:[^\r\n]+/im)?.[0];
   const rule = rules.find((row) => row.text === input);
   const area = useRef<HTMLDivElement>(null);
   const goBack = () => focusDocument('input');
@@ -109,9 +110,12 @@ export default function RecurrenceDocuments() {
           </button>
         }
         footer={
-          <span>
-            {matches.length ? '已展开 ' + matches.length + ' 次' : (input ? input.split('\n').length : 0) + ' 行'}
-          </span>
+          <>
+            {start && <span style={{ overflowWrap: 'anywhere' }}>规则起点 · {start}</span>}
+            {ready && <span>显示时区 · {zone}</span>}
+            <span>{ready ? '已展开 ' + matches.length + ' 次' : (input ? input.split('\n').length : 0) + ' 行'}</span>
+            {ready && matches.length === Number(options.count) && <span>已到预览上限，规则可能仍有后续日程。</span>}
+          </>
         }
       />
       {ready && !maximized && (

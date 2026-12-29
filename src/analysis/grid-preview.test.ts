@@ -47,3 +47,16 @@ test.each(['x x\nx y', 'x y\nz', 'x 0'])('rejects invalid layouts consistently w
   expect(model).toBeUndefined();
   expect(() => grid(input, settings)).toThrow(message);
 });
+
+test.each([
+  ['\n  head head\n  side 1', 3, 2, '1'],
+  ['head head\nhead main', 2, 2, 'main'],
+  ['head head\nside', 2, 2, ''],
+  ['head head\nside main extra', 2, 3, 'extra'],
+] as const)('points to the source cell or insertion point of an invalid grid', (input, line, col, token) => {
+  const { issue, message } = previewGrid(input, settings);
+  expect(message).toContain('第 ' + line + ' 行第 ' + col + ' 列');
+  expect(issue?.line).toBe(line);
+  expect(input.slice(issue?.from, issue?.to)).toBe(token);
+  if (!token) expect(issue?.from).toEqual(input.length);
+});

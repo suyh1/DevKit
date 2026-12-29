@@ -3,7 +3,7 @@ import { Check, ChevronDown, Search, Star, History } from 'lucide-react';
 import { useActiveCatalog } from './active-catalog';
 import ActionPopover from './ActionPopover';
 import { aliases } from './catalog';
-import { modShortcut } from './platform-keys';
+import { modShortcut, shiftEnterShortcut } from './platform-keys';
 import SegmentedControl from './SegmentedControl';
 import type { ToolId } from './tools';
 import type { Preferences } from './workbench';
@@ -92,19 +92,24 @@ export function StartupSetting({ value, onChange, recent, favorites }: {
   </div>;
 }
 
-export function EditorPreview({ preferences }: { preferences: Preferences }) {
-  return <pre tabIndex={0} className="preference-code" aria-label="编辑器示例"
+export function EditorPreview({ previewText, preferences }: { previewText?: string; preferences: Preferences }) {
+  const [showCurrent, setShowCurrent] = useState(false);
+  return <>
+    {previewText && <button type="button" className="text-button" aria-pressed={showCurrent}
+      onClick={() => setShowCurrent(value => !value)}>{showCurrent ? '使用示例预览' : '预览当前输入（前 240 个字符）'}</button>}
+    <pre tabIndex={0} className="preference-code" aria-label="编辑器示例"
     style={{ fontSize: preferences.fontSize, tabSize: Number(preferences.indent), whiteSpace: preferences.wrap ? 'pre-wrap' : 'pre',
       overflowWrap: preferences.wrap ? 'anywhere' : 'normal' }}>
-    <code><b>const</b>{' project = "项目说明 · Documentation"\n\t'}<b>const</b>{' url = "https://example.org/projects/devkit/documentation/reference?language=zh-CN&section=editor-preferences"'}</code>
-  </pre>;
+    {showCurrent && previewText ? <code>{previewText.slice(0, 240)}</code> : <code><b>const</b>{' project = "项目说明 · Documentation"\n\t'}<b>const</b>{' url = "https://example.org/projects/devkit/documentation/reference?language=zh-CN&section=editor-preferences"'}</code>}
+  </pre></>;
 }
 
 export function KeyboardSettings() {
   const sections = [
-    ['导航', ['搜索工具、任务和共享资源', modShortcut('K')], ['切换任务标签', '←', '→'], ['首个或末个标签', 'Home', 'End']],
+    ['找工具', ['搜索工具、任务和共享资源', modShortcut('K')], ['搜索中为工具新建任务', shiftEnterShortcut()]],
+    ['切换与返回', ['关闭当前浮层', 'Esc'], ['切换任务标签', '←', '→'], ['首个或末个标签', 'Home', 'End']],
     ['编辑器', ['查找文本', modShortcut('F')], ['离开编辑区', 'Esc', 'Tab']],
-    ['任务', ['执行当前任务', modShortcut('↵')], ['关闭选中标签', 'Delete']],
+    ['处理与结果', ['执行当前任务', modShortcut('↵')], ['复制已选结果', modShortcut('C')], ['关闭选中标签', 'Delete']],
   ] as const;
   return <>{sections.map(([title, ...commands]) => <div className="preference-group" key={title}>
     <h3>{title}</h3>

@@ -155,3 +155,20 @@ export function nearby(index: CodecIndex, at: number, count = 14) {
   }
   return result;
 }
+
+export function unchangedEntities(code: string) {
+  const retained = [];
+  for (const match of code.matchAll(/&[a-z][a-z0-9]*;/gi)) {
+    if (htmlEntities(match[0], { mode: 'decode' }) === match[0])
+      retained.push({ offset: match.index!, token: match[0] });
+  }
+  return retained;
+}
+
+export function unmatchedSurrogate(text: string) {
+  for (let index = 0; index < text.length; index++) {
+    const point = text.codePointAt(index)!;
+    if (point > 0xffff) index++;
+    else if (point >= 0xd800 && point <= 0xdfff) return index;
+  }
+}

@@ -1,3 +1,4 @@
+import { useSingleFile } from '../ToolFileAssignment';
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Download, Play, X } from 'lucide-react';
 import LocalFilePicker from '../LocalFilePicker';
@@ -43,6 +44,7 @@ export default function VisionDesk({
   run,
   cancel,
 }: Props) {
+  const pickFile = useSingleFile(pick);
   const desk = useRef<HTMLElement>(null);
   const width = useContentWidth(desk);
   const [preview, setPreview] = useState<Preview>();
@@ -158,7 +160,7 @@ export default function VisionDesk({
       onDrop={(e) => {
         if (!e.dataTransfer.files.length) return;
         e.preventDefault();
-        pick(e.dataTransfer.files[0]);
+        if (!busy) void pickFile(e.dataTransfer.files);
       }}
     >
       <div className="rp-line rp-commands">
@@ -203,13 +205,13 @@ export default function VisionDesk({
           showSelection={false}
           accept="image/*"
           hint={file ? undefined : '或拖入界面截图、设计图 · 图片 ≤ 64 MiB · 最多 2400 万像素'}
-          onFiles={(files) => pick(files[0])}
+          onFiles={pickFile}
         />
         {file && (
           <div className="rp-line rp-end vision-actions">
             {selected && (
               <span>
-                {selected.name} · {selected.blob.size.toLocaleString()} 字节
+                整张{heatmap ? '热图' : '仿真图'} · {selected.name} · {selected.blob.size.toLocaleString()} 字节
               </span>
             )}
             {busy ? (

@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Download, QrCode } from 'lucide-react';
 import type { Task } from './workbench';
+import { inputHistory } from './task-input';
+import { useConfirmation } from './Confirmation';
+import { useSingleFile } from './ToolFileAssignment';
 import type { Notify } from './ToastStack';
 import FileWorkbench, { type FileAnalysisDraft } from './analysis/FileWorkbench';
 import SegmentedControl from './SegmentedControl';
@@ -37,6 +40,36 @@ export default function QrWorkbench({ task, onEdit, onNotice, headingActions, in
   const hint = useId();
   const link = useId();
   const [fileSize, remember] = useState<number>();
+  const [previous, retain] = useState<{ input: ReturnType<typeof inputHistory>; size?: number }>();
+  const confirm = useConfirmation();
+  const pickFile = useSingleFile(load);
+  function rememberDraft() {
+    retain({ input: inputHistory(task), size: fileSize });
+  }
+  async function fromScan(text: string) {
+    if (!text || loading || saving) return;
+    if (input && input !== text && !(await confirm({
+      title: '替换当前生成草稿？',
+      detail: '已有草稿 ' + input.length.toLocaleString() + ' 个字符。识别内容仅用于离线生成二维码，链接不会打开。替换后可撤销。',
+      cancel: '保留草稿', confirm: '替换并生成', primary: true,
+    }))) return;
+    if (input !== text) {
+      rememberDraft();
+      remember(undefined);
+    }
+    warn('');
+    onEdit({ options: { ...options, view: 'generate' },
+      ...(input !== text && { input: text, fileName: undefined, encoding: undefined }) });
+    requestAnimationFrame(() => source.current?.focus());
+  }
+  function undo() {
+    if (!previous) return;
+    warn('');
+    remember(previous.size);
+    onEdit({ ...previous.input, options: { ...options, view: 'generate' } });
+    retain(undefined);
+    requestAnimationFrame(() => source.current?.focus());
+  }
   useEffect(() => {
     const timer = setTimeout(() => prepare(input), 140);
     return () => clearTimeout(timer);
@@ -70,6 +103,7 @@ export default function QrWorkbench({ task, onEdit, onNotice, headingActions, in
     warn('');
     try {
       const data = await readText(file);
+      rememberDraft();
       remember(file.size);
       onEdit({ input: data.text, fileName: file.name, encoding: data.encoding });
     } catch (reason) {
@@ -99,6 +133,7 @@ export default function QrWorkbench({ task, onEdit, onNotice, headingActions, in
       <div className="rp-line qr-toolbar">
         <SegmentedControl
           label="二维码模式"
+          disabled={loading || saving}
           value={scan ? 'scan' : 'generate'}
           options={[
             { value: 'generate', label: '生成' },
@@ -130,7 +165,7 @@ export default function QrWorkbench({ task, onEdit, onNotice, headingActions, in
           onDragOver={(e) => e.preventDefault()}
           onDrop={(event) => {
             event.preventDefault();
-            void load(event.dataTransfer.files[0]);
+            if (!loading && !saving) void pickFile(event.dataTransfer.files);
           }}
         >
           <header className="rp-line">
@@ -138,12 +173,14 @@ export default function QrWorkbench({ task, onEdit, onNotice, headingActions, in
               <label htmlFor={link}>文本或链接</label>
             </h2>
             <div className="rp-line rp-end">
-              <span>导入将替换当前内容</span>
+              {previous ? (
+                <button type="button" className="text-button" disabled={loading || saving} onClick={undo}>撤销替换</button>
+              ) : <span>导入将替换当前内容</span>}
               <LocalFilePicker
                 label="导入文本文件"
                 showSelection={false}
                 disabled={loading}
-                onFiles={(files) => void load(files[0])}
+                onFiles={pickFile}
               />
             </div>
           </header>
@@ -159,6 +196,7 @@ export default function QrWorkbench({ task, onEdit, onNotice, headingActions, in
               spellCheck={false}
               onChange={(e) => {
                 warn('');
+                retain(undefined);
                 onEdit({ input: e.target.value, fileName: undefined, encoding: undefined });
                 remember(undefined);
               }}
@@ -231,6 +269,11 @@ export default function QrWorkbench({ task, onEdit, onNotice, headingActions, in
                 : result.error || (!sizes.includes(size) ? '请选择图片尺寸。' : '输入内容后预览二维码。')}
             </p>
           )}
+          {settled === input && result.error && level !== 'L' && bytes <= 2953 && (
+            <button type="button" className="text-button" onClick={() => onEdit({ options: { ...options, level: 'L' } })}>
+              保留内容，改用 L 级纠错
+            </button>
+          )}
           {qr && (
             <footer className="rp-line" role="status">
               <strong>{sizeLabel}</strong>
@@ -244,7 +287,7 @@ export default function QrWorkbench({ task, onEdit, onNotice, headingActions, in
         </section>
       </div>
       <div hidden={!scan}>
-        <FileWorkbench id="qr-code" initialDraft={initialDraft} onDraft={onDraft} />
+        <FileWorkbench id="qr-code" initialDraft={initialDraft} onDraft={onDraft} onGenerateQr={fromScan} />
       </div>
     </div>
   );

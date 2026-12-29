@@ -58,7 +58,7 @@ export default function AddressDocuments() {
   function locate(span?: Span) {
     if (!span) return;
     select(span);
-    focusDocument('input');
+    focusDocument('input', positions.doc(span.from));
   }
   function copyButton(label: string, value: string, full = false) {
     return (
@@ -100,7 +100,10 @@ export default function AddressDocuments() {
         <>
           {parsed && (
             <>
-              {copyButton('规范地址', parsed.href, true)}
+              <span className="rp-line">
+                {copyButton('规范地址', parsed.href, true)}
+                {(parsed.username || parsed.password) && <span className="rp-warn">已移除登录信息</span>}
+              </span>
               {copyButton('Origin', parsed.origin, true)}
               <button type="button" className="text-button" aria-pressed={raw} onClick={() => showRaw(!raw)}>
                 {raw ? '查看地址属性' : '结果 JSON'}
@@ -179,7 +182,7 @@ export default function AddressDocuments() {
       {parsed && !raw && !maximized && (
         <div className="address-report output-card" tabIndex={-1}>
           {(parsed.username || parsed.password) && (
-            <p className="rp-scope">地址包含登录信息。已从规范地址移除，结果中的用户名和密码只保留掩码。</p>
+            <p className="rp-scope">原文仍含登录信息，解析结果只保留掩码。规范地址保留查询参数和片段。</p>
           )}
           {!rows.length ? (
             <p className="rp-scope">{parsed.hash ? '无查询参数' : '无查询参数与片段'}</p>
@@ -238,7 +241,7 @@ export default function AddressDocuments() {
                 {details && (
                   <div className="address-field">
                     <div>
-                      <span>规范地址</span>
+                      <span>规范地址{(parsed.username || parsed.password) && ' · 已移除登录信息'}</span>
                       <code>{parsed.href}</code>
                     </div>
                     {copyButton('完整规范地址', parsed.href)}

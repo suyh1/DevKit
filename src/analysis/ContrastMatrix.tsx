@@ -33,7 +33,7 @@ const Matrix = memo(function Matrix({ colors, surface, onChoose, close }: Props 
   const viewport = useRef<HTMLDivElement>(null);
   const position = useRef({ x: 0, y: 0 });
   const dialog = useRef<HTMLDialogElement>(null);
-  const expand = useRef<HTMLButtonElement>(null);
+  const overview = useRef({ x: 0, y: 0, row: 0, col: 0 });
   const returning = useRef(false);
   const last = colors.length - 1;
   const row = Math.min(last, spot.row),
@@ -106,22 +106,29 @@ const Matrix = memo(function Matrix({ colors, surface, onChoose, close }: Props 
       move(row, col);
     } else if (returning.current) {
       viewport.current?.scrollTo(position.current.x, position.current.y);
-      focusVisible(expand.current);
+      move(row, col);
       returning.current = false;
     }
   }, [large]);
   const content = (
     <>
       <header className="rp-line">
-        <h3>文字 / 背景</h3>
+        <h3>行是文字色 · 列是背景色</h3>
         <span>WCAG 2.2</span>
         <label className="rp-line">
           <input
             type="checkbox"
             checked={single}
             onChange={(e) => {
-              setSingle(e.target.checked);
-              requestAnimationFrame(() => move(row, col));
+              const next = e.target.checked;
+              const node = viewport.current;
+              if (next && node) overview.current = { x: node.scrollLeft, y: node.scrollTop, row, col };
+              setSingle(next);
+              requestAnimationFrame(() => {
+                const saved = overview.current;
+                if (!next && saved.row === row && saved.col === col) viewport.current?.scrollTo(saved.x, saved.y);
+                move(row, col);
+              });
             }}
           />
           单色对照
@@ -146,7 +153,7 @@ const Matrix = memo(function Matrix({ colors, surface, onChoose, close }: Props 
               返回矩阵
             </button>
           ) : (
-            <button ref={expand} className="text-button" onClick={grow}>
+            <button className="text-button" onClick={grow}>
               <Maximize2 size={15} />
               放大矩阵
             </button>
@@ -204,7 +211,9 @@ const Matrix = memo(function Matrix({ colors, surface, onChoose, close }: Props 
                         data-row={i}
                         data-col={j}
                         data-active={active}
-                        title={fg + ' / ' + bg}
+                        title={'文字 ' + fg + ' / 背景 ' + bg}
+                        aria-label={'文字 ' + fg + '，背景 ' + bg + '，' + ratio.value + ' 比 1，' + ratio.grade}
+                        onClick={() => move(i, j)}
                         onFocus={() => setSpot({ row: i, col: j })}
                         onKeyDown={key}
                       >
@@ -224,7 +233,7 @@ const Matrix = memo(function Matrix({ colors, surface, onChoose, close }: Props 
         </table>
       </div>
       <footer className="rp-line">
-        <div className="rp-line color-matrix-readout">
+        <div className="rp-line color-matrix-readout" aria-live="polite" aria-atomic="true">
           <span>
             文字 <code>{colors[row]}</code>
           </span>

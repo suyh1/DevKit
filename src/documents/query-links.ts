@@ -1,3 +1,4 @@
+import { groupQuery } from '../query-parameters';
 import type { Span } from './codec-links';
 
 export type Parameter = Span & {
@@ -78,3 +79,33 @@ export function addressParts(text: string) {
 export const parameterName = (row: Parameter) => (row.key || '空键名') + (row.total > 1 ? ' · ' + row.occurrence : '');
 export const parameterValue = (row: Parameter) =>
   row.value || (row.rawValue === undefined ? '未提供值' : '空字符串 ""');
+
+
+// Form decoding must see the original escapes to distinguish '+' from '%2B'
+// and a literal '&' from '%26'. An encoded full URL has one outer layer.
+export function urlTransfer(source: string, decoded: string) {
+  const address = (text: string) => /^[a-z][\w+.-]*:\/\//i.test(text.trim());
+  const raw = address(source) || /[=&]/.test(source) ? source : address(decoded) || decoded.includes('=') ? decoded : source;
+  const full = address(raw);
+  const query = queryPart(raw, full).text;
+  let comparison;
+  if (/\+|%2b/i.test(query)) {
+    try {
+      comparison = { component: decodeURIComponent(query), form: decodeURIComponent(query.replace(/\+/g, ' ')) };
+    } catch { /* Percent errors are reported by the URL tool. */ }
+  }
+  return { address: full ? raw : undefined, query, comparison };
+}
+
+export function groupedQueryPreview(rows: Parameter[]) {
+  const grouped = groupQuery(rows.map(({ key, value }) => [key, value] as const));
+  const query = new URLSearchParams();
+  let reordered = false, index = 0;
+  for (const [key, values] of Object.entries(grouped)) {
+    for (const value of Array.isArray(values) ? values : [values]) {
+      if (rows[index++].key !== key) reordered = true;
+      query.append(key, value);
+    }
+  }
+  return { query: query.toString(), reordered, bare: rows.filter(row => row.rawValue === undefined).length };
+}

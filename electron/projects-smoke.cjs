@@ -428,6 +428,13 @@ module.exports = async function checkProjects(window, output, staging) {
   await wait(window.webContents, 'document.querySelector("dialog.config-storage-dialog[open] .config-section code")?.textContent.endsWith("configs")');
   await js('document.querySelector(".config-storage-dialog[open] > header button").click()');
   await wait(window.webContents,'!document.querySelector("dialog[open]")');
+  await js('document.querySelector(".pc-data > button").click()');
+  await wait(window.webContents, '!!document.querySelector(".pc-data [popover]:popover-open")');
+  await js(`[...document.querySelectorAll('.pc-data [popover] button')].find(b => b.textContent.includes('查看配置目录')).click()`);
+  await wait(window.webContents, `document.querySelector('.config-storage-dialog[open] .config-section code')?.textContent === ${JSON.stringify(storage.directory)}`);
+  assert.ok(await js(`[...document.querySelectorAll('.config-storage-dialog[open] button')].some(b => b.textContent.includes('打开目录') && !b.disabled)`));
+  await js('document.querySelector(".config-storage-dialog[open] > header button").click()');
+  await wait(window.webContents, '!document.querySelector("dialog[open]")');
   // Closing a dirty editor must preserve the draft until explicitly discarded.
   await projectAction('团队管理台', 'edit');
   window.focus();

@@ -175,7 +175,10 @@ app
           if (await js(focused)) break;
         }
         await wait(focused);
-        key("A", [process.platform === "darwin" ? "meta" : "control"]);
+        // On macOS the synthetic Cmd+A key event does not consistently
+        // trigger the application menu's native Select All command.
+        if (process.platform === "darwin") window.webContents.selectAll();
+        else key("A", ["control"]);
         await wait(`(()=>{const input=document.querySelector(${JSON.stringify(css)});return input.selectionStart===0 && input.selectionEnd===input.value.length})()`);
         if (text) await window.webContents.insertText(text);
         else key("Backspace");
@@ -426,8 +429,21 @@ app
           const pane = document.querySelector('${selector}'), r = pane.getBoundingClientRect();
           return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
         })()`);
-        await js(`document.querySelector('.pc-grid').scrollTop=0;document.querySelector('.pc-profile-switch[aria-expanded=false]')?.click()`);
-        await wait(`document.querySelector('.pc-profile-results')?.checkVisibility()`);
+        // Move focus off the restored last project before scrolling its grid
+        // home. A plain .click() leaves the card focused under a mobile dialog.
+        await js(`document.querySelector('.pc-profile-switch[aria-expanded=false]')?.focus();
+          document.querySelector('.pc-grid').scrollTo({top:0,behavior:'instant'});
+          document.querySelector('.pc-profile-switch[aria-expanded=false]')?.click()`);
+        // On macOS the first wheel gesture can latch onto the underlying
+        // grid while the modal is still entering the compositor's hit map.
+        await wait(`(() => {
+          const list = document.querySelector('.pc-profile-results');
+          if (!list?.checkVisibility() || document.querySelector('.pc-grid').scrollTop !== 0) return false;
+          const dialog = list.closest('dialog');
+          if (dialog && (!dialog.matches(':modal') || dialog.getAnimations().some(a => a.playState === 'running'))) return false;
+          const r = list.getBoundingClientRect();
+          return list.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+        })()`);
         const sidebar = await panelPoint('.pc-profile-results');
         await wheel(18000, sidebar.x, sidebar.y);
         await wait(`(()=>{const l=document.querySelector('.pc-profile-results'),r=document.querySelector('.pc-grid');
@@ -446,6 +462,8 @@ app
             c.scrollWidth<=c.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth})()`), 'Project panels stay contained');
         await selector('.pc-data > button');
         await wait('document.querySelector(".pc-data > button").getAttribute("aria-expanded") === "true"');
+        await wait('document.querySelector(".pc-data :popover-open")?.textContent.includes("数据保存在共享主机")');
+        assert.equal(await js('document.querySelector(".pc-data").textContent.includes("查看配置目录")'), false);
         await wait(`[...document.querySelectorAll(".pc-data button")].some(e=>{
           if(!e.textContent.includes('备份与恢复')) return false;
           const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
@@ -598,7 +616,15 @@ app
         [390, 844, 1],
       ]) {
         window.setContentSize(width, height);
-        window.webContents.setZoomFactor(zoom);
+        // macOS clamps the physical window height to the active display.
+        // Keep the exact CSS viewport under test, including its aspect ratio.
+        const [actualWidth, actualHeight] = window.getContentSize();
+        const scale = Math.min(1, actualWidth / width, actualHeight / height);
+        if (scale < 1) {
+          window.setContentSize(Math.round(width * scale), Math.round(height * scale));
+          console.log('Portal: testing CSS viewport', width / zoom, height / zoom, 'at device zoom', zoom * scale);
+        }
+        window.webContents.setZoomFactor(zoom * scale);
         await wait(`Math.abs(innerWidth - ${width / zoom}) <= 1 && Math.abs(innerHeight - ${height / zoom}) <= 1`);
         await wheelToEnd();
         await wait(
@@ -707,6 +733,23 @@ app
       key("Escape");
       await wait('!document.querySelector(".manual-copy-dialog")');
       await js("document.execCommand=window.fixtureExecCommand;true");
+      // Simulate a browser blocking the initial download. Repeating it must
+      // reuse the generated file without submitting another HTTP request.
+      await js(`window.fixtureAnchorClick=HTMLAnchorElement.prototype.click;
+        window.fixtureDownloads=[];
+        HTMLAnchorElement.prototype.click=function(){window.fixtureDownloads.push([this.download,this.href.startsWith('blob:')])};
+        window.fixtureFetch=window.fetch;window.sentAgain=false;
+        window.fetch=(...args)=>{ if(String(args[0]).includes('/api/http/'))window.sentAgain=true;return window.fixtureFetch(...args) };true`);
+      try {
+        await button('导出代码', '.portal-request-code button');
+        await wait('document.querySelector(".portal-request-code").textContent.includes("下载记录")');
+        await button('重新下载', '.portal-request-code button');
+        await wait('window.fixtureDownloads.length === 2');
+        assert.deepEqual(await js('window.fixtureDownloads'), [['request.js', true], ['request.js', true]]);
+        assert.equal(await js('window.sentAgain'), false);
+      } finally {
+        await js('HTMLAnchorElement.prototype.click=window.fixtureAnchorClick;window.fetch=window.fixtureFetch;true');
+      }
       await selector('button[aria-label="关闭请求代码"]');
       await wait('!document.querySelector("dialog[open]")');
       await button("接口项目", "[role=tab]");
@@ -831,6 +874,7 @@ app
         await wait('!!document.querySelector("[aria-label=关闭重新登录提示]")');
       };
       await expire();
+      assert.ok(await js('document.querySelector(".workspace-portal").inert && !document.body.innerText.includes("unsaved-audit-secret")'));
       await fill('dialog[open] input[type=password]', fixture.options.password);
       await button('登录', 'dialog[open] button');
       await wait('!document.querySelector("[aria-label=关闭重新登录提示]")');
@@ -842,6 +886,12 @@ app
       await button('登录', 'dialog[open] button');
       await wait('!document.querySelector(".jar-dialog") && !!document.querySelector(".jar-instance")');
       assert.ok(!await js('document.body.innerText.includes("unsaved-audit-secret") || [...document.querySelectorAll("textarea")].some(e=>e.value.includes("audit-secret"))'));
+      await js("location.hash='#http/private-link'");
+      await wait('location.hash==="#jar" && !!document.querySelector(".portal-denied")');
+      await button('重新核对权限', '.portal-denied button');
+      await wait('document.querySelector(".portal-denied button:enabled") && !location.hash.includes("private-link")');
+      await button('返回可访问栏目', '.portal-denied button');
+      await wait('!document.querySelector(".portal-denied")');
       assert.ok(!await js('[...document.querySelectorAll(".jar-instance button")].some(e=>e.textContent.trim()==="日志"||e.textContent.trim()==="控制台")'));
       if (!await js(`[...document.querySelectorAll('.jar-instance button')].find(item => item.textContent.trim() === '日志中心')?.checkVisibility()`)) await selector('.jar-instance .jar-advanced summary');
       await button('日志中心', '.jar-instance button');
@@ -959,8 +1009,7 @@ app
       }
       window.setContentSize(1440, 900);
       await wait('innerWidth>=1300');
-      await selector('.lan-search input');
-      key('A', [process.platform === 'darwin' ? 'meta' : 'control']); key('Backspace');
+      await fill('.lan-search input', '');
       const sshPort = await fixture.startSshTarget();
       await button('添加主机', '.lan-heading-actions button');
       await wait('!!document.querySelector(".lan-host-dialog[open]")');
@@ -992,7 +1041,7 @@ app
       const sshGate = Promise.withResolvers();
       fixture.faults.sshGate = sshGate.promise;
       try {
-        await button('打开终端', '.lan-host-menu button');
+        await button('新建另一会话', '.lan-host-menu button');
         await wait('document.querySelectorAll(".lan-terminal-tabs [role=tab]").length === 2');
         const current = '.lan-terminal-area [role=tabpanel]:not([hidden]) .lan-ssh-session';
         await wait(`document.activeElement === document.querySelector('${current} .xterm-helper-textarea')`);

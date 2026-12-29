@@ -1,4 +1,4 @@
-import { changedVisitors, sameSharingGrants, sharingDeclarations, sharingProviders } from '../shared/sharing.mjs';
+import { changedVisitors, sameSharingGrants, sharingDeclarations, sharingProviders, visitorName } from '../shared/sharing.mjs';
 import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
@@ -39,12 +39,23 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     settings = await store.settings();
   settings.visitors = visitorsFor(settings).map(restoreVisitor);
   const scopeKey = randomBytes(32);
+  // A guest can resume a draft only for the same account and grant providers.
+  // The marker is scoped to this host process and carries no login authority.
+  function draftIdentity(publication, visitor, services) {
+    const credential = (visitor ?? publication).salt;
+    const owners = Object.entries(publication.providers ?? {}).filter(([key]) => {
+      const split = key.lastIndexOf('.');
+      return services[key]?.enabled || (split > 0 && services[key.slice(0, split)]?.[key.slice(split + 1)]);
+    }).sort();
+    return { draftIdentity: createHmac('sha256', scopeKey)
+      .update(JSON.stringify([visitor?.name ?? '', credential, owners])).digest('hex') };
+  }
   function scopeIdentity(visitor) {
     if (visitor?.projectScope?.mode !== 'selected') return {};
     return { projectScopeId: createHmac('sha256', scopeKey)
       .update(JSON.stringify([visitor.name, visitor.projectScope])).digest('hex') };
   }
-  async function saveSettings(next) {
+  async function saveSettings(next, input) {
     // Keep only the original grants, without credentials or project contents.
     // Persist the snapshot and the new policy in the same atomic rewrite.
     const migration = !settings.beforeProjectScopes && visitorsFor(settings).some(old =>
@@ -55,6 +66,12 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         ({ name, projects: services.projects, projectScope })),
     };
     const revoked = changedVisitors(settings, next);
+    // Explicit password submissions still force reauthentication. Only a
+    // verified match may resume a draft once the visitor logs in again.
+    for (const item of input?.visitors ?? []) if (item.password) {
+      const name = visitorName(item.name);
+      if (visitorsFor(settings).some(row => row.name === name)) revoked.add(name);
+    }
     await store.saveSettings({ ...next, visitors: next.visitors.map(storeVisitor) });
     if (migration) auditLog.record('', 'projects.scope-migration', 'ok');
     for (const name of revoked) auditLog.record(name, 'visitor.update', 'revoked');
@@ -156,7 +173,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         ? input.visitors.map(v => v?.salt && v?.hash ? restoreVisitor(v) : v)
         : input.visitors, visitorsFor(settings).map(v => ({ ...v, services: fromDisk(v,schema) })),schema),
     };
-    if (input.password) next = { ...next, ...await passwordRecord(input.password) };
+    if (input.password) next = { ...next, ...await passwordRecord(input.password, settings) };
     if (publish && next.allowDefault && !next.hash) throw new Error("首次开启共享时请设置至少 8 位访问口令。");
     if (publish && !next.allowDefault && !next.visitors.some(visitor => Object.values(visitorServices(services, visitor.services)).some(service => service.enabled))) throw new Error('请给至少一名访客开放一个已启用的共享服务。');
     return next;
@@ -178,8 +195,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     const allowed = await browserAssets(dist, "portal.html");
     const hosts = new Set(["localhost", ...localAddresses(), ...(next.tls?.hostname ? [next.tls.hostname] : [])]);
     if (server?.listening && settings.host === next.host && server.address().port === next.port && tlsVersion === activeContext.tlsVersion) {
-      const revoked = await saveSettings(next);
-      const globalChanged = settings.hash !== next.hash || settings.salt !== next.salt || (settings.allowDefault !== false) !== next.allowDefault ||
+      const revoked = await saveSettings(next, input);
+      const globalChanged = !!input.password || settings.hash !== next.hash || settings.salt !== next.salt || (settings.allowDefault !== false) !== next.allowDefault ||
         !sameSharingGrants(settings.services, next.services, settings.providers, next.providers);
       for (const [token, session] of sessions) if (globalChanged || revoked.has(session.visitor)) revoke(token);
       settings = next; activeContext.settings = next; activeContext.allowed = allowed; activeContext.hosts = hosts;
@@ -256,9 +273,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         // the authenticated publication stable until its grants are changed.
         // Only the live intersection above authorizes requests and assets.
         const publishedScope = visitor ? visitorServices(publication.services, visitor.services) : publication.services;
-        const capabilities = authorized ? { ...sharingAliases(services), services:publishedScope, visitor: session.visitor, ...scopeIdentity(visitor) } : {};
         function guestSnapshot(live, identity, grants, record) {
-          const access = { visitor:identity, services:grants, ...scopeIdentity(record) };
+          const access = { visitor:identity, services:grants, ...scopeIdentity(record), ...draftIdentity(publication, record, grants) };
           const data = { ...sharedPluginSnapshot(plugins, live), access };
           return { ...data, version:createHash('sha256').update(JSON.stringify(data)).digest('hex') };
         }
@@ -305,7 +321,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         )
           return json(200, {
             authenticated: authorized,
-            ...capabilities,
+            ...(authorized && { ...sharingAliases(services), services:publishedScope, visitor: session.visitor,
+              ...scopeIdentity(visitor), ...draftIdentity(publication, visitor, publishedScope) }),
             ...(authorized && bootstrap(services, session.visitor, publishedScope, visitor)),
             role: authorized && next.canEdit ? "editor" : "viewer",
           });
@@ -338,8 +355,11 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           attempts.set(ip, attempt);
           const { password, visitor: entered } = await body();
           if (publication !== context.settings || context !== activeContext) return json(409, { error: '共享设置已变化，请重新提交登录。' });
-          const name = typeof entered === 'string' && entered.length <= 48 ? entered.normalize('NFC').trim() : '';
-          const account = name ? visitorsFor(publication).find(item => item.name === name) : publication.allowDefault !== false && publication.hash ? publication : undefined;
+          const named = entered !== undefined && entered !== '';
+          const name = visitorName(entered);
+          const account = named
+            ? name ? visitorsFor(publication).find(item => item.name === name) : undefined
+            : publication.allowDefault !== false && publication.hash ? publication : undefined;
           const matched = await matchesPassword(password, account);
           if (request.aborted || response.destroyed || !server?.listening || publication !== context.settings || context !== activeContext ||
               (authorized && sessions.get(token) !== session))
@@ -369,6 +389,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           return json(200, {
             authenticated: true,
             ...sharingAliases(granted), services: granted, visitor: name, ...scopeIdentity(name ? account : undefined),
+            ...draftIdentity(publication, name ? account : undefined, granted),
             ...bootstrap(effective, name, granted, name ? account : undefined),
             role: granted.projects.edit ? "editor" : "viewer",
           });

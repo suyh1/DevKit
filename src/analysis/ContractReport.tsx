@@ -63,7 +63,7 @@ function Preview({ changes, current }: { changes: ContractIssue[]; current?: Con
   );
 }
 function ContractResult({ data }: { data: ContractSummary }) {
-  const { report, copy, narrow } = useReport();
+  const { report, copy, narrow, task } = useReport();
   const [selected, pick] = useState('');
   const [source, show] = useState<boolean>();
   const [display, expand] = useState<boolean>();
@@ -97,7 +97,7 @@ function ContractResult({ data }: { data: ContractSummary }) {
           </>
         }
         className="rp-output contract-summary"
-        subtitle={items.length > 1 ? items.length + ' 项变化' : undefined}
+        subtitle={[task.fileName || '旧版', '→', task.options.targetFileName || '新版', items.length + ' 项变化'].join(' ')}
         actions={<ExportReport />}
         footer={
           <>

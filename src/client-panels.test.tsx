@@ -1,3 +1,4 @@
+import { ConfirmationProvider } from './Confirmation';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { afterEach, expect, it } from 'vitest';
 import { createPluginRegistry } from '../shared/workspace-plugins.mjs';
@@ -118,7 +119,7 @@ it('uses the host document layout for a registered tool and removes it on disabl
   );
   const task = createTask(id, '2', 'notebook');
   const view = (
-    <ToolWorkspace
+    <ConfirmationProvider><ToolWorkspace
       task={task}
       preferences={defaultPreferences}
       headingActions={<button>任务菜单</button>}
@@ -127,7 +128,7 @@ it('uses the host document layout for a registered tool and removes it on disabl
       onNotice={noop}
       onRun={noop}
       onCancel={noop}
-    />
+    /></ConfirmationProvider>
   );
   const html = render(view);
   expect(clientHeading(id)).toBe(true);

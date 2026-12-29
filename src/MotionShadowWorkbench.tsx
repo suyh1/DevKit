@@ -36,6 +36,7 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice, headingA
   const layers = useMemo(() => readLayers(options.layers), [options.layers]);
   const radius = Number(options.radius ?? 16);
   const [revision, resetLayers] = useState(0);
+  const [custom, setCustom] = useState<string>();
   const css =
     mode === 'motion'
       ? formatMotionCss(points, duration)
@@ -99,6 +100,7 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice, headingA
             aria-label="阴影预设"
             value={shadowPreset(layers)}
             onChange={(event) => {
+              if (shadowPreset(layers) < 0) setCustom(JSON.stringify(layers));
               edit({ layers: JSON.stringify(presetLayers(Number(event.target.value))) });
               resetLayers((n) => n + 1);
             }}
@@ -113,8 +115,15 @@ export default function MotionShadowWorkbench({ task, onEdit, onNotice, headingA
             ))}
           </select>
         )}
+        {mode === 'shadow' && (shadowPreset(layers) < 0
+          ? <span>应用预设将替换全部图层，可恢复。</span>
+          : custom && <button type="button" className="text-button" onClick={() => {
+              edit({ layers: custom });
+              setCustom(undefined);
+              resetLayers((n) => n + 1);
+            }}>恢复自定义图层</button>)}
         <div className="rp-end">
-          <CopyCss css={css} onNotice={onNotice} />
+          <CopyCss css={css} onNotice={onNotice} label={mode === 'motion' ? '复制曲线 CSS' : '复制阴影 CSS'} />
         </div>
       </div>
       {mode === 'motion' ? (

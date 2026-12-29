@@ -14,7 +14,7 @@ export default function LanHostImport({
 }: {
   protocols: HostDraft['mode'][];
   close: () => void;
-  onImport: (hosts: LanHost[]) => void;
+  onImport: (hosts: LanHost[], added: string[] | undefined, total: number) => void;
 }) {
   const [format, setFormat] = useState('csv'),
     [source, setSource] = useState('');
@@ -61,12 +61,12 @@ export default function LanHostImport({
           disabled={busy || !selected.length}
           onClick={() =>
             void run(async () => {
-              onImport(
-                await lanRequest<LanHost[]>(
-                  'import-connections',
-                  preview.drafts.filter((_, index) => selected.includes(index)),
-                ),
+              const result = await lanRequest<(LanHost & { imported?: boolean })[]>(
+                'import-connections', preview.drafts.filter((_, index) => selected.includes(index)),
               );
+              const added = result.length && result.every(host => typeof host.imported === 'boolean')
+                ? result.filter(host => host.imported).map(host => host.id) : undefined;
+              onImport(result.map(({ imported, ...host }) => host), added, rows.length);
             })
           }
         >

@@ -251,3 +251,8 @@
   flex: 1 1 12rem;
   overflow-wrap: anywhere;
 }
+
+.codec-comparison { flex: 1 0 100%; display: grid; min-width: 0; width: 100%; gap: 6px; }
+.codec-comparison > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.codec-comparison code { white-space: pre-wrap; overflow-wrap: anywhere; flex: 1 1 9rem; min-width: 0; }
+.codec-comparison button { margin-inline-start: auto; }

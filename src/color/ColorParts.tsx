@@ -224,16 +224,17 @@ export function FormatList({ color, names = allFormats }: { color: Color; names?
     <div className="color-formats">
       {names.map((name) => {
         const value = formats[name];
+        const alpha = color.a < 1 ? (name === 'HSV' || name === 'CMYK' ? '无透明度' : '含透明度') : '';
         return (
           <MotionButton
             variant="copy"
             key={name}
             onClick={() => copy(value)}
-            aria-label={'复制 ' + name + ' ' + value}
+            aria-label={['复制', name, value, alpha].filter(Boolean).join(' ')}
           >
             <span>
               {name}
-              {color.a < 1 && ['HSV', 'CMYK'].includes(name) && <small>无透明度</small>}
+              {alpha && <small>{alpha}</small>}
             </span>
             <code>{value}</code>
             <Copy size={14} />

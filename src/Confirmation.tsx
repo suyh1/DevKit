@@ -5,22 +5,26 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { ReactNode } from 'react';
 import { FileWarning, X } from 'lucide-react';
 import './confirmation.css';
-import { CloseChoice } from './DesktopClose';
+import type { CloseChoice as DesktopCloseChoice } from './DesktopClose';
 
 type Options = { title: string; detail: ReactNode; confirm: string; cancel?: string; primary?: boolean; slide?: boolean; context?: string; dismissOnly?: boolean; alternative?: { label: string; choose: () => void } };
 type Request = (options: Options) => Promise<boolean>;
 const ConfirmationContext = createContext<Request | null>(null);
 const ResetOverlayContext = createContext(() => {});
-const UnsavedTabs = createContext<{ current: string[] } | null>(null);
+type CloseImpact = { unsaved: string[]; running: number };
+const UnsavedTabs = createContext<{ current: CloseImpact } | null>(null);
 
 // The desktop close event can arrive while another dialog has focus.
 // Only show the labels already visible in the tab strip.
-export function useUnsavedTabLabels(tabs: { name: string; unsaved?: boolean }[]) {
+export function useUnsavedTabLabels(tabs: { name: string; unsaved?: boolean; status?: string }[]) {
   const labels = useContext(UnsavedTabs);
   useLayoutEffect(() => {
     if (!labels) return;
-    labels.current = tabs.filter(tab => tab.unsaved).map(tab => tab.name);
-    return () => { labels.current = []; };
+    labels.current = {
+      unsaved: tabs.filter(tab => tab.unsaved).map(tab => tab.name),
+      running: tabs.filter(tab => tab.status === 'running').length,
+    };
+    return () => { labels.current = { unsaved: [], running: 0 }; };
   }, [labels, tabs]);
 }
 export const useResetOverlays = () => useContext(ResetOverlayContext);
@@ -64,8 +68,8 @@ export function ConfirmationDialog({ options, settle, sequence = 0 }: { options:
   </dialog>;
 }
 
-export function ConfirmationProvider({ children }: { children: ReactNode }) {
-  const affected = useRef<string[]>([]);
+export function ConfirmationProvider({ children, CloseChoice }: { children: ReactNode; CloseChoice?: typeof DesktopCloseChoice }) {
+  const affected = useRef<CloseImpact>({ unsaved: [], running: 0 });
   const [closeChoice, setCloseChoice] = useState<{ error?: string } | null>(null);
   const [options, setOptions] = useState<(Options & { sequence: number }) | null>(null);
   const [copyEpoch, setCopyEpoch] = useState(0);
@@ -93,15 +97,17 @@ export function ConfirmationProvider({ children }: { children: ReactNode }) {
       : reload
         ? { title: '重新加载工作台？', detail: '当前还有未保存的更改。重新加载会放弃这些更改，已保存的文件不会受到影响。', confirm: '放弃并重新加载' }
         : { title: '关闭 DevKit？', detail: '当前还有未保存的更改。关闭后这些更改将被放弃，已保存的文件不会受到影响。', confirm: '放弃并关闭' };
-    const names = affected.current;
+    const { unsaved: names, running } = affected.current;
     const detail = <>
       {!!names.length && <div className="confirm-affected">
         <strong>未保存的任务（{names.length}）</strong>
         <ul>{names.map((name, index) => <li key={index}>{name}</li>)}</ul>
       </div>}
+      {running > 0 && <p>{running} 个工具任务正在处理，继续将中断。</p>}
+      {!reload && <p>退出时，本机正在提供的共享服务将断开。</p>}
       {options.detail}
     </>;
     void request({ ...options, detail }).then(allow => window.devkitDesktop?.answerClose(allow));
   }), [request, settle]);
-  return <ResetOverlayContext.Provider value={resetOverlays}><ConfirmationContext.Provider value={request}><UnsavedTabs.Provider value={affected}>{children}</UnsavedTabs.Provider><ManualCopy key={copyEpoch} />{closeChoice ? <CloseChoice initialError={closeChoice.error} onDone={() => setCloseChoice(null)} /> : <MotionPresence kind="dialog" present={!!(options)}>{options && <ConfirmationDialog options={options} sequence={options.sequence} settle={settle} />}</MotionPresence>}</ConfirmationContext.Provider></ResetOverlayContext.Provider>;
+  return <ResetOverlayContext.Provider value={resetOverlays}><ConfirmationContext.Provider value={request}><UnsavedTabs.Provider value={affected}>{children}</UnsavedTabs.Provider><ManualCopy key={copyEpoch} />{closeChoice && CloseChoice ? <CloseChoice unsaved={affected.current.unsaved.length} running={affected.current.running} initialError={closeChoice.error} onDone={() => setCloseChoice(null)} /> : <MotionPresence kind="dialog" present={!!(options)}>{options && <ConfirmationDialog options={options} sequence={options.sequence} settle={settle} />}</MotionPresence>}</ConfirmationContext.Provider></ResetOverlayContext.Provider>;
 }

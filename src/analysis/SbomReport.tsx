@@ -245,7 +245,7 @@ export default function SbomReport() {
                 </select>
               )}
               {pages.pager}
-              <span className="rp-end rp-scope">{shown.length} 项变化 · 导出完整清单差异</span>
+              <span className="rp-end rp-scope">匹配 {shown.length} 项变化 · 导出全部 {changes.length} 项</span>
             </div>
           )}
           {group ? (

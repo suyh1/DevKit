@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import SegmentedControl from './SegmentedControl';
 import { Monitor, X } from 'lucide-react';
 
-export function CloseChoice({ onDone, initialError = '' }: { onDone: () => void; initialError?: string }) {
+export function CloseChoice({ onDone, initialError = '', unsaved, running }: { unsaved: number; running: number; onDone: () => void; initialError?: string }) {
   const dialog = useRef<HTMLDialogElement>(null),
     cancel = useRef<HTMLButtonElement>(null);
   const [remember, setRemember] = useState(false),
@@ -55,6 +55,9 @@ export function CloseChoice({ onDone, initialError = '' }: { onDone: () => void;
       </div>
       <div id={description} className="confirm-detail close-description">
         <strong>最小化到托盘会保留当前草稿、请求和共享服务。</strong>
+        {unsaved > 0 && <span>{unsaved} 个工具任务尚未保存。</span>}
+        {running > 0 && <span>退出会中断 {running} 个正在处理的工具任务。</span>}
+        <span>退出会停止本机正在提供的共享服务，已连接的访客会断开。</span>
         <span>如需下次继续编辑文本任务，请在退出前通过顶部「工作区」保存。</span>
       </div>
       <label className="close-remember">

@@ -158,7 +158,7 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
     <header className="shared-order-heading">
       <div>
         <h2 id="shared-order-title">管理共享栏目顺序与置顶</h2>
-        <p id="shared-order-description">共 {draft.length} 个栏目 · 已置顶 {draftPinned.length}/10 个常用栏目。可拖动、选位或按分组一键整理。</p>
+        <p id="shared-order-description">共 {draft.length} 个栏目 · 已置顶 {draftPinned.length}/10 个常用栏目。置顶只影响常用区。{filter.trim() ? '筛选时可选位，清空筛选后可拖动。' : '调整全部顺序请拖动、选位或按分组整理。'}</p>
       </div>
       <button className="icon-button" aria-label="关闭栏目排序" onClick={() => dialog.current?.close()}><X size={16} /></button>
     </header>

@@ -14,6 +14,7 @@ import { filterProjects, indexProjects, probeBatches, projectDraftError, project
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   FolderKanban,
+  FolderOpen,
   Plus,
   Search,
   RefreshCw,
@@ -702,7 +703,11 @@ export default function ProjectCenter({
               </>
             )}
 
-    <small>{owner && !portal ? '项目与档案保存到工作台配置目录，可在「配置文件」查看并打开实际位置。' : '数据保存在共享主机，档案选择只影响自己。'}</small>
+    {owner && !portal ?
+      <button type="button" className="text-button" onClick={() => window.dispatchEvent(new Event('devkit:open-config-storage'))}>
+        <FolderOpen size={14}/>
+        <span>查看配置目录<small>核对路径或打开项目与档案的保存位置</small></span>
+      </button> : <small>数据保存在共享主机，档案选择只影响自己。</small>}
   </ActionPopover>;
   return (
     <section

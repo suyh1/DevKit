@@ -79,6 +79,10 @@
   align-items: center;
   max-width: 100%;
 }
+.unit-sheet td label > span {
+  flex: none;
+  white-space: nowrap;
+}
 .unit-sheet td input.text-control {
   text-align: right;
   height: 32px;

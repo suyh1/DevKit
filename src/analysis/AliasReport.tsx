@@ -67,6 +67,7 @@ export default function AliasReport() {
     () => (fields.length ? fields : /^\s*[[{]/.test(input) ? [] : tablePreview(input).header),
     [input, fields],
   );
+  const replaced = useMemo(() => new Set(groups.flatMap(group => [...group.fields])), [groups]);
   const [detail, open] = useState<AliasRecord>();
   const [search, filter] = useState('');
   const ordered = useMemo(
@@ -169,7 +170,14 @@ export default function AliasReport() {
             )}
             <div className="rp-line">
               {pager}
-              <span>仅导出脱敏后的副本</span>
+              <span>仅导出脱敏后的副本 · 已替换 {replaced.size} 个字段</span>
+              {!issue && !!fields.length && <details>
+                <summary>核对未替换字段（{fields.filter(field => !replaced.has(field)).length}）</summary>
+                <p className="disclosure-scroll" style={{ overflowWrap: 'anywhere' }}>
+                  {fields.filter(field => !replaced.has(field)).join('、') || '已识别字段均有替换'}。
+                  统计基于表头或首条记录，其他记录可能有额外字段。分享之前请检查副本。
+                </p>
+              </details>}
               <div className="rp-end">
                 <ExportReport />
               </div>

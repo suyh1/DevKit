@@ -47,7 +47,8 @@ function pluginSummary(plugin: OfficialPlugin) {
   return { entries: [...entries], permissions: [...permissions] };
 }
 
-export default function OfficialPluginManager({ taskCounts, active, target, view, intent, share, onView, onBack, onTryTheme }: {
+export default function OfficialPluginManager({ taskCounts, taskImpacts, active, target, view, intent, share, onView, onBack, onTryTheme }: {
+  taskImpacts?: ReadonlyMap<string, {text:number;files:number;running:number;names:string[]}>;
   taskCounts: ReadonlyMap<string, number>;
   active: boolean; target: string; view: PluginView; onView: (view: PluginView) => void; onBack: (message?: string) => void;
   intent?: PluginIntent; share: PluginShare; onTryTheme?: (key:string)=>void;
@@ -61,6 +62,7 @@ export default function OfficialPluginManager({ taskCounts, active, target, view
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const savedViews = useRef<Partial<Record<PluginView,DirectorySelection>>>({});
   const resumeOffset = useRef<number | undefined>(undefined);
+  const singlePackage = useRef<HTMLButtonElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const visit = useRef(0);
   useCardLight(grid, active, '[data-plugin-id]');
@@ -163,6 +165,11 @@ export default function OfficialPluginManager({ taskCounts, active, target, view
     else setOnlineError('');
     void refreshOfficialPlugins();
     void checkCommand();
+    if (offline && intent?.singlePackage) {
+      setMessage('请重新选择刚才的安装包，核对来源、版本和依赖。');
+      const frame=requestAnimationFrame(()=>singlePackage.current?.focus());
+      return ()=>cancelAnimationFrame(frame);
+    }
     if (imported.current && local) {
       pendingFocus.current = imported.current;
       imported.current = '';
@@ -354,7 +361,7 @@ export default function OfficialPluginManager({ taskCounts, active, target, view
       if (started !== visit.current) return;
       const requested = rows.find(p => p.id === target);
       const refreshed = officialPluginStore.getSnapshot();
-      if (requested && !taskCounts.get(target) && !errors && !refreshed.error && refreshed.plugins.some(p => p.id === target && p.status === 'enabled')) {
+      if (requested && !errors && !refreshed.error && refreshed.plugins.some(p => p.id === target && p.status === 'enabled')) {
         onBack(requested.name + '已就绪。');
         return;
       }
@@ -402,19 +409,27 @@ export default function OfficialPluginManager({ taskCounts, active, target, view
       const installing = ['install', 'update', 'import'].includes(action);
       const confirmScheduleChange = !!plugin.service?.consent && (action === 'enable' || (installing && startsSchedule(plugin)));
       if (confirmScheduleChange && !await confirmSchedule(plugin)) return;
-      if (!!plugin.service?.consent && action === 'disable' && !await confirm({
-        title: '停用' + plugin.name + '？', detail: <div className="plugin-review"><span>{plugin.service.consent.disable}</span>
-          {!!taskCounts.get(plugin.id) && <span>本次停用涉及 {taskCounts.get(plugin.id)} 个任务。保留只读草稿，启用后可继续编辑。</span>}<strong>停用范围 · {plugin.name} v{plugin.installedVersion || plugin.version}</strong></div>, confirm: '暂停并停用', cancel:'取消',
+      const impact=taskImpacts?.get(plugin.id);
+      const affectedTasks=impact && <>
+        <span>本次会话涉及 {impact.names.length} 个任务。只读草稿仅保留到退出。</span>
+        {!!impact.text && <span>{impact.text} 份输入原文可从只读任务单独导出。需要保留参数时，请先核对工作区保存清单。</span>}
+        {!!impact.files && <span>{impact.files} 个文件任务不会写入工作区，请保留原文件和已生成的结果。</span>}
+        {!!impact.running && <strong>{impact.running} 个运行中的任务将中断。</strong>}
+        <details><summary>查看受影响的任务</summary><ul className="disclosure-scroll">{impact.names.map((name,i)=><li key={i} style={{overflowWrap:'anywhere'}}>{name}</li>)}</ul></details>
+      </>;
+      if ((plugin.service?.consent || impact) && action === 'disable' && !await confirm({
+        title: '停用' + plugin.name + '？', detail: <div className="plugin-review"><span>{plugin.service?.consent?.disable || '停用后入口会隐藏，重新启用后可以继续。'}</span>
+          {affectedTasks}<strong>停用范围 · {plugin.name} v{plugin.installedVersion || plugin.version}</strong></div>, confirm: '暂停并停用', cancel:'取消',
       })) return;
       if (action === 'rollback' && !await confirm({
         title: '回退' + plugin.name + '？',
         detail: <div className="plugin-review"><strong>当前 v{plugin.installedVersion} → 回退到 v{plugin.rollbackVersion}</strong>
-          <span>当前版本的插件文件将被移除，已保存的工作数据保持不变。</span></div>,
+          <span>当前版本的插件文件将被移除，已保存的工作数据保持不变。请先核对旧版本是否支持当前参数。</span>{affectedTasks}</div>,
         confirm:'回退插件',cancel:'取消',
       })) return;
       if (action === 'uninstall' && !await confirm({ title: '卸载' + plugin.name + '？', detail: <div className="plugin-review">
         <span><strong>将移除</strong>{plugin.service?.consent?.disable}本机的插件文件。</span>
-        <span><strong>将保留</strong>已保存的工作数据，可重新安装后继续使用。</span>
+        <span><strong>将保留</strong>已保存的工作数据，可重新安装后继续使用。</span>{affectedTasks}
       </div>, confirm: '卸载插件', cancel: '取消' })) return;
       if (action !== 'enable' && !await canReplace(plugin.id)) {
         setMessage('已取消变更，请先处理该插件中未保存的编辑。'); return;
@@ -426,7 +441,7 @@ export default function OfficialPluginManager({ taskCounts, active, target, view
         const refreshed = officialPluginStore.getSnapshot();
         const item = refreshed.plugins.find(item => item.id === changed);
         const name = item?.name || changed;
-        if (changed === target && !taskCounts.get(changed) && !['disable', 'uninstall'].includes(action)
+        if (changed === target && !['disable', 'uninstall'].includes(action)
             && !refreshed.error && item?.status === 'enabled'
             && started === visit.current) {
           onBack(name + '已就绪。');
@@ -463,7 +478,7 @@ export default function OfficialPluginManager({ taskCounts, active, target, view
       <div className="official-plugin-actions">
         {offline && library.folder && <button className="secondary-button" data-offline="scan" disabled={!!busy || loading} onClick={() => void loadFolder('scan')}><RefreshCw size={15}/>重新扫描</button>}
         {!fromLibrary && <button className="secondary-button" disabled={!!busy || checking} onClick={() => void checkUpdates()}><RefreshCw size={15}/>{checking ? '正在刷新' : '检查更新'}</button>}
-        <button className="secondary-button" title="选择 .devkit-plugin 文件并预览" disabled={!!busy} onClick={() => void run('import')}><Upload size={15}/>{offline ? '安装单个插件包…' : '导入插件…'}</button>
+        <button className="secondary-button" data-single-package ref={singlePackage} title="选择 .devkit-plugin 文件并预览" disabled={!!busy} onClick={() => void run('import')}><Upload size={15}/>{offline ? '安装单个插件包…' : '导入插件…'}</button>
       </div>
     </header>
     <div className="official-plugin-controls" role="region" aria-label="插件库与共享设置">

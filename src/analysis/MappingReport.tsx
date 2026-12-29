@@ -283,12 +283,15 @@ export default function MappingReport() {
             title="映射结果"
             actions={
               <>
+                {output[pos] && <button type="button" className="text-button" onClick={() => copy(output[pos].raw)}>
+                  复制本条
+                </button>}
                 <button type="button" className="text-button" onClick={() => copy(report)}>
                   <Copy size={14} />
-                  复制 JSON
+                  复制全部 {output.length} 条
                 </button>
                 <button type="button" className="secondary-button" onClick={() => asCsv(report)}>
-                  转为 CSV
+                  全部转为 CSV
                 </button>
               </>
             }

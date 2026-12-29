@@ -26,6 +26,10 @@ function ClaimSection({
   dates?: Map<string, string>;
 }) {
   const { copy } = useDocuments();
+  const local = useMemo(() => new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: 'h23', timeZoneName: 'shortOffset',
+  }), []);
   const rows = useMemo(() => tokenRows(node, query, dates), [node, query, dates]);
   const pages = usePages(rows, 50, query, title);
   return (
@@ -75,6 +79,9 @@ function ClaimSection({
                     {row.when.endsWith('Z')
                       ? row.when.replace('T', ' ').replace(/(?:\.000)?Z$/, ' UTC')
                       : row.when}
+                    {row.when.endsWith('Z') && Number.isFinite(Date.parse(row.when)) && (
+                      <span className="jwt-utc">本地 · {local.format(new Date(row.when))}</span>
+                    )}
                   </span>
                 )}
               </div>

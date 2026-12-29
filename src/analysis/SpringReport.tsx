@@ -153,6 +153,7 @@ export default function SpringReport() {
       actions={
         <>
           {arrows}
+          {source && !isSingle && <button type="button" className="text-button" onClick={() => locate(source)}>定位生效来源</button>}
           <button type="button" className="text-button" aria-label="复制生效值" onClick={() => copy(value)}>
             <Copy size={14} />
             复制值

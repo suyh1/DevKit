@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cssBasis, cssUnits, dimensionRows, equation, inverseDimensions } from './css-units';
+import { cssBasis, cssUnits, dimensionRows, equation, inverseDimensions, unitPreview } from './css-units';
 import { clampValues } from './analysis/upgrades';
 
 const root = { from: 'px', to: 'rem', base: '16', viewport: '0' };
@@ -31,4 +31,17 @@ it('caps only the preview of oversized descending type, retaining the actual end
   expect(c.css).toBe('clamp(100px, 180px - 6.25vw, 160px)');
   expect(c.slope * c.w1 + c.intercept).toBe(160);
   expect(c.slope * c.w2 + c.intercept).toBe(100);
+});
+
+it('copies every valid row across the page boundary without shifting invalid edits', () => {
+  const lines = Array.from({ length: 45 }, (_, index) => (index + 1) * 16 + 'px');
+  lines[29] = 'bad';
+  const result = unitPreview(lines, root);
+  expect(result.firstError).toBe(29);
+  expect(result.count).toBe(44);
+  expect(result.values.slice(28, 31)).toEqual(['29rem', '', '31rem']);
+  expect(result.text.split('\n').slice(28, 31)).toEqual(['29rem', '31rem', '32rem']);
+  expect(() => cssUnits(lines.join('\n'), root)).toThrow('第 30 行');
+  lines[29] = '480px';
+  expect(unitPreview(lines, root).text).toBe(cssUnits(lines.join('\n'), root));
 });

@@ -1,6 +1,17 @@
 import type { FileShare, PublishedShare } from './planning-share-api';
+import type { Sharing } from './project-api';
 
 export const shareStatus = (share: FileShare) => (share.running ? '运行中' : share.enabled ? '启动失败' : '已停止');
+type Publication = Pick<Sharing, 'running' | 'services' | 'visitors' | 'allowDefault' | 'hasPassword'>;
+export function visitorAvailability(share: FileShare, host?: Publication | null) {
+  if (!share.published) return '未发布';
+  if (!share.running) return '已设为发布 · 待启动';
+  if (!host) return '发布状态待核实';
+  if (!host.running) return '工作台共享未开启';
+  if (!host.services['file-shares']?.enabled) return '文件共享栏目未开放';
+  const assigned = host.visitors?.some(row => row.services['file-shares']?.enabled);
+  return assigned || (host.allowDefault !== false && host.hasPassword) ? '获准访客可下载' : '尚未授权访客';
+}
 export const shareTone = (share: FileShare) => (share.running ? 'done' : share.enabled ? 'late' : 'backlog');
 export const scopeLabel = (roots: PublishedShare['roots']) => {
   const folders = roots.filter((root) => root.directory).length;

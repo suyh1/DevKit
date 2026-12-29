@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useConfirmation } from '../Confirmation';
+import { savedHttpConfig } from '../http-model';
 import { ArrowRight } from 'lucide-react';
 import { Modal } from '../project-components';
 import HttpRequestInput from '../HttpRequestInput';
@@ -134,8 +136,21 @@ function CurlDialog({ close }: { close: () => void }) {
 }
 
 export default function HttpDocuments() {
-  const { task, ready, busy, onEdit, onDebug, wrap, tabSize, onValidityChange, invalidDraft, attach, option, maximized } =
+  const { task, ready, busy, onEdit, onDebug, onNotice, wrap, tabSize, onValidityChange, invalidDraft, attach, option, maximized } =
     useDocuments();
+  const confirm = useConfirmation();
+  async function handoff() {
+    if (!onDebug) return;
+    let stripped = false;
+    if (!(await confirm({
+      title: '在 HTTP 调试中打开草稿？',
+      detail: '完整草稿将保留网址、请求头和正文原值。精简草稿会移除常见认证头、敏感查询参数与正文，请另行核对自定义字段。两种方式都不会发送请求。',
+      confirm: '保留原值打开', cancel: '取消',
+      alternative: { label: '移除敏感内容后打开', choose: () => { stripped = true; } },
+    }))) return;
+    try { onDebug(stripped ? savedHttpConfig(task.input, false) : task.input); }
+    catch (error) { onNotice(String(error), 'error'); }
+  }
   const [dialog, setDialog] = useState(false);
   const style = task.options.style || 'fetch';
   const masked = task.options.maskHeaders === 'on';
@@ -234,7 +249,7 @@ export default function HttpDocuments() {
                     className="secondary-button rp-end"
                     type="button"
                     disabled={!canHandoff}
-                    onClick={() => onDebug(task.input)}
+                    onClick={() => void handoff()}
                   >
                     <ArrowRight size={14} />
                     打开 HTTP 调试{masked ? '（含原值）' : ''}

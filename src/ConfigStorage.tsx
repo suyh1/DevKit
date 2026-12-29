@@ -28,6 +28,8 @@ export default function ConfigStorage({ portal = false, canDownload = true } = {
   </button>{open && createPortal(<StoragePanel portal={portal} canDownload={canDownload} close={() => setOpen(false)} />, document.body)}</>;
 }
 
+type LockedBackup = { locked: true; filename: string; selection: string };
+
 function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDownload: boolean; close: () => void }) {
   const { plugins, ready } = useOfficialPlugins();
   const [storage, setStorage] = useState<ProjectStorage>();
@@ -47,6 +49,9 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
   const [restoring, setRestoring] = useState(false);
   const [restartRequested, setRestartRequested] = useState(false);
   const restoreInProgress = useRef(false);
+  const [lockedFile, setLockedFile] = useState<LockedBackup>();
+  const [restorePassword, setRestorePassword] = useState('');
+  const restoreSecret = useRef<HTMLInputElement>(null);
   const restoreButton = useRef<HTMLButtonElement>(null);
   const pendingButton = useRef<HTMLButtonElement>(null);
   const returnToRestore = useRef<'button' | 'password' | null>(null);
@@ -60,7 +65,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
     const modal = document.querySelector<HTMLDialogElement>('.confirm-dialog[open]');
     const focus = () => {
       if (restoreInProgress.current) return;
-      if (destination === 'password') { passwordField.current?.focus(); return; }
+      if (destination === 'password') { restoreSecret.current?.focus(); return; }
       (restoreButton.current?.disabled ? pendingButton.current : restoreButton.current)?.focus({ preventScroll: true });
     };
     if (!modal) { focus(); return; }
@@ -129,15 +134,14 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       setSavingTo(undefined);
     }
   }
-  async function restore(action: 'select' | 'retry' | 'cancel' = 'select') {
+  async function restore(action: 'select' | 'unlock' | 'retry' | 'cancel' = 'select') {
     if (restoreInProgress.current) return;
-    if (action === 'select' && protectedMode && invalidPassword) {
-      passwordField.current?.focus();
-      setFeedback('请先填写此备份的口令，恢复时无需重复输入。'); return;
+    if (action === 'unlock' && (!lockedFile || !restorePassword.trim() || restorePassword.length < 12 || restorePassword.length > 256)) {
+      restoreSecret.current?.focus();
+      setFeedback('请输入此备份的口令，长度为 12 至 256 个字符。'); return;
     }
-    // An encrypted preview failure requires the passphrase again. A
-    // successful read or canceled picker returns focus to the action.
-    returnToRestore.current = action === 'select' && protectedMode ? 'password' : 'button';
+    if (action === 'select') setLockedFile(undefined);
+    returnToRestore.current = action === 'unlock' ? 'password' : 'button';
     restoreInProgress.current = true;
     setRestoring(true);
     setFeedback('');
@@ -147,7 +151,14 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       else {
         const preview = action === 'retry'
           ? storage?.pending && { ...storage.pending, destination: storage.directory }
-          : await projectRequest<ConfigRestorePreview | null>('preview-config-restore', protectedMode ? { password } : undefined);
+          : await projectRequest<ConfigRestorePreview | LockedBackup | null>('preview-config-restore',
+              action === 'unlock' ? { selection: lockedFile?.selection, password: restorePassword } : undefined);
+        if (preview && 'locked' in preview) {
+          setLockedFile(preview);
+          returnToRestore.current = 'password';
+          return;
+        }
+        setLockedFile(undefined);
         returnToRestore.current = 'button';
         clearSecret();
         if (!preview) return;
@@ -156,7 +167,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
           title: '恢复配置并重启 DevKit？',
           detail: <>
             <strong>{preview.filename}</strong> · {preview.files} 个文件
-            {action !== 'retry' && <span>{protectedMode ? '加密备份 v1 · 完整性校验通过' : 'ZIP 备份'}</span>}
+            {action !== 'retry' && <span>{action === 'unlock' ? '加密备份 v1 · 完整性校验通过' : 'ZIP 备份'}</span>}
             <span className="restore-locations">
               <span className="confirm-path">将替换 <code>{preview.destination}</code></span>
               <span className="confirm-path">原配置将保留在 <code>{preview.backup}</code></span>
@@ -179,7 +190,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       setFeedback(message);
     } catch (error) { setFeedback((error as Error).message); }
     finally {
-      clearSecret();
+      setRestorePassword('');
       restoreInProgress.current = false;
       setRestoring(false);
       setRestartRequested(false);
@@ -219,7 +230,7 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
       </div>
       <p>包含已保存的工作台数据、凭据和密钥，不含程序及外部文件。请先保存修改。</p>
       {protectedMode && <div className="config-secrets">
-        <p>加密备份 .dkcfg，压缩后最多 64 MiB。口令为 12 至 256 个字符，无法找回。恢复时只填第一栏。</p>
+        <p>加密备份 .dkcfg，压缩后最多 64 MiB。口令为 12 至 256 个字符，无法找回。</p>
         <label>备份口令<input ref={passwordField} aria-label="备份口令" type="password" disabled={saving || restoring} autoComplete="new-password" minLength={12} maxLength={256}
           placeholder="12 至 256 个字符" value={password} onChange={e => setPassword(e.target.value)} /></label>
         <label>确认口令（仅导出）<input ref={repeatField} type="password" disabled={saving || restoring} autoComplete="new-password" minLength={12} maxLength={256}
@@ -239,10 +250,21 @@ function StoragePanel({ portal, canDownload, close }: { portal: boolean; canDown
         <div>
           <h3>恢复配置</h3>
           <p>{portal ? '请在共享主机的 DevKit 桌面端恢复配置。独立服务可在主机使用恢复命令。' : storage?.pending ? '继续前请核对备份，确认后将自动重启。' :
-            `选择${protectedMode ? '.dkcfg 加密' : '普通 ZIP'}备份核对文件，确认后将自动重启并替换配置。`}</p>
+            '可选择 ZIP 或 .dkcfg 加密备份。核对后再确认替换配置并自动重启。'}</p>
         </div>
-        {!portal && <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving || restoring} onClick={() => void restore()}><Upload size={15} />{restoring && !restartRequested && !storage?.pending ? '正在检查备份…' : protectedMode ? '恢复加密备份' : '恢复 configs ZIP'}</button>}
+        {!portal && <button ref={restoreButton} className="secondary-button" disabled={!storage || !!storage.pending || saving || restoring} onClick={() => void restore()}><Upload size={15} />{restoring && !restartRequested && !storage?.pending ? '正在检查备份…' : '选择备份文件'}</button>}
       </div>
+      {lockedFile && <form className="config-secrets restore-secret" onSubmit={event => { event.preventDefault(); void restore('unlock'); }}>
+        <p><code>{lockedFile.filename}</code> · 请输入导出时使用的口令，5 分钟内可以重试。</p>
+        <label>恢复口令<input ref={restoreSecret} type="password" disabled={saving || restoring} autoComplete="off" maxLength={256}
+          value={restorePassword} onChange={e => setRestorePassword(e.target.value)} /></label>
+        <div className="pc-actions">
+          <button type="submit" className="secondary-button" disabled={saving || restoring}>核对加密备份</button>
+          <button type="button" className="text-button" disabled={saving || restoring} onClick={() => {
+            setLockedFile(undefined); setRestorePassword(''); setFeedback(''); restoreButton.current?.focus();
+          }}>取消选择</button>
+        </div>
+      </form>}
     {storage?.pending && <div className="pc-path">
       <p role="status">等待恢复 {storage.pending.filename}（{storage.pending.files} 个文件）。</p>
       <p>原配置将保留在 <code>{storage.pending.backup}</code>。</p>

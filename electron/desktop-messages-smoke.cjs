@@ -130,13 +130,17 @@ async function verifyRestore(window, installation, output) {
       assert.equal((await fs.readFile(encrypted)).subarray(0,5).toString(), 'DKCFG');
       assert.equal(await run(window, `document.querySelector('${panel} input[type=password]').value`), '');
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [encrypted] });
+      await toggle();
+      await click(window, panel, '选择备份文件');
+      await wait(() => run(window, `!!document.querySelector('.restore-secret input:focus')`));
+      dialog.showOpenDialog = async () => { throw new Error('重输口令不应再次选文件'); };
       await fillPasswords('incorrect-test-key');
-      await click(window, panel, '恢复加密备份');
+      await click(window, panel, '核对加密备份');
       await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('口令错误') && document.activeElement === document.querySelector('${panel} input[type=password]')`));
       assert.ok(await run(window, `[...document.querySelectorAll('${panel} input[type=password]')].every(input => !input.value)`));
       assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
       await fillPasswords();
-      await click(window, panel, '恢复加密备份');
+      await click(window, panel, '核对加密备份');
       await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '恢复配置并重启 DevKit？'`));
       // Simulate a background window that hasn't delivered the close event
       // and a looping theme decoration unrelated to the exit transition.
@@ -147,12 +151,11 @@ async function verifyRestore(window, installation, output) {
         document.querySelector('${panel}').addEventListener('close', () => decoration.cancel(), { once: true });
       }`);
       await run(window, `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))`);
-      await wait(() => run(window, `document.activeElement === ${button(panel, '恢复加密备份')}`));
+      await wait(() => run(window, `document.activeElement === ${button(panel, '选择备份文件')}`));
       assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
-      await toggle();
     } finally { dialog.showSaveDialog = originalSave; }
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [badZip] });
-    await click(window, panel, '恢复 configs ZIP');
+    await click(window, panel, '选择备份文件');
     await wait(() => run(window, `!!document.querySelector('${panel} .pc-inline-feedback')?.textContent.trim()`));
     assert.equal(await run(window, `!!document.querySelector('${confirmation}')`), false);
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [zip] });
@@ -160,7 +163,7 @@ async function verifyRestore(window, installation, output) {
       window.setContentSize(width, 780);
       await wait(() => run(window, `Math.abs(innerWidth - ${width}) <= 25`));
       await run(window, `document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
-      await click(window, panel, '恢复 configs ZIP');
+      await click(window, panel, '选择备份文件');
       await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '恢复配置并重启 DevKit？'`));
       const review = confirmation + ' .config-plugin-review';
       await wait(() => run(window, `!!document.querySelector('${review} .config-plugin-toggle')`));
@@ -193,7 +196,7 @@ async function verifyRestore(window, installation, output) {
       await fs.writeFile(path.join(output, `restore-confirmation-${theme}.png`), (await window.webContents.capturePage()).toPNG());
       if (theme === 'light') {
         await run(window, `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true}))`);
-        await wait(() => run(window, `document.activeElement === ${button(panel, '恢复 configs ZIP')}`));
+        await wait(() => run(window, `document.activeElement === ${button(panel, '选择备份文件')}`));
         assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
       } else {
         await run(window, `window.keepRestoreDraft = event => { event.preventDefault(); event.returnValue = ''; };
@@ -203,7 +206,7 @@ async function verifyRestore(window, installation, output) {
           await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '有未保存的更改'`));
           await click(window, confirmation, '继续编辑');
           await wait(() => run(window, `document.querySelector('${panel}')?.innerText.includes('已取消本次恢复操作')`));
-          await wait(() => run(window, `document.activeElement === ${button(panel, '恢复 configs ZIP')}`));
+          await wait(() => run(window, `document.activeElement === ${button(panel, '选择备份文件')}`));
           assert.equal((await run(window, 'window.devkitProjects.request("storage")')).data.pending, undefined);
         } finally {
           await run(window, "window.removeEventListener('beforeunload', window.keepRestoreDraft)");
@@ -242,6 +245,8 @@ async function verifyRemote(window, output) {
     const note = () => wait(() => BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.getParentWindow() === remote && w.webContents.getURL().endsWith('/desktop-message.html')));
     const choose = async label => {
       const popup = await note();
+      // macOS sheets cannot be dismissed while the first show is still pending.
+      await wait(() => popup.isVisible());
       await wait(() => run(popup, '!!document.querySelector(".confirm-dialog[open] footer")'));
       assert.equal(await run(popup, 'typeof window.devkitDesktop'), 'undefined');
       assert.equal(await run(popup, 'document.documentElement.dataset.theme'), 'dark');
@@ -249,7 +254,6 @@ async function verifyRemote(window, output) {
         const intent = label.slice(-2);
         assert.equal(await run(popup, 'document.querySelector(".confirm-dialog h2").textContent'), intent+'远程工作台？');
         assert.equal(BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && w.getParentWindow() === remote).length, 1);
-        await wait(() => popup.isVisible());
         await run(popup, 'new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
         await fs.writeFile(path.join(output, 'remote-confirmation-'+intent+'.png'), (await popup.webContents.capturePage()).toPNG());
       }
@@ -332,10 +336,13 @@ async function verifyRemote(window, output) {
     await choose('放弃更改并离开');
     await wait(() => run(remote, 'window.attempts === 4'));
     remote.close();
-    await note();
+    const firstClose = await note();
+    await wait(() => firstClose.isVisible() && firstClose.webContents.isFocused());
     remote.close();
+    assert.equal(await note(), firstClose, '重复关闭时沿用当前确认窗口');
     await choose('继续编辑');
     assert.equal(await run(remote, 'document.querySelector("input").value'), '保留草稿');
+    assert.equal(await run(remote, 'document.activeElement === document.querySelector("input")'), true);
     console.log('Blocked navigation cannot approve a later refresh or close. Escape and cancellation preserve the draft and focus.');
     remote.close();
     await choose('放弃更改并关闭');
@@ -429,7 +436,7 @@ module.exports.verifyRestart = async function verifyRestart(window, installation
   await run(window, `document.querySelector('${editor}').focus()`);
   await window.webContents.insertText('保留的二维码草稿');
   const chooseRestore = async () => {
-    await click(window, panel, '恢复 configs ZIP');
+    await click(window, panel, '选择备份文件');
     await click(window, confirmation, '恢复并重启');
     await wait(() => run(window, `document.querySelector('${confirmation} h2')?.textContent === '有未保存的更改'`));
   };

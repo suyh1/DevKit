@@ -197,7 +197,7 @@ export default function RouteDocuments() {
       description={
         !maximized && (
           <>
-            {!ready && <p className="rt-syntax">{routeHints[mode]}</p>}
+            <p className="rt-syntax">{routeHints[mode]}{!ready && input && ' 切换模式会保留规则和路径，请核对语法。'}</p>
             {addOne}
           </>
         )

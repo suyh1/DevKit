@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightLeft, Copy, PencilLine, Plus } from 'lucide-react';
-import { cssBasis, cssUnits, dimensionRows, equation, inverseDimensions } from '../css-units';
+import { cssBasis, cssUnits, dimensionRows, equation, inverseDimensions, unitPreview } from '../css-units';
 import { TextInput } from '../TextControl';
 import SegmentedControl from '../SegmentedControl';
 import { usePages } from '../analysis/ReportControls';
@@ -39,6 +39,7 @@ export default function UnitDocuments() {
     onNotice,
   } = useDocuments();
   const { input, options: o } = task;
+  const sheet = useRef<HTMLElement>(null);
   const modes = useRef<HTMLDivElement>(null);
   const [editing, expand] = useState(false);
   useEffect(() => {
@@ -60,7 +61,13 @@ export default function UnitDocuments() {
     () => (ready ? task.output : interactive && input.length <= 64000 ? convert(input, o) : ''),
     [input, ready, o, interactive, task.output],
   );
-  const results = useMemo(() => (output ? output.split('\n') : []), [output]);
+  const preview = useMemo(
+    () => !output && interactive && input.length <= 64000 ? unitPreview(lines, o) : undefined,
+    [output, interactive, input.length, lines, o],
+  );
+  const results = useMemo(() => preview?.values ?? (output ? output.split('\n') : []), [output, preview]);
+  const column = preview?.text ?? output;
+  const valid = preview?.count ?? results.length;
   let basisProblem = '';
   try {
     cssBasis(o);
@@ -243,11 +250,24 @@ export default function UnitDocuments() {
         }}
       />
       {visible && (
-        <section tabIndex={-1} className="report-card output-card unit-sheet" hidden={!!maximized}>
+        <section ref={sheet} tabIndex={-1} className="report-card output-card unit-sheet" hidden={!!maximized}>
           <header className="rp-line">
             <h2>尺寸换算表</h2>
             {!rail.expanded && summary}
-            {!ready && <span role="status">预览 · 换算后可导出完整文件</span>}
+            <span role="status">
+              {ready ? '已换算' : '预览 · 换算后可导出完整文件'}
+              {active.some((n) => n === 'em' || n === 'rem') && ' · 字体 ' + (o.base ?? 16) + ' px'}
+              {active.includes('vw') && ' · 视口 ' + (o.viewport ?? 1440) + ' px'}
+            </span>
+            {preview && preview.firstError >= 0 && (
+              <button type="button" className="text-button" onClick={() => {
+                select(preview.firstError);
+                pages.change(Math.floor(preview.firstError / 30));
+                requestAnimationFrame(() => sheet.current?.querySelector<HTMLInputElement>('input[aria-invalid=true]')?.focus());
+              }}>
+                第 {preview.firstError + 1} 行有误 · 复制时跳过 {count - valid} 行
+              </button>
+            )}
             <div className="rp-end">{pages.pager}</div>
           </header>
           <div className="unit-scroll">
@@ -337,11 +357,11 @@ export default function UnitDocuments() {
               <button
                 type="button"
                 className="text-button"
-                disabled={!output}
-                onClick={() => void copy(output)}
+                disabled={!column || busy}
+                onClick={() => void copy(column, '已复制 ' + valid + ' 行换算值' + (count > valid ? '，跳过 ' + (count - valid) + ' 行' : ''))}
               >
                 <Copy size={14} />
-                复制整列
+                {valid === count ? '复制整列 · ' + count + ' 行' : column ? '复制全部有效行 · ' + valid + ' 行' : '换算后复制整列'}
               </button>
             </div>
           </footer>

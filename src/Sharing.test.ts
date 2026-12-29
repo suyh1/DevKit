@@ -5,7 +5,7 @@ import { registeredSharingServices, sharingChanges } from './Sharing';
 import { projectScopeRows, scopedVisitor } from './VisitorProjectScope';
 import { initialState } from '../shared/projects.mjs';
 import {
-  activeVisitors, batchVisitorGrants, changeVisitorGrant, copyVisitorAccess, sameVisitor, scopedServiceUpdate,
+  activeVisitors, batchVisitorGrants, changeVisitorGrant, copyVisitorAccess, effectiveVisitorAccess, sameVisitor, scopedServiceUpdate,
   serviceAudience, toggleVisitorAction, visitorGrantState, visitorProblem, type SharingService,
 } from './sharing-grants';
 import type { ProjectScope, SharingVisitor } from './project-api';
@@ -73,6 +73,24 @@ describe('visitor permission changes', () => {
     return { visitor, global };
   }
 
+  it('previews the live intersection without granting missing prerequisites or unverified plugin flags', () => {
+    const { visitor, global } = fixture();
+    const before = structuredClone(visitor);
+    const [plugin, projects] = effectiveVisitorAccess(visitor, global, [section, project]);
+    expect(plugin.allowed).toEqual(['改名']);
+    expect(plugin.unavailable).toEqual(['移除', '编辑']);
+    expect(projects.denied).toBe('访客未授权');
+    expect(visitor).toEqual(before);
+    visitor.services.projects = { ...global.projects };
+    const [restricted] = effectiveVisitorAccess({ ...visitor, projectScope: { mode: 'selected', version: 1, allow: [] } }, global, [project]);
+    expect(restricted).toMatchObject({ restricted: true, active: true, allowed: [] });
+    global.projects.enabled = false;
+    expect(effectiveVisitorAccess(visitor, global, [project])[0].denied).toBe('主机未开放');
+    const remote = { id: 'lan-hosts', name: '连接', description: '', permissions: [{ key: 'files', label: '文件', detail: '' }] };
+    visitor.services[remote.id] = global[remote.id] = { ...global[remote.id], enabled: true, files: true, terminal: false };
+    expect(effectiveVisitorAccess(visitor, global, [remote])[0]).toMatchObject({ allowed: [], missing: ['文件（另需终端权限）'] });
+  });
+
   it('limits a host preset to visible grants and leaves unavailable providers untouched', () => {
     const { global } = fixture();
     global.sample.retained = true;
@@ -89,6 +107,17 @@ describe('visitor permission changes', () => {
     expect(scopedServiceUpdate(global, next, [section]).sample).toEqual({
       enabled: false, rename: false, remove: false, edit: false, retained: true,
     });
+  });
+
+  it('never reactivates a hidden permission when opening a section or mirroring access', () => {
+    const { global, visitor } = fixture();
+    visitor.services.sample = { enabled: false, retained: true };
+    const host = scopedServiceUpdate(visitor.services, global, [section]);
+    expect(host.sample).toMatchObject({ enabled: true, retained: false });
+    for (const mode of ['mirror', 'readonly'] as const) {
+      expect(batchVisitorGrants(visitor, global, [section], mode).services.sample)
+        .toMatchObject({ enabled: true, retained: false });
+    }
   });
 
   it('counts a paused operation as workspace access until the host disables the entire workspace', () => {

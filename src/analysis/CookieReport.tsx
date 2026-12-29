@@ -101,7 +101,7 @@ export default function CookieReport() {
           readOnly={disabled}
           aria-label={labels[key]}
           value={value}
-          placeholder={clock ? (key === 'at' ? '当前时间' : '例如 2026-01-01T00:00Z') : undefined}
+          placeholder={clock ? (key === 'at' ? '当前时间' : '例如 2026-01-01T00:00Z') : 'https://example.com/'}
           onChange={(e) => option({ [key]: e.target.value })}
         />
         {clock && value.trim() && <small>{utc(Date.parse(value)) || '时间格式无效'}</small>}
@@ -131,6 +131,12 @@ export default function CookieReport() {
   );
   const verdicts = (
     <>
+      {!small && <div className="cookie-scenario">
+        <strong>{task.inputMeta?.kind === 'sample' && !task.inputMeta.modified ? '示例条件' : '本次条件'} · {o.method} · {o.context === 'nav' ? '顶层导航' : '子资源请求'}</strong>
+        {(['origin','page','url','at'] as const).map(key => <button type="button" key={key} className="text-button" onClick={() => jump(key, 1)}>
+          {labels[key]}　{key === 'at' ? (o.at || '检查时刻') : o[key] || '未填写'}
+        </button>)}
+      </div>}
       {pages.visible.map((item) => (
         <Check key={item.line} item={item} jump={jump} />
       ))}
@@ -159,12 +165,12 @@ export default function CookieReport() {
           </ReportCard>
           <ReportCard title="发送请求">
             <div className="cookie-fields">
-              {field('page')}
-              {field('url')}
               <div className="rp-line cookie-options">
                 {!small && field('method')}
                 {!small && context}
               </div>
+              {field('page')}
+              {field('url')}
               <div className="rp-line cookie-actions">
                 {!small && field('at')}
                 {!small && actions}
@@ -172,6 +178,8 @@ export default function CookieReport() {
             </div>
           </ReportCard>
         </div>
+        {task.error && (['origin', 'page', 'url', 'at', 'setAt'] as const).filter(key => task.error.includes(labels[key])).map(key =>
+          <button type="button" className="text-button" key={key} onClick={() => jump(key, 1)}>检查{labels[key]}</button>)}
         {small ? (
           <div className="response-pair cookie-short">
             <ReportCard title="写入 Cookie" actions={<EditLink label="编辑条件" />}>

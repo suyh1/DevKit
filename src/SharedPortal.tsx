@@ -129,6 +129,7 @@ function PortalAbout({ close }: { close: () => void }) {
 }
 
 function RequestCode({ source, close }: { source: string; close: () => void }) {
+  const [requested, setRequested] = useState(false);
   const [style, setStyle] = useState("fetch"),
     [code, setCode] = useState(""),
     [error, setError] = useState(""),
@@ -137,6 +138,7 @@ function RequestCode({ source, close }: { source: string; close: () => void }) {
     let active = true;
     setError("");
     setCode("");
+    setRequested(false);
     setFeedback("");
     void Promise.resolve()
       .then(() => httpCode(source, { style }))
@@ -181,12 +183,12 @@ function RequestCode({ source, close }: { source: string; close: () => void }) {
           disabled={!code}
           onClick={() =>
             void saveText(code, filename)
-              .then(setFeedback)
+              .then(message => { setFeedback(message + '。请在当前浏览器的下载记录中查看。'); setRequested(true); })
               .catch((error) => setError(String(error)))
           }
         >
           <Download size={14} />
-          导出代码
+          {requested ? '重新下载' : '导出代码'}
         </button>
       </footer>
       }
@@ -247,6 +249,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const [pinKeys, setPinned] = useState(() => savedEntries('devkit:portal-pinned', defaultPinnedSharedModules));
   const [navView, setNavView] = useState<'grouped' | 'custom'>(() => preference('devkit:portal-nav-view', 'grouped') === 'custom' ? 'custom' : 'grouped');
   const [recentPages, setRecentPages] = useState<Page[]>([]);
+  const [blockedLink, setBlockedLink] = useState(false);
   const liveOrder = useMemo(() => normalizeSharedModuleOrder(order.map(entryRoute), portalOrder), [order, portalOrder]);
   const orderedModules = useMemo(() => liveOrder.map(id => moduleIndex.get(id)!), [liveOrder, moduleIndex]);
   const [orderTrigger, setOrderTrigger] = useState<HTMLButtonElement | null>(null);
@@ -316,6 +319,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   }
   function navigate(next: Page, push = true, hash = workspaceHash(next)) {
     if (!canOpen(next)) return;
+    if (push) setBlockedLink(false);
     setDrawerOpen(false);
     if (drawerOpen) requestAnimationFrame(() => content.current?.focus({ preventScroll: true }));
     if (page && content.current) positions.current[page] = content.current.scrollTop;
@@ -357,14 +361,18 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     const changed = () => {
       const requested = hashPage();
       const next = requested && canOpen(requested) ? requested : page || available[0]?.id;
-      if (!next) return;
+      if (!next) {
+        if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+        return;
+      }
+      if (requested === next && next !== page) setBlockedLink(false);
       if (next !== page) navigate(next, false);
       else {
         sharedTabs.open(next, requested === next ? location.hash : workspaceHash(next));
         remember("devkit:portal-page", next);
       }
       if (requested !== next) {
-        if (requested) setNotice('目标主机未开放所选栏目。');
+        if (location.hash) setBlockedLink(true);
         history.replaceState(null, "", workspaceHash(next));
       }
     };
@@ -395,13 +403,17 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       : value;
     const sameScope = !!session?.authenticated && normalized.authenticated &&
       (session.visitor || '') === (normalized.visitor || '') && session.projectScopeId === normalized.projectScopeId &&
+      session.draftIdentity === normalized.draftIdentity &&
       session.role === normalized.role && sameSharingGrants(session.services, normalized.services);
     if (session?.authenticated && !sameScope) {
       setGuideOpen(false);
       setAboutOpen(false);
       returnFocus.current = null;
-      if (!normalized.authenticated || session.visitor !== normalized.visitor || session.projectScopeId !== normalized.projectScopeId) clearPortalPickups();
-      if (history.state?.creation) history.replaceState(null, '');
+      clearPortalPickups();
+      const route = hashPage();
+      const keep = normalized.authenticated && route && normalized.services?.[route]?.enabled;
+      history.replaceState(null, '', keep ? workspaceHash(route) : location.pathname + location.search);
+      setBlockedLink(!!(normalized.authenticated && route && !keep));
       sharedTabs.reset();
       setWorkspaceEpoch(epoch => epoch + 1);
       setHttpInitial(null);
@@ -433,7 +445,13 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         await projectRequest("logout");
         rememberLogout(false);
       }
-      await adopt(await projectRequest<Session>("session"));
+      const next = await projectRequest<Session>("session");
+      if (session?.authenticated && !next.authenticated) {
+        window.dispatchEvent(new Event('devkit:session-required'));
+        return;
+      }
+      await adopt(next);
+      if (session?.authenticated && next.authenticated) setNotice('已重新核对当前登录身份的访问权限。');
     } catch (error) {
       if (needsLogout.current) await adopt({ authenticated: false, role: "viewer" });
       setMessage(connectionMessage(error));
@@ -448,6 +466,11 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     if (!session?.authenticated || locked) return;
     const expired = () => {
       lockPluginSession();
+      setPassword('');
+      setShowPassword(false);
+      setMessage('');
+      setVisitor(session.visitor || '');
+      setVisitorMode(!!session.visitor);
       returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       resetOverlays();
       setDrawerOpen(false);
@@ -476,6 +499,10 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     setBusy(true);
     setMessage("");
     try {
+      if (needsLogout.current) {
+        await projectRequest("logout");
+        rememberLogout(false);
+      }
       await adopt(await projectRequest<Session>("login", { visitor: visitorMode ? visitor : '', password }));
       setPassword(""); setShowPassword(false);
       setReauth(false);
@@ -700,6 +727,12 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             </div>
             <div className="portal-module-actions" ref={setCollaborationActions} />
           </div>}
+            {blockedLink && page && <section className="portal-notice portal-denied" role="alert">
+              <div>所选栏目未开放、未获授权或暂不可用。已返回「{moduleIndex.get(page)?.name}」，未保留原资源地址。
+                {message && <p className="pc-error">{message}</p>}</div>
+              <button type="button" className="secondary-button" disabled={busy} onClick={() => void connect()}>重新核对权限</button>
+              <button type="button" className="text-button" onClick={() => { setBlockedLink(false); content.current?.focus(); }}>返回可访问栏目</button>
+            </section>}
             {notice && (
               <div className="portal-notice" role="status">
                 <span>{notice}</span>
@@ -778,14 +811,15 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     </main>
     {locked && <section className="portal-empty">
       <h1>共享工作台已锁定</h1><p><bdi>{session?.visitor || "共享口令访客"}</bdi> · <bdi>{location.host}</bdi></p>
+      <p>以原身份重新登录且权限未变时可继续编辑。切换账号、口令或授权范围会清除草稿和响应。</p>
       <button type="button" className="run-button" onClick={() => setReauth(true)}>重新登录</button>
       <button type="button" className="text-button" onClick={() => void logout()}>退出登录</button>
     </section>}
     {reauth && (
       <Modal title="重新登录共享工作台" closeLabel="关闭重新登录提示" close={() => setReauth(false)} busy={busy}>
         <div className="portal-reauth-context"><strong><bdi>{session?.visitor || '共享口令访客'}</bdi> · <bdi>{location.host}</bdi></strong>
-          <p>会话已失效。同一访客和权限重新登录可继续编辑。</p>
-          <p>更换身份或权限会清除当前草稿与响应。</p></div>
+          <p>会话已失效。使用原口令，以同一身份和权限重新登录可继续编辑。</p>
+          <p>更换身份、口令或权限会清除当前草稿与响应。</p></div>
         {loginForm}
       </Modal>
     )}

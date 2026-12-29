@@ -1,4 +1,4 @@
-import { emptySharingServices, visitorName, type SharingServices } from '../shared/sharing.mjs';
+import { emptySharingServices, visitorName, visitorServices, type SharingServices } from '../shared/sharing.mjs';
 import type { SharingVisitor } from './project-api';
 import { scopedVisitor } from './VisitorProjectScope';
 
@@ -18,6 +18,10 @@ export function scopedServiceUpdate(current: SharingServices, next: SharingServi
   for (const { id, permissions } of visible) {
     const update = next[id];
     const grant: SharingServices[string] = { ...current[id], enabled: update?.enabled === true };
+    // A newly granted section starts clean, even if stale flags from an
+    // unavailable extension were present on its inactive record.
+    if (grant.enabled && !current[id]?.enabled)
+      for (const key of Object.keys(grant)) if (key !== 'enabled') grant[key] = false;
     for (const permission of permissions) {
       grant[permission.key] = grant.enabled && allowPreset(permission, true) && update[permission.key] === true;
     }
@@ -55,6 +59,30 @@ export function visitorGrantState(visitor: SharingVisitor, global: SharingServic
   const enabled = active ? available.filter(p => service[p.key] === true) : [];
   const paused = granted && (!active || permissions.some(p => service[p.key] === true && !canGrant(p)));
   return { granted, active, paused, available, enabled };
+}
+
+// Mirror the host's intersection. The preview never changes stored choices,
+// reopens paused grants, or enables a prerequisite on the visitor's behalf.
+export function effectiveVisitorAccess(visitor: SharingVisitor, host: SharingServices, catalog: readonly SharingService[]) {
+  const grants = visitorServices(host, scopedVisitor(visitor).services);
+  return catalog.map(item => {
+    const { id, permissions } = item;
+    const active = grants[id]?.enabled === true;
+    const restricted = id === 'projects' && visitor.projectScope?.mode === 'selected';
+    const denied = !host[id]?.enabled ? '主机未开放' : !active ? '访客未授权' : '';
+    const allowed: string[] = [], unavailable: string[] = [], missing: string[] = [];
+    if (active && !restricted) for (const permission of permissions) {
+      const { key, label } = permission;
+      if (!allowPreset(permission, true) || !host[id][key]) unavailable.push(label);
+      else if (!grants[id][key]) missing.push(label);
+      else if (id === 'lan-hosts' && key === 'files' && !grants[id].terminal)
+        missing.push(label + '（另需终端权限）');
+      else allowed.push(label);
+    }
+    const base = restricted ? '指定项目只读' : item.readLabel || (id === 'file-shares' ? '查看与下载' :
+      id === 'projects' ? '查看全部项目' : '查看');
+    return { id, name: item.name, active, denied, restricted, base, allowed, missing, unavailable };
+  });
 }
 
 export function copyVisitorAccess(source: SharingVisitor, global: SharingServices, catalog: SharingService[]): SharingVisitor {
@@ -134,7 +162,8 @@ export function batchVisitorGrants(visitor: SharingVisitor, global: SharingServi
   for (const { id, permissions } of shown) {
     if (!global[id]?.enabled && mode !== 'clear') continue;
     const grant: SharingServices[string] = { ...visitor.services[id], enabled: mode !== 'clear' };
-    if (mode === 'clear') for (const key of Object.keys(grant)) grant[key] = false;
+    if (mode === 'clear' || !visitor.services[id]?.enabled)
+      for (const key of Object.keys(grant)) if (key !== 'enabled') grant[key] = false;
     for (const permission of permissions) {
       grant[permission.key] = mode === 'mirror' && allowPreset(permission, true) && global[id][permission.key] === true;
     }

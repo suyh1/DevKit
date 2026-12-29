@@ -65,6 +65,10 @@ function TimeControls() {
               : utc(Date.parse(received)) + ' → ' + utc(Date.parse(at))}
         </span>
       </div>
+      <button type="button" className="text-button" disabled={disabled} onClick={() => {
+        const now = new Date().toISOString();
+        option({ at: now, ...(!received && { received: now }) }, ready);
+      }}>{received ? '以现在观察' : '收到与观察均设为现在'}</button>
       <SegmentedControl
         label="缓存范围"
         value={cache}

@@ -30,7 +30,7 @@ if (previewProfile) {
 }
 let window;
 let saving = false;
-let configRestorePreview, finishingConfigRestore, restartForConfigRestore = false;
+let selectedArchive, configRestorePreview, finishingConfigRestore, restartForConfigRestore = false;
 let workspacesReady = Promise.resolve();
 let sharingStartupError = '';
 let projectStore, projectHost, pluginLibrary, projectError = '', closing = false, shutdownComplete = false;
@@ -74,8 +74,22 @@ async function showDesktopMessage(options, parent) {
   contents.on('render-process-gone', () => { if (!popup.isDestroyed()) popup.destroy(); });
   return new Promise(resolve => {
     let answer = false;
+    // macOS may order a sheet out when its parent receives a second close,
+    // even when that close was cancelled. Keep the same decision reachable.
+    let displayed = false;
+    function retainDecision(event) {
+      if (!event.defaultPrevented || !displayed) return;
+      setImmediate(() => {
+        if (popup.isDestroyed() || parent.isDestroyed() || !parent.isVisible()) return;
+        if (!popup.isVisible()) popup.show();
+        popup.focus();
+      });
+    }
+    const sheet = modal && process.platform === 'darwin';
+    if (sheet) parent.on('close', retainDecision);
     desktopMessages.set(contents, { options, answer: allow => { answer = allow; popup.close(); } });
     popup.once('closed', () => {
+      if (sheet) parent.removeListener('close', retainDecision);
       desktopMessages.delete(contents);
       resolve(answer);
     });
@@ -105,6 +119,7 @@ async function showDesktopMessage(options, parent) {
         const [width, height] = popup.getContentSize();
         const target = Math.max(220, height - Math.floor(spare * contents.getZoomFactor()));
         if (target < height) popup.setContentSize(width, target);
+        displayed = true;
         popup.show();
       }, () => { if (!popup.isDestroyed()) popup.destroy(); });
     });
@@ -132,7 +147,8 @@ async function clearConfigRestorePreview() {
   const current = configRestorePreview;
   configRestorePreview = undefined;
   const prepared = await current?.task.catch(() => undefined);
-  await prepared?.discard();
+  selectedArchive = undefined;
+  await prepared?.discard?.();
 }
 
 function showWindow() {
@@ -621,20 +637,34 @@ app.whenReady().then(async () => {
       if (action === 'preview-config-restore') {
         if (configRestorePreview || finishingConfigRestore) throw new Error('请先完成当前的配置恢复操作。');
         const preview = { id: randomUUID(), task: (async () => {
+          const { prepareConfigRestore } = await import('./server/config-restore.mjs');
+          if (value?.selection !== undefined) {
+            const source = selectedArchive;
+            if (!source || source.id !== value.selection || source.owner !== event.sender.id || source.expires < Date.now())
+              throw new Error('本次选择已失效，请重新选择备份文件。');
+            const prepared = await prepareConfigRestore(projectStorage.directory, source.path, plugins, value.password);
+            selectedArchive = undefined;
+            return prepared;
+          }
+          selectedArchive = undefined;
           const selected = await dialog.showOpenDialog(window, {
             title: '选择 DevKit 配置备份', properties: ['openFile'],
-            filters: value?.password === undefined ? [{ name: 'DevKit 配置 ZIP', extensions: ['zip'] }]
-              : [{ name: 'DevKit 加密备份', extensions: ['dkcfg'] }],
+            filters: [{ name: 'DevKit 配置备份', extensions: ['zip', 'dkcfg'] }],
           });
           if (selected.canceled || !selected.filePaths.length) return undefined;
-          const { prepareConfigRestore } = await import('./server/config-restore.mjs');
-          return prepareConfigRestore(projectStorage.directory, selected.filePaths[0], plugins, value?.password);
+          const file = selected.filePaths[0];
+          if (path.extname(file).toLowerCase() === '.dkcfg') {
+            selectedArchive = { id: randomUUID(), path: file, owner: event.sender.id, expires: Date.now() + 300000 };
+            return { locked: true, filename: path.basename(file), selection: selectedArchive.id };
+          }
+          return prepareConfigRestore(projectStorage.directory, file, plugins);
         })() };
         configRestorePreview = preview;
         try {
           const prepared = await preview.task;
           if (configRestorePreview !== preview) return { data: null };
           if (!prepared) { configRestorePreview = undefined; return { data: null }; }
+          if (prepared.locked) { configRestorePreview = undefined; return { data: prepared }; }
           const { filename, files, destination, backup, pluginInventory, pluginWarning } = prepared;
           return { data: { id: preview.id, filename, files, destination, backup, pluginInventory, pluginWarning } };
         } catch (error) {

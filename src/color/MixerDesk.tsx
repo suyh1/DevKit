@@ -200,17 +200,15 @@ export default function MixerDesk() {
       </ColorCommands>
       <Controls>
         <Primary alpha={false} random={false} />
-        <button
-          className="icon-button color-secondary-button"
-          title="交换并保持混合结果"
-          aria-label="交换并保持混合结果"
-          onClick={() => exchange(true)}
-        >
-          <ArrowLeftRight size={16} />
-          <span className="sr-only">交换颜色</span>
-        </button>
         <ColorField label="终点颜色" value={end} onChange={setEnd} />
-        <span>终点 {amount}%</span>
+        <div className="color-mix-exchange" role="group" aria-label="交换两端颜色">
+          <button type="button" className="text-button" aria-label="交换并保持混合结果" disabled={!valid} onClick={() => exchange(true)}>
+            <ArrowLeftRight size={14} />保持结果 · {100 - amount}%
+          </button>
+          <button type="button" className="text-button" aria-label="交换并保持比例" disabled={!valid} onClick={() => exchange(false)}>
+            <ArrowLeftRight size={14} />保持比例 · {amount}%
+          </button>
+        </div>
         <select aria-label="混合空间" value={space} onChange={(e) => setSpace(e.target.value)}>
           <option value="srgb">sRGB 通道混合</option>
           <option value="linear">线性光混合</option>
@@ -237,9 +235,6 @@ export default function MixerDesk() {
           <header className="rp-line">
             <h2>混色结果</h2>
             <span>按透明度预乘，线性光先校正 sRGB 伽马。</span>
-            <button className="text-button rp-end" onClick={() => exchange(false)}>
-              仅交换色值，比例不变
-            </button>
           </header>
           <div className="rp-line color-mix-controls">
             <Alpha color={color} change={onPrimary} />

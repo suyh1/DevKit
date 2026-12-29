@@ -318,6 +318,7 @@ export const analysisTools = [
   }),
   define({
     id: 'http-cache',
+    sampleOnly: ['received', 'at'],
     inputLabel: '缓存响应头', outputLabel: '有效期限与条件请求', action: '计算缓存期限',
     name: 'HTTP 缓存计算',
     english: 'HTTP Cache Freshness',
@@ -338,6 +339,7 @@ export const analysisTools = [
   }),
   define({
     id: 'cookie-context',
+    sampleOnly: ['origin', 'page', 'url'],
     inputLabel: 'Set-Cookie 响应头', outputLabel: '发送判定与依据', action: '检查发送条件',
     name: 'Cookie 发送条件',
     english: 'Cookie Request Context',

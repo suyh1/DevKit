@@ -35,6 +35,13 @@ export default function InvisibleDocuments() {
     [shown, current],
   );
   const tags = useRef<HTMLDivElement>(null);
+  const editor = useRef<import('@codemirror/view').EditorView | null>(null);
+  function selectCharacter() {
+    if (!current || !editor.current) return;
+    const view = editor.current;
+    view.dispatch({ selection: { anchor: current.from, head: current.to }, scrollIntoView: true });
+    view.focus();
+  }
   function step(delta: number) {
     if (!many) return;
     const target = items[(index + delta + items.length) % items.length];
@@ -96,6 +103,7 @@ export default function InvisibleDocuments() {
           title="待检查文本"
           language="text"
           annotations={annotations}
+          onReady={view => { editor.current = view; }}
           extraClass="di-source"
           preserveLineEndings
           onCursor={(from) => {
@@ -129,6 +137,7 @@ export default function InvisibleDocuments() {
                   <span>
                     {index + 1} / {items.length}
                   </span>
+                  <button className="text-button" type="button" onClick={selectCharacter}>选中原文字符</button>
                   <button className="text-button rp-end" type="button" onClick={() => copy(current.code)}>
                     <Copy size={14} />
                     复制码点
@@ -136,6 +145,7 @@ export default function InvisibleDocuments() {
                 </header>
                 <div aria-live="polite">
                   <code>{current.code}</code>
+                  <span>复制原文会保留该字符</span>
                   <span>
                     UTF-16 偏移 {current.offset} · 第 {current.line} 行 第 {current.column} 列
                   </span>

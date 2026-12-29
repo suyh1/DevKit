@@ -215,7 +215,7 @@ export default function IntervalDocuments() {
       settings={
         <>
           {day && <strong>{day}</strong>}
-          <span className="iv-format">UTC · [起始, 结束)</span>
+          <span className="iv-format">UTC · 含起始，不含结束。相接区间不重叠</span>
           {data && data.times.length > 0 && (
             <button
               className="secondary-button"
@@ -258,7 +258,7 @@ export default function IntervalDocuments() {
         <section className="report-card iv-table">
           <header className="rp-line">
             <h2>区间结果表</h2>
-            <span>包含起始，不含结束</span>
+            <span>UTC · 包含起始，不含结束</span>
           </header>
           <AnalysisTable tool="intervals" text={output} />
         </section>

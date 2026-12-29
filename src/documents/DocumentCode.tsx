@@ -1,3 +1,4 @@
+import { inputLabel } from '../task-input';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Copy, FileUp, Maximize2, Minimize2 } from 'lucide-react';
 import type { EditorView } from '@codemirror/view';
@@ -75,7 +76,7 @@ export default function DocumentCode({
     right = side === 'target';
   const full = maximized === side;
   const value = text ?? (output ? task.output : right ? (options.target ?? '') : task.input);
-  const file = right ? options.targetFileName : output ? '' : task.fileName || task.originFile;
+  const file = output ? '' : inputLabel(task, right);
   const encoding = right ? options.targetEncoding : output ? '' : task.encoding;
   const isHidden = hidden || (!!maximized && !full);
   const input = right ? targetFile : inputFile;
@@ -123,11 +124,11 @@ export default function DocumentCode({
       // Ordinary text drags still use the editor's native handling.
       onDropCapture={(e) => {
         if (output) return;
-        const file = e.dataTransfer.files[0];
-        if (!file) return;
+        const files = e.dataTransfer.files;
+        if (!files.length) return;
         e.preventDefault();
         e.stopPropagation();
-        void load(file, right);
+        void load(files, right);
       }}
     >
       <header className="rp-line">

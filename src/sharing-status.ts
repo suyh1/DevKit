@@ -9,3 +9,7 @@ export const SharingContext = createContext<{
 } | null>(null);
 
 export const useSharingStatus = () => useContext(SharingContext)?.status;
+export function useVerifiedSharingStatus() {
+  const context = useContext(SharingContext);
+  return context?.error ? null : context?.status;
+}

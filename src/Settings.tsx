@@ -45,12 +45,12 @@ export type GuideLaunchOptions = {
 };
 
 export default function Settings({
-  performanceVisit, trial, setTrial, preferences, onChange, favorites, onFavorites, recentTools, onNotice, onOpenGuide,
+  previewText, performanceVisit, trial, setTrial, preferences, onChange, favorites, onFavorites, recentTools, onNotice, onOpenGuide,
   canSave, onSave, onRestore, onPreviewLayout,
 }: {
   onPreviewLayout?: ShowLayout;
   recentTools: ToolId[]; canSave: boolean; onSave: () => void; onRestore: () => void;
-  performanceVisit?: number; trial?:ThemeTrial; setTrial?:(value:ThemeTrial)=>void; preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
+  previewText?: string; performanceVisit?: number; trial?:ThemeTrial; setTrial?:(value:ThemeTrial)=>void; preferences: Preferences; onChange: (value: Preferences) => void; favorites: ToolId[]; onFavorites: (value: ToolId[]) => void; onNotice: (message: string, kind?: NoticeKind, undo?: () => void) => void; onOpenGuide?: (options?: GuideLaunchOptions) => void }) {
   const { tools, workspaceModules, sharedModuleGroups } = useActiveCatalog();
   const file = useRef<HTMLInputElement>(null);
   const confirm = useConfirmation();
@@ -370,7 +370,7 @@ export default function Settings({
     </section>
     <section id="preference-editor" tabIndex={-1} className="settings-section">
       <h2>编辑器</h2>
-      <EditorPreview preferences={preferences}/>
+      <EditorPreview key={previewText === undefined ? 'sample' : 'available'} previewText={previewText} preferences={preferences}/>
       <h3>同步到当前编辑器</h3>
       <div className="preference-group">
       <label className="setting-row"><span><strong>代码字号</strong><small>应用到所有任务和颜色代码区域</small></span><span className="font-slider"><input aria-label="代码字号" list="font-size-ticks" type="range" min={12} max={18} value={preferences.fontSize} onChange={event => update({ fontSize: Number(event.target.value) })} /><datalist id="font-size-ticks">{[12,13,14,15,16,17,18].map(size => <option key={size} value={size} />)}</datalist><output>{preferences.fontSize} px</output></span></label>
@@ -396,42 +396,56 @@ export default function Settings({
     <section id="preference-performance" tabIndex={-1} className="settings-section">
       <h2><Monitor size={17} />性能</h2>
       <div className="setting-row">
-        <span><strong>运行模式</strong><small>正常模式保留完整动效和背景模糊。性能模式减少动效与模糊，降低状态和文件日志的自动刷新频率。</small></span>
+        <span><strong>运行模式</strong><small>正常模式保留完整动效和背景模糊。性能模式减少动效与模糊，降低状态和文件日志的自动刷新频率。处理结果和精度不变。</small></span>
         <SegmentedControl label="运行模式" value={preferences.displayMode} onChange={(displayMode) => update({ displayMode })}
           options={[{ value: 'normal', label: '正常模式' }, { value: 'performance', label: '性能模式' }]} />
       </div>
     </section>
     <section id="preference-data" tabIndex={-1} className="settings-section">
       <h2>数据与偏好</h2>
+      <div className="setting-row">
+        <strong>想带走什么？</strong>
+        <div className="settings-buttons">{[
+          ['设置和收藏', 'settings'],
+          ['文本任务', 'tasks'],
+          ...(isProjectDesktop() ? [['工作台配置', 'config']] : []),
+        ].map(([label, key]) => <button type="button" className="text-button" key={key}
+          onClick={event => {
+            const row = event.currentTarget.closest('section')?.querySelector<HTMLElement>('[data-backup="' + key + '"]');
+            row?.scrollIntoView({block: 'nearest'});
+            const target = row?.querySelector<HTMLButtonElement>('button[data-export]:enabled') ?? row?.querySelector<HTMLButtonElement>('button:enabled');
+            target?.focus();
+          }}>{label}</button>)}</div>
+      </div>
       <div className="preference-group">
-        <div className="setting-row">
+        <div className="setting-row" data-backup="settings">
           <span><strong>设置与收藏</strong>
-            <small>JSON 包含本机主题、编辑器、展示偏好、共享栏目顺序和收藏标识，不含任务、托盘行为、插件包或配置目录。</small>
+            <small>devkit-settings.json 包含本机主题、编辑器、展示偏好、共享栏目顺序和收藏标识，不含任务、托盘行为、插件包或配置目录。</small>
             {importError && <small role="alert">{importError}</small>}
           </span>
           <div className="settings-buttons">
             <button type="button" ref={importButton} className="secondary-button" onClick={() => file.current?.click()}><Upload size={14}/>导入设置</button>
-            <button type="button" className="secondary-button" onClick={() => void exportSettings()}><Download size={14}/>导出设置与收藏</button>
+            <button type="button" className="secondary-button" data-export onClick={() => void exportSettings()}><Download size={14}/>导出设置与收藏</button>
           </div>
           <input ref={file} hidden type="file" accept=".json" aria-label="导入设置文件"
             onChange={event => { void importSettings(event.target.files?.[0]); event.target.value = ''; }}/>
         </div>
-        <div className="setting-row">
+        <div className="setting-row" data-backup="tasks">
           <span><strong>工作区</strong>
-            <small>文本任务需要主动保存。恢复时创建新任务，保留当前工作区。</small>
+            <small>devkit-workspace.json 仅保存选中的文本任务。恢复时创建新任务，保留当前工作区。</small>
             <details><summary>哪些内容不会保存</summary>
               <p>密码、令牌、密钥、脱敏与还原、敏感扫描、环境配置、原始请求及相关后续任务默认排除。选回时输入、参数与结果会写入未加密文件。图片、文件和颜色任务需单独导出。</p>
             </details>
           </span>
           <div className="settings-buttons">
             <button type="button" className="secondary-button" onClick={onRestore}><FolderOpen size={14}/>恢复工作区</button>
-            <button type="button" className="secondary-button" disabled={!canSave} title={canSave ? '' : '没有可保存的文本任务'} onClick={onSave}>
+            <button type="button" className="secondary-button" data-export disabled={!canSave} title={canSave ? '' : '没有可保存的文本任务'} onClick={onSave}>
               <Save size={14}/>保存工作区
             </button>
           </div>
         </div>
-        {isProjectDesktop() && <div className="setting-row">
-          <span><strong>配置与备份</strong><small>查看本机配置目录，备份或恢复 configs ZIP。恢复配置需重启 DevKit。</small></span>
+        {isProjectDesktop() && <div className="setting-row" data-backup="config">
+          <span><strong>配置与备份</strong><small>选择 ZIP 或加密备份 .dkcfg。恢复前会先核对文件，确认后 DevKit 自动重启。</small></span>
           <button type="button" className="text-button" onClick={() => window.dispatchEvent(new Event('devkit:open-config-storage'))}>
             <FolderCog size={14}/>配置文件
           </button>

@@ -7,12 +7,12 @@ import type { Notify } from './ToastStack';
 import './analysis/reports.css';
 import './visual-workbench.css';
 
-export function CopyCss({ css, onNotice }: { css: string; onNotice: Notify }) {
+export function CopyCss({ css, onNotice, label = '复制 CSS' }: { css: string; onNotice: Notify; label?: string }) {
   return (
     <MotionButton
       className="run-button visual-copy"
       variant="copy"
-      aria-label="复制 CSS"
+      aria-label={label}
       disabled={!css}
       onClick={async () => {
         try {
@@ -23,7 +23,7 @@ export function CopyCss({ css, onNotice }: { css: string; onNotice: Notify }) {
       }}
     >
       <Copy size={15} />
-      复制 CSS
+      {label}
     </MotionButton>
   );
 }

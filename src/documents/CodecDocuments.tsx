@@ -4,7 +4,7 @@ import SegmentedControl from '../SegmentedControl';
 import { experienceFor } from '../tool-experience';
 import Base64Files from './Base64Files';
 import { ByteInspector, Compression, Entities, UnicodeInspector, UrlInspector, UrlLinks } from './CodecInspector';
-import { codecLinks, editorPositions, signed, size, textSize, type Codec, type Picked } from './codec-links';
+import { codecLinks, editorPositions, signed, size, textSize, unchangedEntities, unmatchedSurrogate, type Codec, type Picked } from './codec-links';
 import { useDocuments } from './document-context';
 import DocumentCode from './DocumentCode';
 import { DocumentFrame, DocumentPair } from './DocumentFrame';
@@ -59,6 +59,8 @@ export default function CodecDocuments() {
   const outputSize = useMemo(() => textSize(output, id === 'unicode'), [output, id]);
   const textMarks = useMemo(() => current && a.marks(current.text), [a, current]);
   const tokenMarks = useMemo(() => current && b.marks(current.encoded), [b, current]);
+  const unknown = useMemo(() => ready && id === 'html' && decode ? unchangedEntities(input) : [], [ready, id, decode, input]);
+  const incomplete = useMemo(() => id === 'unicode' ? unmatchedSurrogate(plain) : undefined, [id, plain]);
   const restrict = id === 'url' ? 'percent' : id === 'unicode' ? 'unicode' : id === 'html' ? 'entity' : undefined;
   const panel = (source: boolean) => {
     const decodedText = source !== decode;
@@ -109,9 +111,10 @@ export default function CodecDocuments() {
                 className="text-button"
                 onClick={() => copy(decodedText ? current.value : current.token)}
               >
-                复制{decodedText ? '选中文字' : '选中编码块'}
+                复制{id === 'html' ? decodedText ? '选中明文' : '选中实体串' : decodedText ? '选中文字' : '选中编码块'}
               </button>
             )}
+            {!source && value.length > 2_000_000 && <span>超过 200 万字符回填上限，仍可导出完整结果。</span>}
             {!source && (
               <button
                 type="button"
@@ -220,7 +223,32 @@ export default function CodecDocuments() {
           </button>
         )
       }
-      description={!maximized && details && id === 'html' && <Entities plain={plain} code={code} {...details} />}
+      description={!maximized && (
+        <>
+          {details && id === 'html' && <Entities plain={plain} code={code} {...details} />}
+          {unknown.length > 0 && (
+            <div className="rp-line codec-entities">
+              <strong>{unknown.length} 处未知实体按原样保留</strong>
+              {unknown.slice(0, 3).map(row => (
+                <button key={row.offset} type="button" className="text-button"
+                  onClick={() => focusDocument('input', b.doc(row.offset))}>
+                  {row.token.slice(0, 28)} · 偏移 {row.offset}
+                </button>
+              ))}
+              {unknown.length > 3 && <span>只列前 3 处</span>}
+            </div>
+          )}
+          {incomplete !== undefined && (
+            <div className="rp-line" role="alert">
+              UTF-16 偏移 {incomplete} 处的代理项不完整，请补全或移除该字符。
+              {(!decode || data) && <button type="button" className="text-button"
+                onClick={() => focusDocument('input', decode && data ? b.doc(data.map[incomplete]) : a.doc(incomplete))}>
+                定位原文
+              </button>}
+            </div>
+          )}
+        </>
+      )}
       help={
         <p>
           {labels.hint}

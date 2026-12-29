@@ -32,6 +32,10 @@
 
 ## 复测方式
 
+运行 `node scripts/smoke-desktop.mjs --visitors-only` 复测主机端设置。在临时目录分别建立一名和 30 名访客，切换首末项、按栏目筛选并预览授权，检查取消操作不会增加查看权限。从访问记录定位访客再返回，检查筛选和焦点。使用回环端口模拟冲突，核对生效地址和未保存草稿，释放端口后在原处重试。运行 `node scripts/smoke-desktop.mjs --sharing-settings-only` 可同时复测已安装插件的开放设置与网页访问。
+
+使用 `DEVKIT_PORTAL_LOOPBACK=1` 环境变量运行 `node scripts/smoke-portal.mjs` 时，只在回环地址建立测试共享。检查同一身份续编、权限收窄、失效时隐藏编辑区、失去访问权的链接回退、离线退出和重新下载。运行 `node --test server/sharing-policy.check.mjs` 核对服务端授权、保存失败保留旧会话、切换凭据后的会话撤销。设置 `DEVKIT_TEST_OPENSSL` 指向 OpenSSL 3 可执行文件可加测 HTTPS。
+
 准备好两仓依赖并设置 `DEVKIT_PLUGINS_REPO` 后，运行 `node scripts/dev-regression.mjs shared-flows`。测试在临时安装目录启动实际主机，逐栏中断并恢复读取。共享网页使用只读、可编辑、部分授权和未开放栏目的访客帐号。未开放栏目的检查直接验证服务端响应。七个运维栏目另外使用已有记录验证操作结果。每一项的入口、宽度、角色和恢复方式记录在 `artifacts/electron-smoke/run-*/shared-flows.json`。
 
 运行 `node scripts/smoke-desktop.mjs --workspace-pages-only` 检查桌面双宽度、目录首末项和焦点返回，结果与截图保存在 `artifacts/electron-smoke/`。日志流和长目录另有 `--logs-only`、`--inventory-only` 专项。独立服务的网页导航、访问权限与批量探测通过 `node scripts/smoke-portal.mjs` 检查。

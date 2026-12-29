@@ -1,3 +1,4 @@
+import { useSingleFile } from '../ToolFileAssignment';
 import { useState, useEffect, useRef } from 'react';
 import { Play } from 'lucide-react';
 import LocalFilePicker from '../LocalFilePicker';
@@ -53,6 +54,7 @@ export default function InspectorDesk(props: InspectorProps) {
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: 'nearest' });
   }
+  const pickFile = useSingleFile(pick);
   const frozen = busy || saving;
   const picker = !paste && (
     <LocalFilePicker
@@ -60,7 +62,7 @@ export default function InspectorDesk(props: InspectorProps) {
       disabled={frozen}
       hint={!file ? '拖入或选择本地文件，最多 128 MiB' : undefined}
       showSelection={false}
-      onFiles={(files) => pick(files[0])}
+      onFiles={pickFile}
     />
   );
   const ext = file?.name.match(/\.[^./]{1,18}$/)?.[0] ?? '';
@@ -81,10 +83,10 @@ export default function InspectorDesk(props: InspectorProps) {
         if (e.dataTransfer.types.includes('Files')) e.preventDefault();
       }}
       onDrop={(e) => {
-        const dropped = e.dataTransfer.files[0];
-        if (!dropped) return;
+        const dropped = e.dataTransfer.files;
+        if (!dropped.length) return;
         e.preventDefault();
-        if (!frozen) pick(dropped);
+        if (!frozen) void pickFile(dropped);
       }}
     >
       <div className="rp-scroll">

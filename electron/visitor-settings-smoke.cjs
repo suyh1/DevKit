@@ -191,7 +191,16 @@ module.exports = async function visitorSettingsSmoke(window) {
     await open(false);
     await wait('!http.checked && !send.checked && !send.matches(":disabled")');
     await ui('send.click()');
+    await wait('confirmation?.textContent.includes("同时授予") && !http.checked && !send.checked');
+    await ui('confirmation.querySelector(".confirm-cancel").click()');
+    await wait('!confirmation && !http.checked && !send.checked');
+    await ui('send.click()');
+    await wait('!!confirmation');
+    await ui('confirmation.querySelector(".confirm-discard").click()');
     await wait('http.checked && send.checked && !edit.checked && !grant.checked');
+    await ui('card.querySelector(".visitor-effective summary").click()');
+    await wait('card.querySelector("[data-access=http]")?.textContent.includes("发送调试请求") && card.querySelector("[data-access=nginx]")?.textContent.includes("主机未开放")');
+    await ui('card.querySelector(".visitor-effective summary").click()');
     await ui('action("仅允许访客登录").click()');
     await wait('!!action("撤回") && !action("仅允许访客登录")');
     await ui('action("撤回").click()');
@@ -220,6 +229,8 @@ module.exports = async function visitorSettingsSmoke(window) {
     await ui('action("还原此人").click()');
     await wait('!grant.checked && !http.checked && !q(".pc-draft-state")');
     await ui('send.click()');
+    await wait('!!confirmation');
+    await ui('confirmation.querySelector(".confirm-discard").click()');
     await wait('http.checked && send.checked && !edit.checked && !grant.checked');
     await ui('scope.click()');
     await wait('!!selected && !selected.matches(":disabled") && !grant.checked');
@@ -260,8 +271,28 @@ module.exports = async function visitorSettingsSmoke(window) {
     }
 
     const initial = await request('start', { ...settings, allowDefault: true, visitors });
+    const origin = 'http://127.0.0.1:' + port;
+    const login = await fetch(origin + '/api/sharing/login', {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visitor: visitors[29].name, password: visitors[29].password }),
+    });
+    assert.equal(login.status, 200);
+    await login.text();
     await open();
     await wait('list?.options.length === 30 && action("添加访客").disabled && action("复制新建").disabled');
+    await ui('q(".sharing-history>summary").click()');
+    await wait('!!q("[data-audit-visitor]")');
+    await ui('change(q("[aria-label=按本地日期筛选访问记录]"), q("[aria-label=按本地日期筛选访问记录]").options[1].value)');
+    await ui('change(q("[aria-label=搜索访问记录]"), "-29")');
+    await wait('q("[data-audit-visitor]")?.dataset.auditVisitor.includes("-29")');
+    await ui('q("[data-audit-visitor]").click()');
+    await wait('list.value === "29" && !!footer("返回访问记录") && focused(row(29))');
+    await wait('!q(".sharing-history").open && !q("[data-audit-visitor]")');
+    await ui('footer("返回访问记录").click()');
+    await wait('document.activeElement.dataset.auditVisitor?.includes("-29") && q("[aria-label=搜索访问记录]").value === "-29"');
+    assert.ok(await ui('q("[aria-label=按本地日期筛选访问记录]").selectedIndex === 1'));
+    await ui('q(".sharing-history>summary").click()');
+    await wait('!q(".sharing-history").open && !q("[data-audit-visitor]")');
     await checkVisitor(0, visitors[0]);
     await ui('change(q("[aria-label=筛选访客栏目]"), "项目")');
     await ui('row(0).dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }))');
@@ -284,6 +315,12 @@ module.exports = async function visitorSettingsSmoke(window) {
     await wait('innerWidth <= 392');
     await checkVisitor(0, visitors[0], true);
     assert.ok(await ui('list.offsetHeight <= 50 && reachable(list)'), 'A long visitor name leaves space for permissions');
+    await ui('q(".sharing-history>summary").click()');
+    await wait('q("[data-audit-visitor]")?.offsetWidth > 0');
+    assert.ok(await ui('[q(".sharing-audit-content"), q(".sharing-audit-filter"), q(".sharing-audit")].every(el=>el.scrollWidth<=el.clientWidth+1)'),
+      'History filters and long names fit a compact screen');
+    await ui('q(".sharing-history>summary").click()');
+    await wait('!q(".sharing-history").open');
     await checkVisitor(29, visitors[29], true);
 
     await ui('action("移除访客").click()');

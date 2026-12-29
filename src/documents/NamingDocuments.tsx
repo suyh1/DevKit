@@ -6,7 +6,7 @@ import DocumentCode from './DocumentCode';
 import { usePages, ReportCard } from '../analysis/ReportControls';
 import DocumentRail, { useDocumentRail } from './DocumentRail';
 import SegmentedControl from '../SegmentedControl';
-import { families, family, type Group, namingInfo, spellingPreview } from './names';
+import { families, family, type Group, namingInfo, spellingPreview, lineChanges } from './names';
 import { lineIndex } from './source-range';
 import './names.css';
 
@@ -56,7 +56,8 @@ export default function NamingDocuments() {
   const rail = useDocumentRail('命名与整理', width >= 1050, '展开命名与整理');
   const preview = useMemo(() => spellingPreview(input, mode), [input, mode]);
   const info = useMemo(() => (ready ? namingInfo(input, output, mode) : undefined), [ready, input, output, mode]);
-  const pairs = info?.rows;
+  const changes = useMemo(() => ready ? lineChanges(input, output, mode) : undefined, [input, output, ready, mode]);
+  const pairs = info?.rows ?? changes?.rows;
   const presenting = !!pairs && view === 'table';
   const source = !ready || view === 'editing' || (!pairs && view !== 'result');
   const pages = usePages(pairs ?? [], 80, input, '逐行对照');
@@ -112,6 +113,18 @@ export default function NamingDocuments() {
           更改 {info.changed} 行 · 共 {info.source} 行
         </span>
       )}
+      {changes && (
+        <>
+          <span>{mode === 'sort' ? '移动 ' + changes.moved + ' 行' : '删除 ' + changes.removed + ' 行'}
+            {mode === 'trim' && ' · 修剪 ' + changes.trimmed + ' 行'}</span>
+          {Array.from(new Set([changes.first, changes.last])).filter(Boolean).map((n, i) => (
+            <button type="button" className="text-button" key={n} onClick={() => {
+              if (pairs) pages.change(Math.floor((n - 1) / 80));
+              edit(n);
+            }}>{i ? '末处' : '首处'}变化 · 第 {n} 行</button>
+          ))}
+        </>
+      )}
       <details>
         <summary>字数详情</summary>
         <p>
@@ -164,6 +177,9 @@ export default function NamingDocuments() {
               options={families[group].map(([value, label]) => ({ value, label }))}
               onChange={switchMode}
             />
+          )}
+          {view === 'editing' && changes && !pairs && (
+            <button type="button" className="text-button" onClick={fullText}>查看完整结果</button>
           )}
           {view !== 'table' && pairs && (
             <button type="button" className="text-button" onClick={back}>

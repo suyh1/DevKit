@@ -247,6 +247,9 @@ export default function SettingDocuments() {
                 {opened ? '收起原文对照' : '原文对照'}
               </button>
             )}
+            {!environment && (
+              <button className="text-button" onClick={() => copy(current.raw)}>复制原串</button>
+            )}
             <button className="text-button rp-end" onClick={() => copy(current.value)}>
               复制解析值
             </button>

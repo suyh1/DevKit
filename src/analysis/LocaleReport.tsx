@@ -67,14 +67,14 @@ export default function LocaleReport() {
     [report],
   );
   const categories = [...new Set(rows.map((row) => category(row[1])))];
-  const type = categories.includes(filter) ? filter : '';
-  const multiple = rows.length > 1;
+  const type = filter;
+  const multiple = rows.length > 1 || !!filter || !!query;
   const results = multiple
     ? rows.filter(
         ([key, issue]) => (!type || category(issue) === type) && key.toLowerCase().includes(query.trim().toLowerCase()),
       )
     : rows;
-  const { current, pane, arrows } = useReportIndex(
+  const { current, pane, arrows, go } = useReportIndex(
     results,
     (row) => row[0],
     (row) => (
@@ -98,7 +98,7 @@ export default function LocaleReport() {
   const targetNode = useMemo(() => resource(target, path), [target, path]);
   const inputLine = sourceNode ? input.slice(0, sourceNode.start).split('\n').length : undefined;
   const targetLine = targetNode ? target.slice(0, targetNode.start).split('\n').length : undefined;
-  const single = rows.length === 1;
+  const single = rows.length === 1 && !multiple;
   function remember(patch: Draft, next = target, remove = false) {
     setSets((old) => {
       const selected = old.find((s) => s.source === input && s.target === target);
@@ -121,8 +121,9 @@ export default function LocaleReport() {
       option({ target: next }, true);
       setError('');
       setSaved({ key: path || '根节点', target: next });
-      setFilter('');
-      setQuery('');
+      // Advance by key, even when removing the current row changes the page.
+      const index = results.findIndex(row => row[0] === path);
+      if (index >= 0 && results.length > 1) go((index + 1) % results.length);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -168,6 +169,7 @@ export default function LocaleReport() {
               问题类型
               <select aria-label="问题类型" value={type} onChange={(e) => setFilter(e.target.value)}>
                 <option value="">全部差异 {rows.length}</option>
+                {filter && !categories.includes(filter) && <option value={filter}>{filter} 0</option>}
                 {categories.map((c) => (
                   <option key={c} value={c}>
                     {c} {rows.filter((row) => category(row[1]) === c).length}
@@ -182,6 +184,11 @@ export default function LocaleReport() {
       {ready && saved?.target === target && (
         <div className="rp-scope" role="status">
           已更新当前任务的译文 · {saved.key}，原始文件保持不变。
+          {!!rows.length && !results.length && <>当前筛选已处理完。
+            <button type="button" className="text-button" onClick={() => { setFilter(''); setQuery(''); }}>
+              查看其余 {rows.length} 项
+            </button>
+          </>}
         </div>
       )}
       {ready && !rows.length && (
@@ -194,7 +201,7 @@ export default function LocaleReport() {
         <div className="rp-translation" data-many={multiple}>
           {multiple &&
             pane(
-              rows.length > 8 || query ? (
+              rows.length > 8 || query || !current ? (
                 <>
                   <input
                     ref={search}

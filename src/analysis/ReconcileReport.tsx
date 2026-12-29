@@ -145,9 +145,11 @@ export default function ReconcileReport() {
   const [detail, setDetail] = useState<Comparison>();
   const left = useMemo(() => tablePreview(input, true, true), [input]);
   const right = useMemo(() => tablePreview(options.target || '', true, true), [options.target]);
+  const { save } = useReport();
+  const data = useMemo(() => reportTable(report), [report]);
   const { rows, keys, mainField } = useMemo(
-    () => comparisons(reportTable(report), left, right),
-    [report, left, right],
+    () => comparisons(data, left, right),
+    [data, left, right],
   );
   const { order, sort, head } = useSorting();
   const counts = useMemo(() => {
@@ -248,8 +250,12 @@ export default function ReconcileReport() {
                     当前 {matches.length} 条 · 导出包含全部 {rows.length} 条
                   </span>
                   {pager}
-                  <div className="rp-end">
-                    <ExportReport />
+                  <div className="rp-line rp-end">
+                    {matches.length < rows.length && <button className="text-button" disabled={!matches.length} type="button"
+                      onClick={() => save(csv([data.header, ...matches.map(row => data.rows[row.index])]), 'reconcile-matches.csv')}>
+                      导出当前匹配 {matches.length} 条
+                    </button>}
+                    <ExportReport label={'导出全部 ' + rows.length + ' 条'} />
                   </div>
                 </>
               }

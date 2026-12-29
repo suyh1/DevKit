@@ -57,6 +57,7 @@ export default function PaletteDesk() {
   const shadeText = paletteExport(shades, shadeLabels, format);
   const palette = scope === 'scheme';
   const text = palette ? schemeText : shadeText;
+  const target = (palette ? scheme.length + ' 色方案' : shades.length + ' 色阶') + ' ' + format.toUpperCase();
   const name = (palette ? 'devkit-palette.' : 'devkit-shades.') + format;
   const active =
     rule === 'analogous' ? 2 : scheme.findIndex((item) => color && hexColor(item) === hexColor(color));
@@ -111,14 +112,14 @@ export default function PaletteDesk() {
               onChange={setFormat}
             />
             <div className="rp-line color-export">
-              <CopyColor text={text}>复制 {format.toUpperCase()}</CopyColor>
+              <CopyColor text={text}>复制 {target}</CopyColor>
               <button
                 className="run-button"
                 title={name}
                 onClick={async () => announce(await download(text, name))}
               >
                 <Download size={15} />
-                导出 {format.toUpperCase()}
+                导出 {target}
               </button>
             </div>
           </div>

@@ -211,3 +211,8 @@
     font-size: 12px;
   }
 }
+
+.query-rewrite details { min-width: 0; max-width: 100%; }
+.query-rewrite details[open] { flex-basis: 100%; }
+.query-rewrite summary { cursor: pointer; color: var(--accent); }
+.query-rewrite code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7rem; overflow: auto; }

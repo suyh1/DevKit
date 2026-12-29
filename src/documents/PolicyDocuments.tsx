@@ -153,6 +153,14 @@ export default function PolicyDocuments() {
           {cors ? field('请求头', 'reqHeaders', true) : field('资源地址', 'testUrl', true)}
         </div>
       )}
+      {data && !maximized && (
+        <div className="rp-line" style={{ overflowWrap: 'anywhere' }}>
+          <strong>本次模拟</strong>
+          <span>来源 · {o.origin}</span>
+          {cors ? <span>{o.method} · {o.credentials === 'on' ? '携带凭据' : '不携带凭据'}</span>
+            : <span>{o.resource} · {o.testUrl}</span>}
+        </div>
+      )}
       <div className="policy-work" data-paired={!!data && !maximized}>
         {data && !maximized && <PolicySummary data={data} jump={locate} />}
         <DocumentCode

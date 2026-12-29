@@ -125,6 +125,10 @@ export function LogSummary({
           </button>
         )}
       </div>
+      <p className="rp-scope">
+        当前匹配 {lines.length.toLocaleString()} 条 · 可查 {rows.length + trace.rejected.length} 条 · 原始记录 {(count + unknown).toLocaleString()} 条。
+        查找和图表筛选不改变 CSV 报告范围。
+      </p>
       <div className="log-panels" data-times={!!list.length}>
         {!!list.length && (
           <section className="report-card log-times">

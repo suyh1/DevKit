@@ -10,7 +10,7 @@ import { useDocuments } from './document-context';
 import DocumentCode from './DocumentCode';
 import TimeComparison, { TimeUnit } from './TimeComparison';
 import ZoneField from './ZoneField';
-import { durationLabel, timeValues, localClock, singleClock } from './time-records';
+import { durationLabel, timeValues, localClock, singleClock, nextInvalidLine } from './time-records';
 import { lineIndex } from './source-range';
 import './time-documents.css';
 
@@ -84,6 +84,14 @@ function TimeBatch({ selected, locate }: { selected: number; locate: (n: number)
   const current = Math.min(selected, rows.length);
   const cell = useRef<HTMLButtonElement>(null);
   const pending = useRef(true);
+  const lastSelected = useRef(selected);
+  const lastInvalid = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (selected !== lastSelected.current) {
+      lastSelected.current = selected;
+      pending.current = true;
+    }
+  }, [selected]);
   useLayoutEffect(() => {
     if (!pending.current) return;
     const wanted = Math.max(0, Math.floor((current - 1) / 50));
@@ -120,8 +128,22 @@ function TimeBatch({ selected, locate }: { selected: number; locate: (n: number)
     <section className="report-card time-result output-card" tabIndex={-1}>
       <header className="rp-line">
         <h2>批量转换 · {rows.length} 条</h2>
+        <span>{options.unit === 'ms' ? '毫秒 (ms)' : '秒 (s)'} · {zone}</span>
         {stats.cadence && <span>相邻间隔 {stats.cadence}</span>}
-        {stats.errors > 0 && <strong className="rp-warn">{stats.errors} 条错误</strong>}
+        {stats.errors > 0 && (
+          <>
+            <strong className="rp-warn">{stats.errors} 条错误</strong>
+            <button type="button" className="text-button" onClick={() => {
+              const after = lastInvalid.current === current ? current : current - 1;
+              const line = nextInvalidLine(rows, after);
+              if (line !== undefined) {
+                lastInvalid.current = line;
+                change(Math.floor((line - 1) / 50));
+                locate(line);
+              }
+            }}>下一条错误</button>
+          </>
+        )}
         <button type="button" className="text-button rp-end" onClick={() => locate(current)}>
           编辑时间戳
         </button>
@@ -207,7 +229,7 @@ function TimeBatch({ selected, locate }: { selected: number; locate: (n: number)
         {pager}
         <button type="button" className="text-button rp-end" onClick={() => void copy(output)}>
           <Copy size={14} />
-          复制全部
+          复制全部 {rows.length} 条（TSV）
         </button>
       </footer>
     </section>

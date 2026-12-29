@@ -4,14 +4,27 @@ import { formatJson } from '../json-format';
 import { parseCsv } from '../practical';
 export type Opt = Record<string, string>;
 export { csv };
-export function table(input: string, strict = true) {
-  const first = input.split(/\r?\n/, 1)[0].replace(/"(?:[^"]|"")*"/g, '');
-  const [header, ...rows] = parseCsv(input, first.includes('\t') ? '\t' : ',', !strict);
+export function tableDelimiter(input: string) {
+  // Only separators outside quoted fields of the first logical record count.
+  let quoted = false;
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i];
+    if (char === '"') quoted = !quoted;
+    else if (!quoted && (char === '\n' || char === '\r')) break;
+    else if (!quoted && char === '\t') return '\t';
+  }
+  return ',';
+}
+export function table(input: string, strict = true, onRecord?: (first: number, last: number) => void) {
+  const firstLines: number[] = [];
+  const [header, ...rows] = parseCsv(input, tableDelimiter(input), !strict, 100_000, strict
+    ? (first, last) => { firstLines.push(first); onRecord?.(first, last); }
+    : onRecord);
   if (strict && (header.some((h) => !h.trim()) || new Set(header).size !== header.length))
-    throw Error('表头含空列名或重复列名');
+    throw Error('表头含空列名或重复列名，请检查第 ' + firstLines[0] + ' 行');
   if (strict) {
     const invalid = rows.findIndex((row) => row.length !== header.length);
-    if (invalid !== -1) throw Error('第 ' + (invalid + 2) + ' 条记录的列数与表头不符');
+    if (invalid !== -1) throw Error('第 ' + (invalid + 2) + ' 条记录的列数与表头不符，请检查第 ' + firstLines[invalid + 1] + ' 行');
   }
   return { header, rows };
 }
@@ -48,8 +61,12 @@ export function indexByKeys(data: ReturnType<typeof table>, keys: string[]) {
 }
 
 export function reconcile(input: string, options: Opt) {
-  const left = table(input),
-    right = table(options.target),
+  function readSide(label: string, text: string) {
+    try { return table(text); }
+    catch (error) { throw Error(label + ' · ' + (error as Error).message); }
+  }
+  const left = readSide('左表', input),
+    right = readSide('右表', options.target),
     keys = names(options.keys);
   for (const [side, data] of [['左表', left], ['右表', right]] as const) {
     const absent = keys.filter(key => !data.header.includes(key));

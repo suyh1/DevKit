@@ -590,8 +590,9 @@ export default function HttpWorkbench({
                 change={rows => { setMultipart(rows); if (response) setStale(true); }}/>,
               feedback: <>
                 {!window.devkitHttp && !remoteAccess() && <p className="preview-note">请在桌面端或已登录的共享工作台发送请求。</p>}
-                {remoteAccess() && <p className="preview-note">{canSendHttp()
-                  ? '请求由共享主机 ' + location.host + ' 发出。' : '当前访客缺少发送 HTTP 请求的权限。'}</p>}
+                {remoteAccess() && <p className="preview-note"><bdi>{remoteAccess()?.visitor || '共享口令访客'}</bdi>
+                  {' · '}{canSendHttp() ? '请求由共享主机 ' + location.host + ' 发出。' : '当前访客缺少发送 HTTP 请求的权限。'}
+                  导出文件请在当前浏览器的下载记录中查看。</p>}
                 {error && <p className="task-error" role="alert">{error}</p>}
                 {uploadIssue && <p className="preview-note" role="status">{uploadIssue}</p>}
               </>,

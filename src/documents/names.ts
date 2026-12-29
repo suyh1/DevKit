@@ -44,3 +44,35 @@ export function spellingPreview(input: string, mode: string) {
     text: transformText(lines[0], { mode: value }),
   }));
 }
+
+export function lineChanges(input: string, output: string, mode: string) {
+  if (!input || family(mode) !== 'lines') return;
+  const before = input.split(/\r\n?|\n/), sort = mode === 'sort';
+  const destinations = new Map<string, number[]>();
+  if (sort) {
+    const after = output.split(/\r\n?|\n/);
+    // Pop equal values in their original order.
+    for (let i = after.length - 1; i >= 0; i--) {
+      const positions = destinations.get(after[i]);
+      if (positions) positions.push(i + 1);
+      else destinations.set(after[i], [i + 1]);
+    }
+  }
+  const seen = new Set<string>();
+  let removed = 0, moved = 0, trimmed = 0, first = 0, last = 0;
+  const rows = before.length <= 400 && input.length <= 100_000
+    ? [] as { name: string; line: number; result: string }[] : undefined;
+  for (const [index, name] of before.entries()) {
+    const line = index + 1, cleaned = mode === 'trim' ? name.trim() : name;
+    const dropped = mode === 'trim' ? !cleaned : mode === 'dedupe' && seen.has(name);
+    if (mode === 'dedupe') seen.add(name);
+    if (dropped) removed++;
+    const dest = sort ? destinations.get(name)?.pop() : line - removed;
+    const changed = sort && dest !== line;
+    if (changed) moved++;
+    if (!dropped && cleaned !== name) trimmed++;
+    if (dropped || changed || cleaned !== name) { first ||= line; last = line; }
+    rows?.push({ line, name, result: dropped ? '已删除' : '→ 第 ' + dest + ' 行 · ' + (cleaned || '（空行）') });
+  }
+  return { rows, removed, moved, trimmed, first, last };
+}

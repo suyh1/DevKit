@@ -1,4 +1,5 @@
 import { themePreferences } from './themes';
+import { resultSourceName, trackInput, type InputMeta } from './task-input';
 import { byAnalysis } from './analysis/catalog';
 import type { ThemeStyle, ThemePair } from './themes';
 import { builtInToolIds, isEntryKey } from '../shared/workspace-plugins.mjs';
@@ -22,6 +23,8 @@ export type Task = {
   revision?: number;
   source?: { id: string; revision: number; toolId: ToolId };
   originFile?: string;
+  inputMeta?: InputMeta;
+  outputOrigin?: string;
   sensitiveOrigin?: boolean;
   matchCount?: number; error: string; elapsed: number | null; status: TaskStatus; fileName?: string; encoding?: string;
   saved?: boolean;
@@ -76,7 +79,7 @@ export function editTask(task: Task, patch: Partial<Task>): Task {
     return { ...task, output: patch.output, generatedOutput: patch.output === original ? undefined : original,
       revision: (task.revision ?? 0) + 1, saved: false };
   }
-  return { ...task, ...patch, saved: false, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
+  return { ...task, ...(builtInToolIds.has(task.toolId) ? trackInput(task, patch) : patch), saved: false, revision: (task.revision ?? 0) + 1, error: '', status: task.elapsed !== null || task.output !== '' ? 'stale' : 'idle' };
 }
 export function patchTask(task: Task, values: Partial<Task>): Task {
   if (values.status !== 'success') return { ...task, ...values };
@@ -85,6 +88,7 @@ export function patchTask(task: Task, values: Partial<Task>): Task {
   const generatedOutput = preserve && output !== values.output ? values.output : undefined;
   const changed = output !== task.output || generatedOutput !== task.generatedOutput || !!task.restoredDraft;
   return { ...task, ...values, output, generatedOutput, restoredDraft: undefined,
+    outputOrigin: preserve ? task.outputOrigin : resultSourceName(task),
     saved: changed ? false : task.saved, revision: changed ? (task.revision ?? 0) + 1 : task.revision };
 }
 
@@ -256,6 +260,7 @@ export function workspaceSnapshot(tasks: Task[], activeId: string | null, includ
       ? { generatedOutput: task.generatedOutput, edited: !!task.restoredDraft || task.generatedOutput !== undefined } : {};
     const pluginEntry = !builtInToolIds.has(toolId) ? toolId : undefined;
     return { toolId, provider: task.provider, pluginEntry, input, output, ...document, options, elapsed, fileName, encoding, originFile, revision, sensitiveOrigin,
+      inputMeta: task.inputMeta, outputOrigin: task.outputOrigin,
       source: source && { index: indices.get(source.id) ?? -1, toolId: source.toolId, revision: source.revision } };
   }) }, null, 2);
   if (snapshot.length > workspaceCharacterLimit) throw new Error('工作区超过 12,000,000 字符，请分别导出结果并关闭部分任务后再保存。');
@@ -312,6 +317,19 @@ export function importWorkspace(text: string): { tasks: Task[]; active: number }
           throw new Error('工作区中的生成原稿无效或超出限制。');
         task.generatedOutput = entry.generatedOutput;
       } else if (entry.edited === true || (entry.edited !== false && entry.output)) task.restoredDraft = true;
+    }
+    if (builtInToolIds.has(toolId)) {
+      for (const key of ['targetFileName', 'targetEncoding']) {
+        if (typeof incoming[key] === 'string' && ('target' in options || 'schema' in options))
+          options[key] = incoming[key].slice(0, key === 'targetEncoding' ? 32 : 200);
+      }
+      const meta = entry.inputMeta as Record<string, unknown> | undefined;
+      if (meta && typeof meta === 'object') task.inputMeta = {
+        kind: meta.kind === 'clipboard' || meta.kind === 'sample' ? meta.kind : undefined,
+        targetKind: meta.targetKind === 'clipboard' || meta.targetKind === 'sample' ? meta.targetKind : undefined,
+        modified: meta.modified === true, targetModified: meta.targetModified === true,
+      };
+      if (typeof entry.outputOrigin === 'string') task.outputOrigin = entry.outputOrigin.slice(0, 500);
     }
     const client = inactive ? undefined : toolClient(toolId);
     client?.validate?.(options);

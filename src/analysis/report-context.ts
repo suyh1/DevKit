@@ -33,6 +33,7 @@ export type ReportContextValue = {
   asCsv: (text: string) => void;
   copy: (text: string) => void;
   download: () => void;
+  save: (text: string, filename: string) => void;
   resultLabel: string;
   exportLabel: string;
 };

@@ -58,10 +58,20 @@ export function CompactFavorites() {
 }
 
 export function ColorCommands({ children }: { children?: ReactNode }) {
-  const { mode, message, headingActions, library, favorites } = useColor();
+  const { mode, message, headingActions, library, favorites, linked, toggleLink } = useColor();
   return (
     <>
       <div className="rp-line rp-commands color-commands">
+        <button
+          type="button"
+          className="text-button"
+          aria-pressed={linked}
+          aria-label="联动主色"
+          onClick={toggleLink}
+          title={linked ? '当前与其他颜色工具共用主色，点击固定本页' : '重新联动会将本页主色改为其他工具正在使用的共享主色'}
+        >
+          {linked ? '联动主色 · 固定本页' : '本页已固定 · 改用共享色'}
+        </button>
         {children}
         <p className="color-status" role="status">
           {message}

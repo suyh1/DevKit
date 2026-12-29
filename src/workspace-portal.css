@@ -312,3 +312,6 @@ details.portal-access { display: block; margin-bottom: 10px; }
 @media (pointer:coarse) {
   .portal-page-tools .secondary-button, .portal-context-row .portal-menu-button { min-width:44px; min-height:44px; }
 }
+.portal-notice.portal-denied { flex-wrap:wrap; gap:8px; align-items:center; }
+.portal-denied > div { flex:1 1 320px; overflow-wrap:anywhere; }
+.portal-denied p { margin:4px 0 0; }

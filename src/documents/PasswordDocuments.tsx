@@ -153,7 +153,7 @@ function PasswordList() {
               <MotionButton
                 className="secondary-button"
                 variant="copy"
-                onClick={() => void copy(value)}
+                onClick={() => void copy(value, '已复制第 ' + n + ' 条密码')}
                 aria-label={'复制' + label}
               >
                 <Copy size={14} />

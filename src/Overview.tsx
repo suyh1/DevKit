@@ -1,3 +1,4 @@
+import { openPluginManager } from './official-plugins';
 import ResultPager from './ResultPager';
 import { PausedTaskRows } from './PausedTaskView';
 import type { PausedTask } from './paused-tasks';
@@ -36,6 +37,7 @@ type Props = Record<Exclude<OverviewMode, 'home'>, readonly ToolId[]> & {
   onDetect: OpenDetection;
   onChoose: (id: ToolId, fresh?: boolean, trigger?: HTMLButtonElement, options?: Options) => void;
   unavailableFavorites?: number;
+  missingFavorites?: { id: string; name: string; count: number; installed: boolean }[];
   onClearRecent?: () => void;
   onFavorite: (id: ToolId) => void;
   mode: OverviewMode;
@@ -64,7 +66,7 @@ function canScroll(element: HTMLElement | null, delta: number) {
 }
 
 import { useLayout,extensionKey } from './AppearanceExtensions';
-export default function Overview({ unavailableFavorites, onClearRecent, onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, pausedTasks = [], onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onScreen, onMode, onDirectory, activeId, activity, library, onLibrary }: Props) {
+export default function Overview({ missingFavorites = [], unavailableFavorites, onClearRecent, onDetect, onChoose, favorites, onFavorite, mode, homeVisit, onBrowse, recent, tasks, pausedTasks = [], onResume, sharedModules = [], pinnedShared = [], onOpenWorkspace, onScreen, onMode, onDirectory, activeId, activity, library, onLibrary }: Props) {
   const { tools, categories, hasTool, providers } = useActiveCatalog();
   const { widgets, card, overview } = useLayout();
   const accentCards = card === 'accent';
@@ -392,7 +394,13 @@ export default function Overview({ unavailableFavorites, onClearRecent, onDetect
 
   const shelf = !home && <>
 
-    {mode === 'favorites' && !!unavailableFavorites && <p className="preview-note">另有 {unavailableFavorites} 个收藏暂不可用。启用相应工具或插件后会重新显示。</p>}
+    {mode === 'favorites' && !!unavailableFavorites && <details className="preview-note">
+      <summary>查看 {unavailableFavorites} 个暂不可用的收藏</summary>
+      <p>收藏顺序已保留。重新启用工具后会自动显示。</p>
+      {window.devkitPlugins && missingFavorites.map(group =>
+        <button type="button" className="text-button" key={group.id} onClick={() =>
+          openPluginManager(group.id, group.installed ? 'local' : 'catalog')}>{group.name} · {group.count} 项 · 管理插件</button>)}
+    </details>}
     {mode === recentPage.mode && !!recent.length && <p className="preview-note">本次会话打开或恢复的工具会列在这里，清除记录会保留已打开的任务。 <button className="text-button" onClick={onClearRecent}>清除工具记录</button></p>}
     {toolLibrary}
   </>;
@@ -506,7 +514,11 @@ export default function Overview({ unavailableFavorites, onClearRecent, onDetect
               <button className="secondary-button" type="button" onClick={() => changeScreen('library')}><Library size={15} />浏览</button>
             </section>
             {!!tasks.length && <section className="home-recents">
-              <div className="home-bento-head"><span>最近任务</span><button className="home-bento-link" onClick={() => onMode('recent')}><Clock3 size={14} />最近使用</button></div>
+              <div className="home-bento-head"><span>最近任务</span>
+                <button className="home-bento-link" onClick={() => onMode('recent')}><Clock3 size={14} />最近用过的工具</button></div>
+              {tasks.length > 3 && <button type="button" className="home-bento-link" onClick={() => {
+                document.querySelector<HTMLButtonElement>('.open-tabs-menu > button')?.click();
+              }}>查看全部已打开任务</button>}
               <div className="resume-tasks">{resumable.slice(0, 3).map(task => {
                 const tool = toolIndex.get(task.toolId)!;
                 const Icon = toolIcons[task.toolId];

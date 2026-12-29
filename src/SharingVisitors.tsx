@@ -9,7 +9,7 @@ import { copyVisitorAccess, sameVisitor, type SharingService, type visitorProble
 import VisitorPermissions from './VisitorPermissions';
 
 type Props = {
-  ref?: Ref<{ add: () => void }>;
+  ref?: Ref<{ add: () => void; locate: (index: number) => void }>;
   draft: Sharing;
   saved: Sharing | null;
   catalog: SharingService[];
@@ -75,6 +75,9 @@ export default function SharingVisitors({ ref, draft, saved, catalog, issue, cha
   }
   function focusSelection() {
     requestAnimationFrame(() => {
+      // Returning to history can happen before this frame. Never take focus
+      // back from an already reopened audit record.
+      if (section.current?.closest('dialog')?.querySelector('.sharing-history[open]')) return;
       const button = section.current?.querySelector<HTMLElement>('.sharing-visitor-list [aria-pressed=true]');
       const select = section.current?.querySelector('select');
       const target = button?.offsetWidth ? button : select?.offsetWidth ? select : section.current?.querySelector<HTMLElement>('.sharing-add-visitor');
@@ -99,12 +102,16 @@ export default function SharingVisitors({ ref, draft, saved, catalog, issue, cha
     const row = section.current?.querySelector<HTMLElement>('.sharing-visitor-list [aria-pressed=true]');
     if (row?.offsetWidth) row.scrollIntoView({ block: 'nearest' });
   }, [index, generation, search]);
-  useImperativeHandle(ref, () => ({ add: () => add(false) }));
+  useImperativeHandle(ref, () => ({ add: () => add(false), locate: index => {
+    setQuery('');
+    select(index, true);
+    focusSelection();
+  } }));
   function add(copy: boolean) {
     const next = copy ? copyVisitorAccess(visitor, draft.services, catalog) : {
       name: '', password: '', services: emptySharingServices(catalog), projectScope: { version: 1, mode: 'inherit' } as const,
     };
-    change([...visitors, next]);
+    change([...visitors, { ...next, hasPassword: false }]);
     setQuery('');
     select(visitors.length, true);
     focus('[data-visitor-field="name"]');

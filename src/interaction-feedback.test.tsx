@@ -1,3 +1,4 @@
+import { ConfirmationProvider } from './Confirmation';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { DisplayModeProvider } from './DisplayMode';
@@ -35,8 +36,8 @@ describe('performance mode feedback', () => {
   it.each(['uuid', 'ulid', 'password'] as const)('keeps a separate cancel slot for %s and labels only its current successful run with a duration', tool => {
     const previous = { ...createTask(tool), elapsed: 58 };
     for (const status of ['idle', 'running', 'success', 'stale', 'error', 'cancelled'] as const) {
-      const html = renderToStaticMarkup(<ToolWorkspace task={{ ...previous, status }} preferences={defaultPreferences}
-        onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} onSend={() => {}} />);
+      const html = renderToStaticMarkup(<ConfirmationProvider><ToolWorkspace task={{ ...previous, status }} preferences={defaultPreferences}
+        onEdit={() => {}} onRun={() => {}} onCancel={() => {}} onNotice={() => {}} onSend={() => {}} /></ConfirmationProvider>);
       expect(html.includes('58 ms'), status).toBe(status === 'success');
       const cancel = html.match(/<button[^>]+class="secondary-button cancel-run"[^>]*>/)?.[0];
       expect(cancel, status).toBeDefined();

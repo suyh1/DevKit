@@ -9,7 +9,7 @@ export function GeneratedCopy({ count, password }: { count: number; password?: b
       className="secondary-button generated-copy"
       variant="copy"
       disabled={!ready}
-      onClick={() => void copy(task.output)}
+      onClick={() => void copy(task.output, password ? '已复制全部 ' + count + ' 条密码' : undefined)}
     >
       <Copy size={14} />
       {count === 1 && !password ? '复制标识' : '复制全部 ' + count.toLocaleString() + ' 条'}

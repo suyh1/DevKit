@@ -221,7 +221,7 @@ export default function RegexDocuments() {
         onClick={() => void copy(hits.map((h) => h.match).join('\n'))}
       >
         <Copy size={14} />
-        提取全部匹配
+        {data?.limitReached ? '复制已列出 ' + hits.length.toLocaleString('zh-CN') + ' 项' : '提取全部匹配'}
       </button>
     </div>
   );

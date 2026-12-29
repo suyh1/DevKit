@@ -131,6 +131,8 @@ module.exports = async function sharingSetupSmoke(window) {
     await click('q("button[data-column=http]")');
     await wait('!quick("http").checked && !!action("send")');
     await click('action("send")');
+    await wait('confirm?.querySelectorAll(".sharing-changes li").length === 1 && !quick("http").checked');
+    await click('confirm.querySelector(".confirm-discard")');
     await wait('quick("http").checked && action("send").checked && !action("edit").checked');
     await click('button("返回共享设置")');
     await wait('settings.offsetWidth && settings.innerText.includes("HTTP 调试")');
@@ -149,6 +151,21 @@ module.exports = async function sharingSetupSmoke(window) {
     const live = await request('sharing');
     assert.ok(live.running && live.allowDefault && live.services.projects.enabled && !live.services.http.enabled);
     assert.equal(live.visitors.length, 0);
+    const occupied = net.createServer();
+    await new Promise((resolve, reject) => occupied.once('error', reject).listen(0, '127.0.0.1', resolve));
+    const busyPort = occupied.address().port;
+    try {
+      await ui(`change(q('input[type=number]'), ${busyPort})`);
+      await click('button("保存并应用")');
+      await wait('q("footer .pc-error")?.textContent.includes("设置未应用")');
+      assert.ok(await ui(`settings.innerText.includes(${address}) && +q('input[type=number]').value === ${busyPort}`));
+      assert.equal((await request('sharing')).port, port);
+    } finally { await new Promise(resolve => occupied.close(resolve)); }
+    await click('button("保存并应用")');
+    await wait(`settings.innerText.includes("http://127.0.0.1:${busyPort}/") && !q(".pc-draft-state")`);
+    await ui(`change(q('input[type=number]'), ${port})`);
+    await click('button("保存并应用")');
+    await wait(`settings.innerText.includes(${address}) && !q(".pc-draft-state")`);
     const draftPort = port === 65535 ? port - 1 : port + 1;
     await ui(`change(q('input[type=number]'), ${draftPort})`);
     await wait(`!!q(".pc-draft-state") && settings.innerText.includes(${address})`);

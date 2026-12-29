@@ -7,7 +7,7 @@ import SegmentedControl from '../SegmentedControl';
 import { useDocuments } from './document-context';
 import { DocumentFrame, DocumentPair } from './DocumentFrame';
 import DocumentCode from './DocumentCode';
-import { parameterName, parameterValue, parameters, type Parameter } from './query-links';
+import { groupedQueryPreview, parameterName, parameterValue, parameters, type Parameter } from './query-links';
 import { editorPositions, size } from './codec-links';
 import './query.css';
 
@@ -53,6 +53,7 @@ export default function QueryDocuments() {
   const query = encode ? output : input;
   const rows = useMemo(() => (ready ? parameters(query) : []), [ready, query]);
   const multi = rows.length > 1;
+  const preview = useMemo(() => !encode && ready ? groupedQueryPreview(rows) : undefined, [rows, encode, ready]);
   const pages = usePages(rows, 40, query, '参数');
   const active = selection?.source === query ? selection.index : -1;
   const selected =
@@ -190,6 +191,20 @@ export default function QueryDocuments() {
             <span className="codec-hint">整份结果为{ordered ? '原序键值对' : encode ? '查询串' : '归组对象'}</span>
           )}
         </>
+      }
+      description={
+        !maximized && preview && (preview.reordered || preview.bare > 0) && (
+          <div className="rp-line query-rewrite">
+            {preview.reordered && <span>归组后回写将调整参数顺序。</span>}
+            {preview.bare > 0 && <span>{preview.bare} 项没有等号，回写时会补上 =。</span>}
+            <details>
+              <summary>预览归组回写</summary>
+              <code>{preview.query}</code>
+            </details>
+            {!ordered && <button type="button" className="text-button" onClick={() => option({ mode: 'pairs' }, true)}>保留原序</button>}
+            <button type="button" className="text-button" onClick={() => copy(query)}>复制原始查询串</button>
+          </div>
+        )
       }
       help={
         <p>

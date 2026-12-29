@@ -41,7 +41,7 @@ export default function UlidDocuments() {
 }
 
 function UlidGenerator({ mode }: { mode: React.ReactNode }) {
-  const { task, busy, ready, option } = useDocuments();
+  const { task, busy, ready, option, edit } = useDocuments();
   const timestamp = task.options.timestamp || '';
   const [custom, set] = useState(!!timestamp);
   const select = useRef<HTMLSelectElement>(null);
@@ -104,6 +104,12 @@ function UlidGenerator({ mode }: { mode: React.ReactNode }) {
                 恢复当前时间
               </button>
             </div>
+          )}
+          {ready && task.output && task.options.parseVisited === 'on' && (
+            <button type="button" className="text-button" onClick={() =>
+              edit({ ...changeToolOption(task, 'mode', 'parse'), input: task.output })}>
+              用本批替换解析草稿（可撤销）
+            </button>
           )}
           {task.status === 'stale' && previous !== undefined && (
             <span className="ulid-previous">

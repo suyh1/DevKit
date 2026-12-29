@@ -92,3 +92,7 @@ export function singleClock(date: Date, utc: boolean) {
 export function comparableRows(csv: string) {
   return parseCsv(csv, ',', true, Number.MAX_SAFE_INTEGER).slice(1);
 }
+
+export function nextInvalidLine(rows: { line: number; iso?: string }[], after: number) {
+  return (rows.find(row => !row.iso && row.line > after) ?? rows.find(row => !row.iso))?.line;
+}

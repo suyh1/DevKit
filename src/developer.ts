@@ -36,6 +36,13 @@ function stringObject(input: string): Record<string, string> {
   return value;
 }
 export function selectJsonMatches(input: string, path: string) {
+  return inspectJsonPath(input, path).matches;
+}
+
+// Reuse the actual selector. Diagnostics never reparse intermediate prefixes
+// or include JSON values, even if a wildcard matched many different shapes.
+export function inspectJsonPath(input: string, path: string) {
+  let miss: { parent: string; choices: string[]; offset: number } | undefined;
   if (!path.startsWith('$') || path.length > 2000) throw new Error('路径必须从 $ 开始，且不超过 2,000 字符。');
   let nodes = [{ node: jsonTree(input), path: '$' }], position = 1;
   while (position < path.length) {
@@ -44,6 +51,7 @@ export function selectJsonMatches(input: string, path: string) {
     position += match[0].length;
     const token = match[1] ?? match[2];
     const selectedKey = match[1] ?? (token.startsWith('"') ? JSON.parse(token) as string : token);
+    const parents = nodes;
     nodes = nodes.flatMap(({ node, path: parent }) => {
       const location = (child: JsonNode['children'][number]) => ({ node: child.node, path: parent + '[' + (node.kind === 'array' ? child.key : JSON.stringify(child.key)) + ']' });
       if (token === '*' && !match[1]) return node.children.map(location);
@@ -52,8 +60,21 @@ export function selectJsonMatches(input: string, path: string) {
       if (!match[1] && /^\d/.test(token) && node.kind !== 'array') return [];
       return node.children.filter(child => child.key === key).map(location);
     });
+    if (!nodes.length && parents.length) {
+      const offset = position - match[0].length;
+      const choices = new Set<string>();
+      for (const { node } of parents) {
+        for (const child of node.children) {
+          const segment = node.kind === 'array' ? child.key : JSON.stringify(child.key);
+          if (segment.length <= 80) choices.add('[' + segment + ']');
+          if (choices.size >= 6) break;
+        }
+        if (choices.size >= 6) break;
+      }
+      miss = { parent: path.slice(0, offset), choices: [...choices], offset };
+    }
   }
-  return nodes;
+  return { matches: nodes, miss };
 }
 function selectJson(input: string, path: string): string {
   const nodes = selectJsonMatches(input, path);

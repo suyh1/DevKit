@@ -92,6 +92,10 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
             if (session.closed) fail(401, '请先登录共享工作台。');
             ensureCurrentSession();
           } });
+          if (action === 'import-connections') {
+            const added = new Set(result.filter(item => item.imported).map(item => item.id));
+            return (await hosts()).map(item => ({ ...item, imported: added.has(item.id) }));
+          }
           return lanChanges.has(action) ? hosts() : result;
         });
       }

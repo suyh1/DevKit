@@ -1,3 +1,4 @@
+import { useFileAssignment } from '../ToolFileAssignment';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeftRight, Copy, Download, FileArchive, Play } from 'lucide-react';
 import LocalFilePicker from '../LocalFilePicker';
@@ -7,6 +8,7 @@ import { MotionButton } from '../Motion';
 import { canFocusResult, useContentWidth } from '../surface-layout';
 import { type FileReport } from './file-analysis';
 import { archiveStates, comparisonCsv, crcList, explainComparison, type ArchivePath } from './archive-comparison';
+import { csv } from './csv';
 import { reportTable } from './report-model';
 import { ReportCard, useSorting, usePages } from './ReportControls';
 import './reports.css';
@@ -44,7 +46,8 @@ function ZipResults({ report, file, right }: { report: FileReport; file: File; r
     for (const item of paths ?? []) result.set(item.state, (result.get(item.state) ?? 0) + 1);
     return result;
   }, [paths]);
-  const single = useMemo(() => (paths ? [] : reportTable(report.rows).rows), [report, paths]);
+  const { header, rows: single } = useMemo(() =>
+    paths ? { header: [], rows: [] } : reportTable(report.rows), [report, paths]);
   const { head, order } = useSorting();
   const search = query.trim().toLowerCase();
   const matches = useMemo(() => {
@@ -79,12 +82,15 @@ function ZipResults({ report, file, right }: { report: FileReport; file: File; r
   useEffect(() => {
     table.current?.scrollTo(0, 0);
   }, [filter, query, pages.page, list.page]);
-  async function download(all = false) {
+  async function download(range: 'default' | 'all' | 'filtered' = 'default') {
     setMessage('');
     setProblem('');
-    const title = all ? '压缩包完整对照' : '压缩包' + scope;
-    const text = paths && all ? comparisonCsv(paths) : report.rows;
+    const title = range === 'filtered' ? '压缩包筛选-' + count + '条'
+      : range === 'all' ? '压缩包完整对照' : '压缩包' + scope;
     try {
+      const text = range === 'filtered'
+        ? paths ? comparisonCsv(ordered) : csv([header, ...inventory])
+        : paths && range === 'all' ? comparisonCsv(paths) : report.rows;
       const result = await saveBlob(
         new Blob([text], { type: 'text/csv;charset=utf-8' }),
         filename + '-' + title + '.csv',
@@ -131,16 +137,18 @@ function ZipResults({ report, file, right }: { report: FileReport; file: File; r
         {count} / {total} {paths ? '条路径' : '个文件'}
       </span>
       {paths ? pages.pager : list.pager}
+      {!!(filter || search) && <button type="button" className="secondary-button" disabled={!count}
+        onClick={() => download('filtered')}>导出当前筛选 CSV · 共 {count} 条</button>}
       <button type="button" className="text-button rp-end" onClick={() => copy(report.rows, scope)}>
         <Copy size={15} />
-        复制{scope}
+        复制{scope} · {paths ? changed : total} 条
       </button>
       <button type="button" className="text-button" onClick={() => download()}>
         <Download size={15} />
         下载{scope} CSV · {paths ? changed : total} 条
       </button>
       {paths && (
-        <button type="button" className="text-button" onClick={() => download(true)}>
+        <button type="button" className="text-button" onClick={() => download('all')}>
           完整对照 CSV · {total} 条
         </button>
       )}
@@ -333,10 +341,12 @@ export default function ZipDesk({ file, right, report, run, error, busy, cancel,
     });
     return () => cancelAnimationFrame(frame);
   }, [report, error]);
-  function drop(files: File[], other = false) {
+  const assignFiles = useFileAssignment();
+  async function drop(files: File[], other = false) {
     if (!files.length || busy) return;
-    pick(files[0], other);
-    if (files[1]) pick(files[1], !other);
+    const [first, second] = await assignFiles(files, ['左侧 · 基准包', '右侧 · 新包']);
+    if (first) pick(first, second ? false : other);
+    if (second) pick(second, true);
   }
   function source(other: boolean) {
     const selected = other ? right : file;

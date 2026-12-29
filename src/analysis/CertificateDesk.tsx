@@ -1,3 +1,4 @@
+import { useSingleFile } from '../ToolFileAssignment';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, FileBadge2, Globe, Download, CalendarDays, Fingerprint, Play } from 'lucide-react';
 import { saveBlob } from '../files';
@@ -197,7 +198,8 @@ export default function CertificateDesk({
     if (!report || !filename || stale || frozen) return;
     save(true);
     try {
-      tell(await saveBlob(new Blob([report.rows], { type: 'text/csv;charset=utf-8' }), filename));
+      const message = await saveBlob(new Blob([report.rows], { type: 'text/csv;charset=utf-8' }), filename);
+      tell(message === '已取消保存' ? message : [data?.values['主题'], message].filter(Boolean).join(' · '));
     } catch (e) {
       tell((e as Error).message);
     } finally {
@@ -244,6 +246,7 @@ export default function CertificateDesk({
         )}
       </label>
     ) : null;
+  const pickFile = useSingleFile(pick);
   const picker = (
     <LocalFilePicker
       accept={accept}
@@ -251,9 +254,7 @@ export default function CertificateDesk({
       disabled={frozen}
       showSelection={false}
       hint={!file ? '拖入或选择 PEM、DER、CRT、CER 文件 · 最多 128 MiB' : undefined}
-      onFiles={(files) => {
-        if (files[0]) pick(files[0]);
-      }}
+      onFiles={pickFile}
     />
   );
   function domain() {
@@ -320,10 +321,10 @@ export default function CertificateDesk({
         if (e.dataTransfer.types.includes('Files')) e.preventDefault();
       }}
       onDrop={(e) => {
-        const next = e.dataTransfer.files[0];
-        if (next) {
+        const next = e.dataTransfer.files;
+        if (next.length) {
           e.preventDefault();
-          if (!frozen) pick(next);
+          if (!frozen) void pickFile(next);
         }
       }}
     >
