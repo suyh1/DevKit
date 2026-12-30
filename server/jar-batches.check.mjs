@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -20,7 +20,7 @@ async function complete(request, token) {
 }
 
 async function fixture(t, services = 3) {
-  const directory = await mkdtemp(path.join(tmpdir(), 'devkit-batch-'));
+  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'devkit-batch-')));
   const processes = new Map(), starts = [];
   let pid = 38000;
   const dependencies = {
