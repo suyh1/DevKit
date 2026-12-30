@@ -316,7 +316,7 @@ test('declared host picker requires both its plugin permission and an authentica
   const runtime = createPluginServices({ plugins, directory: configs });
   try {
     const services = { panel: { enabled: true, review: true } };
-    const { send } = visitorRequest(runtime, services);
+    const { send, revoke } = visitorRequest(runtime, services);
     const admin = { session: { visitor: 'operator', remoteAdmin: true } };
     assert.equal((await send(action, {}, { body: async () => ({ remoteAdmin: true }) })).status, 403);
     const input = { kind: 'directory', directory: await realpath(directory) };
@@ -325,7 +325,18 @@ test('declared host picker requires both its plugin permission and an authentica
     assert.equal(result.status, 200);
     assert.ok(result.data.entries.some(item => item.name === 'profile'));
     assert.ok(!result.data.entries.some(item => item.name === 'configs'));
+    const password = { session: { visitor: '', remoteAdmin: true }, body: admin.body };
+    assert.deepEqual(await send(action, input, password), result);
+    for (const remoteAdmin of [undefined, false, 'true', 1]) {
+      const session = { visitor: '', remoteAdmin };
+      const body = async () => ({ ...input, remoteAdmin: true, visitor: 'operator' });
+      assert.equal((await send(action, input, { session, body })).status, 403);
+    }
+    await assert.rejects(send(action, input, { ...password, token: '' }), { status: 403 });
     services.panel.review = false;
     await assert.rejects(send(action, input, admin), { status: 403 });
+    await assert.rejects(send(action, input, password), { status: 403 });
+    services.panel.review = true;
+    await assert.rejects(send(action, input, { ...password, body: async () => { revoke(); return input; } }), { status: 401 });
   } finally { await runtime.close(); }
 });

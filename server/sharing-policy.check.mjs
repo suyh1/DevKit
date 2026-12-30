@@ -22,7 +22,7 @@ import { createNginxManager } from "./nginx-manager.mjs";
 import { managedRequest } from "./managed-workspace.mjs";
 import { createOpsHub } from "./ops-hub.mjs";
 import { restoredServices, sharingDeclarations, sharingProviders, emptySharingServices, sharingServices } from "../shared/sharing.mjs";
-import { sharingFromEnvironment } from "./sharing-environment.mjs";
+import { passwordAdminFromEnvironment, sharingFromEnvironment } from "./sharing-environment.mjs";
 import { createApiWorkspace } from './api-workspace.mjs';
 import { initialApiState, newApiEndpoint } from '../shared/api-workspace.mjs';
 
@@ -144,7 +144,7 @@ test('TLS listens on the configured endpoint and sends a Secure cookie', { skip:
   assert.ok(response.headers['strict-transport-security']);
   assert.equal((await host.audit())[0].sourceAddress, '127.0.0.1');
 }));
-async function fixture(work) {
+async function fixture(work, pluginServices) {
   const root = await realpath(
     await mkdtemp(path.join(tmpdir(), "devkit-policy-")),
   );
@@ -176,7 +176,7 @@ async function fixture(work) {
             : store.saveSettings(value),
       },
       dist,
-      { nginx: () => nginx, logs: () => ({ request: () => readLog() }), library: () => ({
+      { pluginServices, fileShares: () => ({}), nginx: () => nginx, logs: () => ({ request: () => readLog() }), library: () => ({
         get: () => library.get(),
         save: async () => ({ saved: true }),
         restore: async () => ({ restored: true }),
@@ -198,10 +198,12 @@ async function fixture(work) {
       payload,
       method = payload === undefined ? "GET" : "POST",
       token = cookie,
+      headers = {},
     ) =>
       fetch(origin + route, {
         method,
         headers: {
+          ...headers,
           Cookie: token || "",
           Connection: "close",
           Origin: origin,
@@ -999,7 +1001,7 @@ test('Hosts toggles do not rewrite shared drafts and stale versions cannot repla
   assert.equal((await ask('preview-hosts-backup')).merged, 'changed externally');
 });
 
-test('full remote management is explicit, tied to a named account and revoked live', async () =>
+test('named administrator grants are explicit, independent of the general password and revoked live', async () =>
   fixture(async ({ host, store, options, call, start }) => {
     const services = emptySharingServices();
     services.projects.enabled = true;
@@ -1025,3 +1027,137 @@ test('full remote management is explicit, tied to a named account and revoked li
     assert.equal(ordinary.remoteAdmin, undefined);
     assert.notEqual(ordinary.draftIdentity, data.draftIdentity);
   }));
+
+test('general password admin needs opt-in, no visitors, and a fresh login for each change', () =>
+  fixture(async ({ root, store, host, call, options, start, failSave }) => {
+    const services = emptySharingServices();
+    services['file-shares'].enabled = true;
+    const ordinary = await start(services);
+    assert.equal(host.status().passwordRemoteAdmin, false);
+    const settings = { ...options, services, password: '', visitors: [] };
+    const login = async () => {
+      const res = await call('/api/sharing/login', {
+        password: options.password, passwordRemoteAdmin: true, remoteAdmin: true, passwordAdminId: 'a'.repeat(64),
+      }, 'POST', '', { 'X-DevKit-Plugin-Snapshot': '1' });
+      assert.equal(res.status, 200);
+      return { cookie: res.headers.get('set-cookie').split(';')[0], data: await res.json() };
+    };
+    const list = (cookie, path = root) =>
+      call('/api/file-shares/manage-browse', { path, kind: 'directory', remoteAdmin: true }, 'POST', cookie);
+    await host.start({ ...settings, passwordRemoteAdmin: 'true' });
+    assert.equal((await list()).status, 403);
+    const before = await login();
+    assert.equal(before.data.remoteAdmin, undefined);
+    assert.equal(before.data.pluginSnapshot.access.remoteAdmin, undefined);
+    const enabled = { ...settings, passwordRemoteAdmin: true };
+    const status = await host.start(enabled);
+    assert.equal(status.passwordRemoteAdmin, true);
+    assert.deepEqual(status.visitors, []);
+    assert.equal((await list(before.cookie)).status, 401);
+    const { cookie, data } = await login();
+    assert.notEqual(data.draftIdentity, ordinary.draftIdentity);
+    const session = await (await call('/api/sharing/session', undefined, 'GET', cookie)).json();
+    const snapshot = await (await call('/api/official-plugins', undefined, 'GET', cookie)).json();
+    for (const row of [data, session, data.pluginSnapshot.access, snapshot.access]) {
+      assert.equal(row.visitor, '');
+      assert.equal(row.remoteAdmin, true);
+      assert.equal(row.passwordAdminId, undefined);
+      assert.equal(row.draftIdentity, data.draftIdentity);
+    }
+    assert.notEqual(snapshot.version, before.data.pluginSnapshot.version);
+    assert.equal((await list(cookie)).status, 200);
+    assert.equal((await list(cookie, store.directory)).status, 403);
+    assert.equal((await call('/api/nginx/get', {}, 'POST', cookie)).status, 404);
+    failSave(true);
+    await assert.rejects(host.start({ ...settings, passwordRemoteAdmin: false }), /write failed/);
+    assert.equal((await list(cookie)).status, 200);
+    failSave(false);
+    await host.stop();
+    const saved = await store.settings();
+    assert.equal(saved.passwordRemoteAdmin, true);
+    assert.equal((await host.start(saved)).passwordRemoteAdmin, true);
+    const live = await login();
+    assert.equal((await list(live.cookie)).status, 200);
+    await host.start({ ...settings, passwordRemoteAdmin: false });
+    assert.equal((await list(live.cookie)).status, 401);
+    assert.equal((await list((await login()).cookie)).status, 403);
+    const changes = (await host.audit()).filter(row => row.action === 'password.remote-admin');
+    assert.deepEqual(changes.map(row => [row.visitor, row.outcome]), [['', 'revoked'], ['', 'granted']]);
+  }));
+
+test('password grants do not change or replace named visitor grants and are cleared in visitors-only mode', () =>
+  fixture(async ({ host, store, call, start, options, root }) => {
+    const services = emptySharingServices();
+    services['file-shares'].enabled = true;
+    await start(services);
+    const visitor = { name: 'guest', services, password: 'ordinary-visitor' };
+    const settings = { ...options, password: '', services, visitors: [{ name: visitor.name, services }] };
+    await host.start({ ...settings, visitors: [visitor] });
+    const guest = await call('/api/sharing/login', { visitor: visitor.name, password: visitor.password }, 'POST', '');
+    const cookie = guest.headers.get('set-cookie').split(';')[0];
+    const enabled = { ...settings, passwordRemoteAdmin: true };
+    await host.start(enabled);
+    const view = await (await call('/api/sharing/session', undefined, 'GET', cookie)).json();
+    assert.equal(view.authenticated, true);
+    assert.equal(view.remoteAdmin, undefined);
+    assert.equal((await call('/api/file-shares/manage-browse', { path: root, kind: 'directory' }, 'POST', cookie)).status, 403);
+    const login = async (fields = {}) => call('/api/sharing/login', { password: options.password, ...fields }, 'POST', '');
+    assert.equal((await login({ visitor: visitor.name })).status, 401);
+    assert.equal((await login({ visitor: '   ' })).status, 401);
+    assert.equal((await (await login()).json()).remoteAdmin, true);
+    const named = await call('/api/sharing/login', { visitor: visitor.name, password: visitor.password, remoteAdmin: true }, 'POST', '',
+      { 'X-DevKit-Plugin-Snapshot': '1' });
+    assert.equal((await named.json()).pluginSnapshot.access.remoteAdmin, undefined);
+    await host.start({ ...enabled, allowDefault: false });
+    assert.equal((await store.settings()).passwordRemoteAdmin, false);
+    assert.equal((await login()).status, 401);
+    await host.start({ ...settings, allowDefault: true });
+    assert.equal((await (await login()).json()).remoteAdmin, undefined);
+  }));
+
+test('standalone password management is opt-in and never inherited by a password override', () => {
+  const saved = { passwordRemoteAdmin: true };
+  assert.equal(passwordAdminFromEnvironment({}), false);
+  assert.equal(passwordAdminFromEnvironment({}, saved), true);
+  assert.equal(passwordAdminFromEnvironment({ DEVKIT_PROJECT_PASSWORD: 'replacement' }, saved), false);
+  assert.equal(passwordAdminFromEnvironment({ DEVKIT_PASSWORD_REMOTE_ADMIN: 'false' }, saved), false);
+  assert.equal(passwordAdminFromEnvironment({ DEVKIT_PASSWORD_REMOTE_ADMIN: 'true' }), true);
+  assert.throws(() => passwordAdminFromEnvironment({ DEVKIT_PASSWORD_REMOTE_ADMIN: '1' }), /true/);
+});
+
+test('only a verified password administrator receives a private plugin scope, scoped to that password', async () => {
+  const seen = [];
+  await fixture(async ({ host, call, options, start }) => {
+    const services = emptySharingServices();
+    services.projects.enabled = true;
+    await start(services);
+    const observe = async (credentials) => {
+      const fake = 'a'.repeat(64);
+      const response = await call('/api/sharing/login', { ...credentials, passwordAdminId: fake }, 'POST', '');
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).passwordAdminId, undefined);
+      const cookie = response.headers.get('set-cookie').split(';')[0];
+      assert.equal((await call('/api/projects/inspect', { passwordAdminId: fake }, 'POST', cookie)).status, 200);
+      assert.notEqual(seen.at(-1), fake);
+      return seen.at(-1);
+    };
+    const password = { password: options.password };
+    assert.equal(await observe(password), undefined);
+    const named = { name: 'named', password: 'separate-password', services, remoteAdmin: true };
+    const enabled = { ...options, services, visitors: [named], passwordRemoteAdmin: true };
+    await host.start(enabled);
+    const id = await observe(password);
+    assert.match(id, /^[a-f0-9]{64}$/);
+    assert.equal(await observe(password), id);
+    assert.equal(await observe({ visitor: named.name, password: named.password }), undefined);
+    await host.start({ ...enabled, password: 'changed-password' });
+    assert.notEqual(await observe({ password: 'changed-password' }), id);
+    assert.ok(!JSON.stringify(await host.audit()).includes(id));
+  }, {
+    supports: section => section === 'projects',
+    guest: ({ session, json }) => {
+      seen.push(session.passwordAdminId);
+      json(200, {});
+    },
+  });
+});

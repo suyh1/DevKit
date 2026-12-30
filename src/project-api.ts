@@ -50,6 +50,7 @@ export type Sharing = {
   autoStart: boolean;
   hasPassword: boolean;
   allowDefault?: boolean;
+  passwordRemoteAdmin?: boolean;
   tls?: { cert: string; key: string; hostname: string } | null;
   visitors?: SharingVisitor[];
   addresses: string[];

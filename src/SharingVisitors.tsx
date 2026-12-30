@@ -207,7 +207,7 @@ export default function SharingVisitors({ ref, draft, saved, catalog, issue, cha
           <VisitorCredentials visitor={visitor} issue={hasIssue ? issue : undefined} update={update} />
         </div>
         {draft.allowDefault !== false && <div className="visitor-default">
-          <span>通用口令可访问主机开放的所有栏目。</span>
+          <span>{draft.passwordRemoteAdmin ? '通用口令已勾选完整远程管理，独立访客仍按各自权限访问。' : '通用口令可访问主机开放的所有栏目。'}</span>
           <button type="button" className="text-button" onClick={() => setDefault(false)}>仅允许访客登录</button>
         </div>}
         <label className="visitor-remote-admin">

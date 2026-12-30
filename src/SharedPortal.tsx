@@ -267,6 +267,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         hashPage() || (preference("devkit:portal-page", "projects") as Page),
     );
   // Keep authorized editors mounted for drafts. Only available pages can be active.
+  const loginLabel = session?.visitor || (session?.remoteAdmin === true ? '通用口令' : '共享口令访客');
   const services = session?.services || emptySharingServices();
   const { transfer, 'net-diag': network } = services;
   const canOpen = (id: Page) => plugins.ready && services[id]?.enabled && Object.hasOwn(plugins.registry.workspaces, id);
@@ -548,7 +549,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         detail: <>将清除本页的草稿、响应和会话历史。<br/>正在发送的 HTTP 请求会取消。</>,
         confirm: switchUser ? '切换账号' : '退出',
         cancel: '取消',
-        context: `${session?.visitor || '共享口令访客'} · ${location.host}`,
+        context: `${loginLabel} · ${location.host}`,
       }))
     )
       return;
@@ -653,7 +654,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         </div>
         {session?.authenticated && <div className="portal-identity">
           <span title={location.host}><Server size={15} aria-hidden/><bdi>{location.host}</bdi></span>
-          <span title={session.visitor || "共享口令访客"}><UserRound size={15} aria-hidden/><bdi>{session.visitor || "共享口令访客"}</bdi>{session.remoteAdmin && <strong> · 完整远程管理</strong>}</span>
+          <span title={loginLabel}><UserRound size={15} aria-hidden/><bdi>{loginLabel}</bdi>{session.remoteAdmin && <strong> · 完整远程管理</strong>}</span>
         </div>}
         <div className="portal-account">
           {session?.authenticated && <ConfigStorage key={workspaceEpoch} portal canDownload={services.projects.configBackup === true} />}
@@ -789,7 +790,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             {plugins.ready && available.length === 0 && (
               <section className="portal-empty">
                 <h1>当前访客无可访问栏目</h1>
-                <p><bdi>{session.visitor || '共享口令访客'}</bdi> · <bdi>{location.host}</bdi></p>
+                <p><bdi>{loginLabel}</bdi> · <bdi>{location.host}</bdi></p>
                 <p>主机管理员更新访问范围后，可以在这里重新读取权限。</p>
                 <button type="button" className="secondary-button" disabled={busy} onClick={() => void connect()}><RefreshCw size={15}/>重新读取权限</button>
                 <button type="button" className="run-button" disabled={busy} onClick={() => void logout(true)}>切换账号</button>
@@ -843,14 +844,14 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
       </div>
     </main>
     {locked && <section className="portal-empty">
-      <h1>共享工作台已锁定</h1><p><bdi>{session?.visitor || "共享口令访客"}</bdi> · <bdi>{location.host}</bdi></p>
+      <h1>共享工作台已锁定</h1><p><bdi>{loginLabel}</bdi> · <bdi>{location.host}</bdi></p>
       <p>以原身份重新登录且权限未变时可继续编辑。切换账号、口令或授权范围会清除草稿和响应。</p>
       <button type="button" className="run-button" onClick={() => setReauth(true)}>重新登录</button>
       <button type="button" className="text-button" onClick={() => void logout()}>退出登录</button>
     </section>}
     {reauth && (
       <Modal title="重新登录共享工作台" closeLabel="关闭重新登录提示" close={() => setReauth(false)} busy={busy}>
-        <div className="portal-reauth-context"><strong><bdi>{session?.visitor || '共享口令访客'}</bdi> · <bdi>{location.host}</bdi></strong>
+        <div className="portal-reauth-context"><strong><bdi>{loginLabel}</bdi> · <bdi>{location.host}</bdi></strong>
           <p>会话已失效。使用原口令，以同一身份和权限重新登录可继续编辑。</p>
           <p>更换身份、口令或权限会清除当前草稿与响应。</p></div>
         {loginForm}

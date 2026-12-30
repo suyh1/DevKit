@@ -19,6 +19,7 @@ module.exports = async function sharingSetupSmoke(window) {
     const button = (text, area = panel) => [...(area?.querySelectorAll('button') || [])]
       .find(b => b.offsetWidth && b.textContent.trim() === text);
     const password = q('[data-default-password]');
+    const passwordAdmin = q('.sharing-password-admin input');
     const quick = id => q('input[data-quick-service=' + id + ']');
     const filter = q('input[aria-label=筛选共享栏目]');
     const rows = [...(panel?.querySelectorAll('.sharing-directory [data-column]') || [])];
@@ -87,6 +88,14 @@ module.exports = async function sharingSetupSmoke(window) {
     window.setMinimumSize(360, 600);
     await js('document.querySelector(".global-sharing-button").click()');
     await checkLayout(true);
+    await wait('passwordAdmin && !passwordAdmin.checked');
+    await click('passwordAdmin');
+    await wait('confirm?.innerText.includes("所有持有通用口令")');
+    await click('button("取消", confirm)');
+    await wait('!confirm && !passwordAdmin.checked');
+    await click('passwordAdmin');
+    await click('button("确认授予", confirm)');
+    await wait('!confirm && passwordAdmin.checked');
     await checkLayout(false);
     await click('button("选择栏目", settings)');
     await click('quick("http")');
@@ -99,6 +108,7 @@ module.exports = async function sharingSetupSmoke(window) {
     await click('q("button[value=shared]")');
     await wait('password?.offsetWidth');
     assert.ok(await ui('password.value') === secret);
+    assert.equal(await ui('passwordAdmin.checked'), false);
 
     await click('q("button[value=services]")');
     await ui('change(filter, "HTTP")');
@@ -145,12 +155,16 @@ module.exports = async function sharingSetupSmoke(window) {
     await wait('reachable(q("[data-visitor-field=name]")) && document.activeElement === q("[data-visitor-field=name]")');
     await click('button("移除访客")');
     await click('q("button[value=settings]")');
+    await click('passwordAdmin');
+    await click('button("确认授予", confirm)');
+    await wait('!confirm && passwordAdmin.checked');
     await click('button("开启共享")');
     const address = JSON.stringify('http://127.0.0.1:' + port + '/');
     await wait(`settings.innerText.includes(${address}) && !q("dialog[aria-busy=true]")`);
     const live = await request('sharing');
     assert.ok(live.running && live.allowDefault && live.services.projects.enabled && !live.services.http.enabled);
     assert.equal(live.visitors.length, 0);
+    assert.equal(live.passwordRemoteAdmin, true);
     const occupied = net.createServer();
     await new Promise((resolve, reject) => occupied.once('error', reject).listen(0, '127.0.0.1', resolve));
     const busyPort = occupied.address().port;
@@ -176,7 +190,9 @@ module.exports = async function sharingSetupSmoke(window) {
         body: JSON.stringify({ password: credential }),
       });
       assert.equal(response.status, status);
-      assert.ok(!(await response.text()).includes('sourceAddress'));
+      const data = await response.json();
+      assert.equal(data.sourceAddress, undefined);
+      assert.equal(data.remoteAdmin, status === 200 ? true : undefined);
     }
     await click('button("生成口令", settings)');
     await wait('password.type === "password" && password.value.length >= 8');

@@ -450,7 +450,7 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       return invoke(ctx.section, async ({ api, manager, managers, route, local }, { input, audit, authorize, owner }) => {
         // Reachable only through a signed action with this entry's own operation grants.
         if (ctx.action === 'browse-host-path') {
-          if (!ctx.session?.visitor || ctx.session.remoteAdmin !== true)
+          if (ctx.session?.remoteAdmin !== true)
             return ctx.json(403, { error: '仅完整远程管理员可以浏览主机目录。' });
           if (!['directory', 'file'].includes(input?.kind)) return ctx.json(400, { error: '请选择文件或目录。' });
           const result = await browseHostDisk(input.directory, await realpath(directory), authorize, input.kind);

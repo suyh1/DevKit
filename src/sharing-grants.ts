@@ -1,10 +1,30 @@
 import { emptySharingServices, visitorName, visitorServices, type SharingServices } from '../shared/sharing.mjs';
-import type { SharingVisitor } from './project-api';
+import type { Sharing, SharingVisitor } from './project-api';
 import { scopedVisitor } from './VisitorProjectScope';
 
 type SharingPermission = { key:string; label:string; detail:string; extension?:boolean; risk?:string; presets?:string[] };
 export type SharingService = { id:string; name:string; description:string; readLabel?:string; collaborationPreset?:boolean;
   permissions:readonly SharingPermission[] };
+
+export function passwordAdminAvailable(value: Sharing, secret = '') {
+  return value.allowDefault !== false && (value.hasPassword === true || secret.length >= 8);
+}
+
+// Both login selectors pass through here. An undone mode change must never
+// silently reinstate a grant for everyone who has the shared password.
+export function sharingDraft(value: Sharing, secret = ''): Sharing {
+  return value.passwordRemoteAdmin === true && !passwordAdminAvailable(value, secret)
+    ? { ...value, passwordRemoteAdmin: false } : value;
+}
+
+export function sharingFields(value: Sharing, secret = '') {
+  return {
+    host: value.host, port: value.port, services: value.services, autoStart: value.autoStart,
+    password: value.allowDefault === false ? '' : secret, allowDefault: value.allowDefault !== false,
+    passwordRemoteAdmin: sharingDraft(value, secret).passwordRemoteAdmin === true,
+    visitors: value.visitors, tls: value.tls,
+  };
+}
 
 // An extension key may also be a built-in permission name. Never infer its risk from that spelling.
 export function allowPreset(perm:SharingPermission, full=false) {

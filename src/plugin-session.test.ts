@@ -332,3 +332,14 @@ it('keeps earlier drafts when a linked plugin cancels, prompting each plugin onl
   expect(first.read('v1')).toBe('not saved');
   stopA(); stopB();
 });
+
+it('isolates shared password plugin snapshots across management changes', async () => {
+  const ordinary = visitor('');
+  const admin = { ...ordinary, remoteAdmin: true };
+  const initial = await bootstrap();
+  for (const [current, previous] of [[ordinary, admin], [admin, ordinary]]) {
+    setRemoteAccess(current);
+    expect(changePluginSession(false, { ...initial, access: previous })).toBe(false);
+    expect(changePluginSession(false, { ...initial, access: current })).toBe(true);
+  }
+});

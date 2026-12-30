@@ -152,7 +152,7 @@ function publish(next: typeof snapshot) {
 export type PluginSnapshot = {
   catalogSummary?: CatalogSummary;
   version?: string;
-  access?: {visitor?:string; projectScopeId?:string; draftIdentity?:string; services?: import('../shared/sharing.mjs').SharingServices};
+  access?: {visitor?:string; remoteAdmin?:boolean; projectScopeId?:string; draftIdentity?:string; services?: import('../shared/sharing.mjs').SharingServices};
   extensions?: Extension[];
   resources?: string[];
   collaboration?: string[];
@@ -220,6 +220,7 @@ export function lockPluginSession() {
 function matchesAccess(data: PluginSnapshot) {
   const access = remoteAccess();
   return access && (!data.access || ((data.access.visitor || '') === (access.visitor || '') &&
+    (data.access.remoteAdmin === true) === (access.remoteAdmin === true) &&
     data.access.projectScopeId === access.projectScopeId && data.access.draftIdentity === access.draftIdentity &&
     sameSharingGrants(sessionServices(data.access), access.services)));
 }

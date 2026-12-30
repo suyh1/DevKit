@@ -701,7 +701,7 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
     options.ensureCurrent?.();
     if (action === 'dist-targets') {
       const result = await snapshot(state, instance, scan, owner);
-      if (options.remoteAdmin) result.remoteAdmin = true;
+      if (options.remoteAdmin === true) result.remoteAdmin = true;
       return result;
     }
     if (action === 'dist-revoke') {

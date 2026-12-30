@@ -1,5 +1,13 @@
 import { sharingServices, restoredServices } from "../shared/sharing.mjs";
 
+// A standalone password override must not inherit a desktop administrator grant.
+export function passwordAdminFromEnvironment(env, saved = {}) {
+  const value = env.DEVKIT_PASSWORD_REMOTE_ADMIN;
+  if (value === undefined) return !env.DEVKIT_PROJECT_PASSWORD && saved.passwordRemoteAdmin === true;
+  if (!['true', 'false'].includes(value)) throw Error('DEVKIT_PASSWORD_REMOTE_ADMIN 只能为 true 或 false。');
+  return value === 'true';
+}
+
 // Explicit environment variables override saved choices, one service at a time.
 export function sharingFromEnvironment(env, saved = {}, declarations) {
   const services = restoredServices(saved,declarations);

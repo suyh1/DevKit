@@ -14,7 +14,7 @@ import { createMonitorManager } from './monitor-manager.mjs';
 import { createLogCenter } from './log-center.mjs';
 import { visitorName } from '../shared/sharing.mjs';
 import { passwordRecord } from './sharing-visitors.mjs';
-import { sharingFromEnvironment } from './sharing-environment.mjs';
+import { passwordAdminFromEnvironment, sharingFromEnvironment } from './sharing-environment.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { createCollabStore } from './collab-store.mjs';
 import { createFileShares } from './file-shares.mjs';
@@ -191,6 +191,7 @@ try {
       port: Number(process.env.PORT || 8765),
       services,
       ...(process.env.DEVKIT_SHARE_CERT || process.env.DEVKIT_SHARE_KEY ? { tls: { cert: process.env.DEVKIT_SHARE_CERT, key: process.env.DEVKIT_SHARE_KEY, hostname: process.env.DEVKIT_SHARE_HOSTNAME } } : {}),
+      passwordRemoteAdmin: passwordAdminFromEnvironment(process.env, saved),
       password:
         process.env.DEVKIT_PROJECT_PASSWORD || (saved.hash ? "" : undefined),
     });

@@ -387,6 +387,18 @@ test('共享主机磁盘仅接受显式完整管理和对应栏目权限，拒�
   });
 });
 
+test('共享主机磁盘和共享管理仅使用已验证权限，不以访客名或请求中的口令设置判定', async () => {
+  await diskFixture(async ({ files, call }) => {
+    const input = { path: files, passwordRemoteAdmin: true, remoteAdmin: true };
+    for (const operation of ['host-list', 'manage-get']) {
+      await assert.rejects(call(operation, input, { visitor: 'operator', remoteAdmin: false }), { status: 403 });
+      await assert.rejects(call(operation, input, { visitor: '', remoteAdmin: false }), { status: 403 });
+      const result = await call(operation, { path: files }, { visitor: '', remoteAdmin: true });
+      assert.deepEqual(result[operation === 'host-list' ? 'entries' : 'shares'], []);
+    }
+  });
+});
+
 test('共享主机磁盘的硬链接不在列表和 ZIP 中出现，其他文件仍可正常下载', async () => {
   await diskFixture(async ({ files, directory }) => {
     const base = '/demo/';

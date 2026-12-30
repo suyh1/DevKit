@@ -220,6 +220,13 @@
 .sharing-setup p, .sharing-columns .pc-hint { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 0; overflow-wrap: anywhere; }
 .sharing-setup .segmented-control { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); min-width: 0; }
 .sharing-setup .segmented-control button { white-space: normal; font-size: 13px; min-width: 0; padding: 7px 3px; }
+.sharing-password-admin {
+  display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; border-radius: 8px;
+  background: var(--warning-tint); color: var(--warning); font-size: 13px; line-height: 1.5;
+  cursor: pointer; overflow-wrap: anywhere;
+}
+.sharing-password-admin:has(:disabled) { cursor: default; }
+.sharing-password-admin small { display: block; font-size: 12px; margin-top: 3px; }
 .sharing-people { display: grid; align-items: center; text-align: left; gap: 6px; grid-template-columns: auto minmax(0,1fr) auto auto; border: 0; background: var(--tint); color: var(--accent); padding: 10px; font-size: 12.5px; border-radius: 9px; }
 .sharing-people:hover { background: color-mix(in srgb, var(--accent) 11%, var(--surface)); }
 .sharing-people span { overflow-wrap: anywhere; color: var(--text); }

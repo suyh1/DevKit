@@ -1,13 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight, Copy, SlidersHorizontal, UsersRound } from 'lucide-react';
 import { auditAction, auditOutcome } from './audit-labels';
+import { useConfirmation } from './Confirmation';
 import FloatingDetails from './FloatingDetails';
 import { copyText } from './motion-primitives';
 import { projectRequest, type Sharing, type SharingAudit } from './project-api';
 import { Field } from './project-components';
 import SegmentedControl from './SegmentedControl';
 import SharingPassword from './SharingPassword';
-import { visitorGrantState, type SharingService } from './sharing-grants';
+import { passwordAdminAvailable, visitorGrantState, type SharingService } from './sharing-grants';
 import { TextInput } from './TextControl';
 
 type Props = {
@@ -94,7 +95,8 @@ export function AccessHistory({ saved, draft, catalog, locate, opened }: Pick<Pr
         const account = saved.visitors?.find(row => row.name === item.visitor);
         const target = item.visitor ? draft.visitors?.findIndex(row => row.hasPassword && row.name === item.visitor) ?? -1 : -1;
         const state = !item.visitor ? auditName(item) !== '通用口令' ? '' :
-          saved.allowDefault === false ? '已停用' : saved.running ? '可用全部开放权限' : '共享未开启'
+          saved.allowDefault === false ? '已停用' : !saved.running ? '共享未开启' :
+            saved.passwordRemoteAdmin ? '完整远程管理' : '可用全部开放权限'
           : !account ? '账号已移除' : !saved.running ? '共享未开启'
           : '当前授权 ' + catalog.filter(service => visitorGrantState(account, saved.services, service).active).length + ' 栏';
         return <li key={auditKey(item) + index}>
@@ -156,6 +158,20 @@ export default function SharingSettings({ draft, saved, catalog, active, passwor
   openServices, openVisitors, visible }: Props) {
   const visitors = draft.visitors ?? [];
   const named = draft.allowDefault === false;
+  const confirm = useConfirmation();
+  const risk = useId();
+  const available = passwordAdminAvailable(draft, password);
+  async function setPasswordAdmin(enable: boolean) {
+    if (enable && (!available || !await confirm({
+      title: '为通用口令开启完整远程管理？',
+      detail: <>
+        <p>所有持有通用口令的人都能在已开放的栏目和操作范围内直接访问主机目录，无需逐个授权目录。部分操作可修改或删除文件。</p>
+        <p>使用同一口令时无法区分操作者。请只将口令交给可信管理员。独立访客账号的权限保持不变。</p>
+      </>,
+      confirm: '确认授予', cancel: '取消',
+    }))) return;
+    change({ ...draft, passwordRemoteAdmin: enable });
+  }
   const enabled = catalog.filter(s => draft.services[s.id]?.enabled);
   const connectionChanged = draft.host !== saved.host || draft.port !== saved.port ||
     JSON.stringify(draft.tls) !== JSON.stringify(saved.tls);
@@ -166,10 +182,18 @@ export default function SharingSettings({ draft, saved, catalog, active, passwor
         <SegmentedControl label="登录方式" value={named ? 'named' : 'shared'}
           options={[{ value: 'shared', label: '通用口令和访客' }, { value: 'named', label: '仅限访客' }]}
           onChange={value => change({ ...draft, allowDefault: value === 'shared' })} />
-        <p>{named ? '每人使用自己的名称和口令，只能访问获授权的内容。' :
-          '通用口令可使用全部开放的栏目和操作。按人限制访问时，请选「仅限访客」。'}</p>
         {!named && <SharingPassword existing={draft.hasPassword} value={password} onChange={setPassword}
           label={draft.hasPassword ? '更换访问口令（留空保留）' : '首次访问口令'} />}
+        {!named && <label className="sharing-password-admin">
+          <input type="checkbox" role="switch" className="liquid-toggle" aria-label="通用口令完整远程管理"
+            aria-describedby={risk} disabled={!available} checked={available && draft.passwordRemoteAdmin === true}
+            onChange={event => void setPasswordAdmin(event.target.checked)} />
+          <span><strong>通用口令完整远程管理</strong>
+            <small id={risk}>{!available && '请先设置至少 8 位口令。'}开启后，所有口令持有者都可在开放权限内读写主机文件，无需逐个授权目录。</small>
+          </span>
+        </label>}
+        <p>{named ? '每人使用自己的名称和口令，只能访问获授权的内容。' :
+          '通用口令可使用全部开放的栏目和操作。按人限制访问时，请选「仅限访客」。'}</p>
         <button className="sharing-people" type="button" onClick={openVisitors}>
           <UsersRound size={17} />
           <span>{visitors.length ? active + ' / ' + visitors.length + ' 名访客已获授权' : '还没有访客账号'}</span>

@@ -224,7 +224,9 @@ After importing connections, choose **Show this import only** to inspect new ent
 
 **Dual-pane file transfers** are available in SFTP and supported file connection plugins. Select a folder and choose **Open**, double-click it or press Enter. Going up restores the parent folder’s filter and page. Upload, download or queue entire folders. Older drivers retain the basic file panel.
 
-**Full remote management** is an explicit option for a named account in **局域网共享 → 访客权限 → 完整远程管理**. Save and sign in again. Existing accounts, copied grants and the general password do not acquire this privilege automatically. Only enable it for trusted operators. Use HTTPS. Normal workspace and action checks still apply. The standalone host accepts a temporary account through `DEVKIT_REMOTE_ADMIN_NAME` and `DEVKIT_REMOTE_ADMIN_PASSWORD`. Its access is limited to the published actions.
+**Manage a host with just the shared password.** In **局域网共享 → 共享设置**, choose **通用口令和访客**, set the password, and turn on **通用口令完整远程管理**. Confirm the warning, save and sign in again. You can select safe folders directly within enabled workspaces and actions without creating a visitor account or granting each folder. The switch defaults to off. **Everyone who knows the password gets the same management rights.** Use HTTPS on a trusted network and keep the password private.
+
+Named accounts retain their own grants under **访客权限**. Selecting **仅限访客** clears the shared password's management grant. The standalone host supports `DEVKIT_PASSWORD_REMOTE_ADMIN=true` with the shared password. If you supply `DEVKIT_PROJECT_PASSWORD`, explicitly set the management flag on each start to retain access. You can still create a temporary named administrator with `DEVKIT_REMOTE_ADMIN_NAME` and `DEVKIT_REMOTE_ADMIN_PASSWORD`.
 
 Administrators with terminal and file permissions can select **主机磁盘** to transfer in either direction between the sharing host and the connected file server. They can also maintain published shares when file sharing is enabled and edit supported service configuration files in nested folders with service edit permission.
 

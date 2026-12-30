@@ -31,6 +31,11 @@ const auditActions = new Set([
 const lanAuditActions = new Set(['move-host', 'save', 'remove', 'import-connections', 'test', 'diagnose', 'reset-trust', 'terminal-open', 'file-open', 'file-rename', 'file-remove', 'file-mkdir', 'scan-start', 'wake', 'file-upload', 'file-download']);
 const sessionCookie = (token, maxAge, secure) => `devkit_project_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 const visitorsFor = settings => settings.visitors || [];
+// The shared password and each named visitor have independent grants.
+// An ordinary visitor must never fall back to the password's privileges.
+const remoteAdministrator = (publication, visitor) => visitor
+  ? visitor.remoteAdmin === true
+  : publication.allowDefault !== false && !!publication.hash && publication.passwordRemoteAdmin === true;
 const tlsFor = settings => settings.tls || null;
 function normalizeTls(tls) {
   if (!tls) return null;
@@ -62,7 +67,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       return services[key]?.enabled || (split > 0 && services[key.slice(0, split)]?.[key.slice(split + 1)]);
     }).sort();
     return { draftIdentity: createHmac('sha256', scopeKey)
-      .update(JSON.stringify([visitor?.name ?? '', credential, owners, visitor?.remoteAdmin === true])).digest('hex') };
+      .update(JSON.stringify([visitor?.name ?? '', credential, owners, remoteAdministrator(publication, visitor)])).digest('hex') };
   }
   function scopeIdentity(visitor) {
     if (visitor?.projectScope?.mode !== 'selected') return {};
@@ -87,6 +92,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       if (visitorsFor(settings).some(row => row.name === name)) revoked.add(name);
     }
     await store.saveSettings({ ...next, visitors: next.visitors.map(storeVisitor) });
+    if (remoteAdministrator(settings) !== remoteAdministrator(next))
+      auditLog.record('', 'password.remote-admin', remoteAdministrator(next) ? 'granted' : 'revoked');
     if (migration) auditLog.record('', 'projects.scope-migration', 'ok');
     for (const visitor of next.visitors) {
       const prior = visitorsFor(settings).find(item => item.name === visitor.name);
@@ -129,6 +136,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     legacyAccess: hasLegacySharing(settings),
     autoStart: settings.autoStart === true,
     hasPassword: !!settings.hash,
+    passwordRemoteAdmin: remoteAdministrator(settings),
     allowDefault: settings.allowDefault !== false,
     tls: tlsFor(settings),
     visitors: visitorsFor(settings).map(({ name, services, projectScope, remoteAdmin }) =>
@@ -193,6 +201,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         : input.visitors, visitorsFor(settings).map(v => ({ ...v, services: fromDisk(v,schema) })),schema),
     };
     if (input.password) next = { ...next, ...await passwordRecord(input.password, settings) };
+    next.passwordRemoteAdmin = next.allowDefault && !!next.hash && input.passwordRemoteAdmin === true;
     const temporary = managers.runtimeAdministrator;
     if (temporary && next.visitors.some(item => item.name === temporary.name))
       throw Error('临时远程管理员与已有访客重名，请使用独立名称。');
@@ -220,7 +229,10 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       const revoked = await saveSettings(next, input);
       const globalChanged = !!input.password || settings.hash !== next.hash || settings.salt !== next.salt || (settings.allowDefault !== false) !== next.allowDefault ||
         !sameSharingGrants(settings.services, next.services, settings.providers, next.providers);
-      for (const [token, session] of sessions) if (globalChanged || revoked.has(session.visitor)) revoke(token);
+      const passwordGrantChanged = remoteAdministrator(settings) !== remoteAdministrator(next);
+      for (const [token, session] of sessions) {
+        if (globalChanged || revoked.has(session.visitor) || (!session.visitor && passwordGrantChanged)) revoke(token);
+      }
       settings = next; activeContext.settings = next; activeContext.allowed = allowed; activeContext.hosts = hosts;
       return status();
     }
@@ -290,14 +302,14 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         const services = visitor ? visitorServices(published, visitor.services) : published;
         const projectScope = visitor?.projectScope;
         const projectAllow = projectScope?.mode === 'selected' ? new Set(projectScope.allow) : undefined;
-        const remoteAdmin = authorized && session.remoteAdmin === true && visitor?.remoteAdmin === true;
+        const remoteAdmin = authorized && session.remoteAdmin === true && remoteAdministrator(publication, visitor);
         const next = { services, ...sharingAliases(services), projectAllow, remoteAdmin };
         // Registry availability can change while a visitor edits a draft. Keep
         // the authenticated publication stable until its grants are changed.
         // Only the live intersection above authorizes requests and assets.
         const publishedScope = visitor ? visitorServices(publication.services, visitor.services) : publication.services;
         function guestSnapshot(live, identity, grants, record) {
-          const access = { visitor:identity, ...(record?.remoteAdmin === true && { remoteAdmin: true }), services:grants, ...scopeIdentity(record), ...draftIdentity(publication, record, grants) };
+          const access = { visitor:identity, ...(remoteAdministrator(publication, record) && { remoteAdmin: true }), services:grants, ...scopeIdentity(record), ...draftIdentity(publication, record, grants) };
           const data = { ...sharedPluginSnapshot(plugins, live), access };
           return { ...data, version:createHash('sha256').update(JSON.stringify(data)).digest('hex') };
         }
@@ -400,8 +412,13 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             revoke(oldest);
           }
           const created = randomBytes(32).toString("hex");
-          const admin = name && account.remoteAdmin === true ? { remoteAdmin: true } : {};
-          sessions.set(created, { visitor: name, ...admin, expires: now + 8 * 60 * 60 * 1000, abort: new AbortController() });
+          const admin = remoteAdministrator(publication, name ? account : undefined) ? { remoteAdmin: true } : {};
+          // Internal scope for private plugin resources. Separate it from named
+          // accounts and public drafts, and rotate it with the credential.
+          const passwordScope = !name && admin.remoteAdmin
+            ? { passwordAdminId: createHash('sha256').update('devkit:password-admin:' + publication.salt).digest('hex') }
+            : {};
+          sessions.set(created, { visitor: name, ...admin, ...passwordScope, expires: now + 8 * 60 * 60 * 1000, abort: new AbortController() });
           const granted = name ? visitorServices(publication.services, account.services) : publication.services;
           const live = restoredServices(publication, declarations());
           const effective = name ? visitorServices(live, account.services) : live;

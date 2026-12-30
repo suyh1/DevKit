@@ -5,6 +5,8 @@ import { officialPluginStore } from './official-plugins';
 const actions: Record<string, string> = {
   'session.login': '登录共享工作台',
   'session.logout': '退出共享工作台',
+  'password.remote-admin': '通用口令完整远程管理',
+  'visitor.remote-admin': '访客完整远程管理',
   'visitor.update': '更新访客权限',
   'projects.scope-migration': '保存原项目授权快照',
   'configs.download': '下载工作台配置备份',
@@ -29,4 +31,4 @@ export function auditAction(code: string, registry = officialPluginStore.getSnap
 }
 
 export const auditOutcome = (value: string) =>
-  ({ ok: '成功', success: '成功', failed: '失败', denied: '已拒绝', revoked: '会话撤销' })[value] || '未知结果';
+  ({ ok: '成功', success: '成功', failed: '失败', denied: '已拒绝', granted: '已授予', revoked: '已撤销' })[value] || '未知结果';

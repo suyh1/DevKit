@@ -19,7 +19,7 @@ import type { Sharing } from "./project-api";
 import SharingVisitors from './SharingVisitors';
 import { SharingContext, useSharingStatus } from './sharing-status';
 import SegmentedControl from './SegmentedControl';
-import { activeVisitors, allowPreset, sameVisitor, scopedServiceUpdate, visitorProblem, type SharingService } from './sharing-grants';
+import { activeVisitors, allowPreset, sameVisitor, scopedServiceUpdate, sharingDraft, sharingFields, visitorProblem, type SharingService } from './sharing-grants';
 export { sharingChanges } from './sharing-grants';
 import { emptySharingServices } from "../shared/sharing.mjs";
 import type { SharingServices } from "../shared/sharing.mjs";
@@ -316,10 +316,10 @@ function SharingPanel({
   const [page, setPage] = useState<SharingPage>('settings');
   const [visitorIssue, setVisitorIssue] = useState<ReturnType<typeof visitorProblem>>();
   const [baseline, setBaseline] = useState<Sharing | null>(null);
-  function setDraft(next: Parameters<typeof updateDraft>[0]) {
+  function setDraft(next: Sharing, secret = password) {
     setMessage('');
     setError('');
-    updateDraft(next);
+    updateDraft(sharingDraft(next, secret));
   }
   const body = useRef<HTMLDivElement>(null);
   const columnSource = useRef<{ page: 'settings' | 'visitors'; name?: string; target: Element | null; empty: boolean } | null>(null);
@@ -368,18 +368,13 @@ function SharingPanel({
     if (ready)
       panel.current?.querySelector<HTMLSelectElement>('.sharing-settings select')?.focus({ preventScroll: true });
   }, [ready]);
-  const fieldsFor = (value: Sharing, secret = '') => ({
-    host: value.host, port: value.port, services: value.services, autoStart: value.autoStart,
-    password: value.allowDefault === false ? '' : secret, allowDefault: value.allowDefault !== false,
-    visitors: value.visitors, tls: value.tls,
-  });
-  const fields = draft && fieldsFor(draft, password);
+  const fields = draft && sharingFields(draft, password);
   const visitorsChanged = useMemo(() => (draft?.visitors?.length ?? 0) !== (baseline?.visitors?.length ?? 0) ||
     !!draft?.visitors?.some((row, i) => !sameVisitor(row, baseline?.visitors?.[i])), [draft?.visitors, baseline?.visitors]);
   const dirty = !!(fields && baseline && (visitorsChanged ||
-    JSON.stringify({ ...fields, visitors: undefined }) !== JSON.stringify({ ...fieldsFor(baseline), visitors: undefined })));
+    JSON.stringify({ ...fields, visitors: undefined }) !== JSON.stringify({ ...sharingFields(baseline), visitors: undefined })));
   function savedDraft(value: Sharing) {
-    setDraft(value);
+    setDraft(value, '');
     setBaseline(value);
     setPassword('');
     setVisitorIssue(undefined);
@@ -540,7 +535,7 @@ function SharingPanel({
               <>
                 <fieldset className="sharing-settings sharing-fields" hidden={page !== 'settings'} disabled={busy}>
                   <SharingSettings draft={draft} saved={baseline ?? draft} catalog={serviceCatalog} active={active}
-                    password={password} setPassword={value => { setMessage(''); setError(''); setPassword(value); }}
+                    password={password} setPassword={value => { setDraft(draft, value); setPassword(value); }}
                     change={setDraft} openServices={openServices} openVisitors={openVisitors}
                     visible={page === 'settings'} />
                 </fieldset>

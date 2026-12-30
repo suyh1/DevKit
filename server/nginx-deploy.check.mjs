@@ -218,7 +218,9 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
   const lan = await createLanWorkspaces(path.join(local.work, 'coordinator'));
   const target = createSharedWorkspaces({ nginx: () => remote.manager });
   const gateway = createSharedWorkspaces({ nginx: () => local.manager, lan: () => lan });
-  const permissions = () => ({ services: { ...emptySharingServices(), nginx: { enabled: true, ...all } } });
+  // An anonymous password session still has its own token. Forward only the
+  // verified session right, never a browser-supplied host configuration flag.
+  const permissions = () => ({ visitor: '', services: { ...emptySharingServices(), nginx: { enabled: true, ...all } } });
   const atTarget = { token: 'a'.repeat(64), settings: permissions() };
   const atGateway = { token: 'b'.repeat(64), settings: permissions() };
   const origin = 'https://unit.invalid';
@@ -230,11 +232,13 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
     assert.equal(endpoint.origin, origin);
     const route = endpoint.pathname;
     calls.push(route);
-    if (route === '/api/sharing/login')
+    if (route === '/api/sharing/login') {
+      assert.deepEqual(JSON.parse(options.body), { password: 'test-passphrase' });
       return Response.json(
-        { services: atTarget.settings.services },
+        { visitor: '', services: atTarget.settings.services },
         { headers: { 'Set-Cookie': cookie + '; Secure; HttpOnly' } },
       );
+    }
     assert.equal(options.headers.Cookie, cookie);
     if (route === '/api/sharing/logout') return Response.json({});
     const payload = JSON.parse(options.body);
@@ -277,9 +281,16 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
     await assert.rejects(throughGateway('grant', { deployOwner: true }), { status: 403 });
     await assert.rejects(throughGateway('plan', { files }), { status: 403 });
     atTarget.settings.remoteAdmin = true;
-    assert.deepEqual((await throughGateway('targets', { remoteAdmin: true })).targets, []);
+    assert.deepEqual((await throughGateway('targets', { remoteAdmin: true, passwordRemoteAdmin: true })).targets, []);
+    atGateway.settings.remoteAdmin = 'true';
+    assert.deepEqual((await throughGateway('targets')).targets, []);
     atGateway.settings.remoteAdmin = true;
-    assert.equal((await throughGateway('targets')).targets[0].directory, remote.directory);
+    const elevated = await throughGateway('targets');
+    assert.equal(elevated.remoteAdmin, true);
+    assert.equal(elevated.targets[0].directory, remote.directory);
+    await assert.rejects(throughGateway('grant'), { status: 403 });
+    atTarget.settings.remoteAdmin = 'true';
+    assert.deepEqual((await throughGateway('targets')).targets, []);
     atTarget.settings.remoteAdmin = false;
     assert.deepEqual((await throughGateway('targets')).targets, []);
     atGateway.settings.remoteAdmin = false;

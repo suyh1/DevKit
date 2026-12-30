@@ -81,7 +81,8 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
     if (!await confirm({
       title: '更新 ' + changes.length + ' 个栏目的开放权限？',
       detail: <div className="sharing-changes">
-        {draft.allowDefault === false ? '访客只能使用各自获准的操作。' : '通用口令可使用所有开放的操作。'}
+        {draft.allowDefault === false ? '访客只能使用各自获准的操作。' :
+          draft.passwordRemoteAdmin ? '所有通用口令持有者均可在开放范围内完整远程管理，无需逐个授权目录。' : '通用口令可使用所有开放的操作。'}
         主机重新开放后会恢复原有访客授权。保存后生效。
         <ul>{changes.map(row => <li key={row.id}><strong>{row.name}</strong>
           {!!row.added.length && <div className="sharing-add">新增 {row.added.join('、')}</div>}
@@ -96,7 +97,8 @@ export default function SharingColumns({ draft, saved, catalog, filter, active, 
   return <>
     <div className="sharing-column-context">
       <span>{visitor ? '正在为「' + visitor + '」调整主机范围。' : ''}
-        {draft.allowDefault === false ? '仅限访客登录，' + active + ' 人已获授权。' : '通用口令可使用下方开放的全部操作。'}
+        {draft.allowDefault === false ? '仅限访客登录，' + active + ' 人已获授权。' :
+          draft.passwordRemoteAdmin ? '通用口令持有者可在下方开放范围内完整远程管理。' : '通用口令可使用下方开放的全部操作。'}
         {visitor && '返回后再核对个人权限。'}</span>
       {!!restorable.length && <button type="button" className="text-button" title={'还原当前结果中的 ' + restorable.length + ' 栏，保留其他设置'}
         onClick={restore}><RotateCcw size={13} />还原栏目</button>}
