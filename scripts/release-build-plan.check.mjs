@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { findPreparedBuild, preparedArtifactIds } from './release-build-plan.mjs';
+import { findPreparedBuild, packageMatrix, preparedArtifactIds } from './release-build-plan.mjs';
 
 const sha = 'a'.repeat(40);
 const run = { id: 42, head_sha: sha, head_branch: 'main', head_repository: { full_name: 'owner/repo' }, conclusion: 'success', event: 'push' };
-const artifacts = ['frontend', 'windows-x64', 'linux-x64', 'linux-arm64', 'linux-x64-rpm', 'linux-arm64-rpm', 'macos-arm64', 'project-center-node24'].map((name, i) => ({
+const artifacts = ['frontend', 'windows-x64', 'linux-x64', 'linux-arm64', 'macos-arm64', 'linux-x64-rpm', 'linux-arm64-rpm', 'project-center-node24'].map((name, i) => ({
   name, id: i + 1, size_in_bytes: 256, expires_at: '2099-01-01T00:00:00Z', expired: false, workflow_run: { id: 42, head_sha: sha },
 }));
 
@@ -45,5 +45,25 @@ test('uses successful main builds, excludes other events, checkouts, repositorie
   assert.equal(lookup(candidates), undefined);
   for (const event of ['push', 'workflow_dispatch']) {
     assert.deepEqual(lookup([...candidates, { ...run, event }]), { run: 42, ids: [1, 2, 3, 4, 5, 6, 7, 8] });
+  }
+});
+
+test('4.2.4 omits only the DMG from both scheduling and same-commit artifact reuse', () => {
+  const required = artifacts.filter(file => file.name !== 'macos-arm64');
+  const jobs = packageMatrix('4.2.4').include;
+  assert.deepEqual(jobs.map(job => [job.os, job.artifact, job.format]), [
+    ['windows-latest', 'windows-x64', 'nsis'],
+    ['ubuntu-22.04', 'linux-x64', 'deb,rpm'],
+    ['ubuntu-22.04-arm', 'linux-arm64', 'deb,rpm'],
+  ]);
+  const lookup = endpoint => endpoint.includes('/artifacts?') ? { artifacts: required } : { workflow_runs: [run] };
+  assert.deepEqual(findPreparedBuild('owner/repo', sha, lookup, '4.2.4'), { run: 42, ids: required.map(file => file.id) });
+  for (const item of required) {
+    assert.equal(preparedArtifactIds(required.filter(file => file !== item), run.id, sha, '4.2.4'), undefined);
+  }
+  for (const version of ['4.2.3', '4.2.5']) {
+    assert.equal(findPreparedBuild('owner/repo', sha, lookup, version), undefined);
+    assert.equal(packageMatrix(version).include.find(job => job.platform === 'darwin').os, 'macos-15');
+    assert.equal(packageMatrix(version, true).include.find(job => job.platform === 'darwin').os, 'macos-15-intel');
   }
 });

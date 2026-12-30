@@ -28,7 +28,7 @@ DevKit 是中文界面的本地开发工作台。基础安装提供 **{{CATEGORY
 
 从侧栏的[官方插件](#官方插件)安装需要的工具和共享栏目。公用主机应由管理员核对访客权限和已有数据后再启用后台服务。离线安装请同时准备插件包与匹配的签名清单。
 
-1. 根据系统选择安装包：Windows 使用 `DevKit_{{VERSION}}_x64-setup.exe`；Linux 按系统原生包管理器和 CPU 选择 [DEB 或 RPM](docs/kylin-offline-install.md)，麒麟桌面通常用 DEB，麒麟高级服务器通常用 RPM，RPM 以 glibc 2.28 为兼容目标，仍需核对具体系统与桌面环境；macOS Apple Silicon (M 系列芯片) 使用 `DevKit_{{VERSION}}_arm64.dmg`。发行合集目录为 `artifacts/release-{{VERSION}}/`。
+1. Windows 使用 `DevKit_{{VERSION}}_x64-setup.exe`。Linux 按系统原生包管理器和 CPU 选择 [DEB 或 RPM](docs/kylin-offline-install.md)，麒麟桌面通常用 DEB，麒麟高级服务器通常用 RPM，RPM 以 glibc 2.28 为兼容目标，仍需核对具体系统与桌面环境。Apple Silicon Mac 通常使用 `arm64.dmg`。**因没有可用的 macOS 构建机，仅 4.2.4 跳过 DMG。**发行合集目录为 `artifacts/release-{{VERSION}}/`。
 2. 在总览粘贴文本，可直接筛选接收工具并点「新建并带入」，原任务保持不变。同一工具有多份草稿时可选择继续哪一份，或新建空白任务。启用支持内容识别的搜索插件后，在总览输入短句，停顿后即可选择匹配动作。例如「9020端口是谁在用」会打开端口占用排查并按 9020 筛选，「我想要 JSON，手头是 TSV」会打开 CSV 转 JSON 并选中制表符。也可以粘贴内容、点「识别内容」处理长文本，或拖入证书和 ZIP/JAR 文件。粘贴 HTTP 地址后，可将它带入快速请求。按 `Ctrl/Cmd + K` 打开全局搜索。
 3. 需要管理开发、测试、生产入口时，从侧栏“共享栏目”进入“项目中心”，添加项目与配置档案；其他电脑需要访问时，使用顶部工具栏的“局域网共享”统一开放模块和设置权限。
 4. 管理其他电脑时，在“共享栏目 → 远程主机与终端”保存 DevKit 共享或 SSH 连接，并勾选所需栏目。回到服务管理或 Nginx 配置，添加实例时选择本机或已保存的目标主机。浏览远程文件时可直接打开绝对目录，也可逐级浏览。在“局域网共享”开放“远程主机与终端”后，获准的访客可查看同一份主机清单，并按监控和日志权限查看对应主机的记录。
@@ -485,7 +485,7 @@ Windows 安装程序会注册命令，Linux 在安装 DEB 或 RPM 时注册。ma
 
 手动运行工作流可生成供验证的构建产物。需要回归桌面窗口或平台相关功能时，可勾选 `full_regression`；常规构建和正式发行默认关闭此选项。完整回归会在四个桌面目标生成参与联调的共享栏目的宽屏与窄屏截图，并以 `workspace-layouts-<平台>` 保存 7 天。本地验证同一布局可运行 `npm run build` 和 `node scripts/smoke-desktop.mjs --workspace-pages-only`。本地验证共享设置可用 `npm run test:electron -- --sharing-settings-only`。
 
-Apple Silicon runner 排队时，可手动勾选 `macos_packaging_on_intel` 使用 Intel macOS runner 制作 ARM64 DMG。打包会验证应用架构、临时签名和磁盘镜像。完整窗口回归始终在 Apple Silicon runner 上执行。
+发布 DMG 的版本遇到 Apple Silicon runner 排队时，可手动勾选 `macos_packaging_on_intel` 使用 Intel macOS runner 制作 ARM64 DMG。打包会验证应用架构、临时签名和磁盘镜像。完整窗口回归始终在 Apple Silicon runner 上执行。
 
 ### 开发与构建命令
 
@@ -503,7 +503,7 @@ npm run desktop   # 构建后启动 Electron
 
 {{PACKAGE_TABLE}}
 
-`bundle:all` 先检查其他平台及其他 CPU 架构的 RPM 等同源安装包和 `.build.json` 凭据，再制作本机支持的目标并汇总 `SHA256SUMS`、`release.json` 和当前 README（跨平台正式发行由 GitHub Actions 在各自系统构建后再执行 `--collect-only` 汇总）；独立服务 ZIP 使用单独的打包命令。RPM 在 Linux 构建，DMG 在 macOS 构建。将缺少的构建输入按表中目录放好。仅汇总已生成的六个桌面包可运行：
+`bundle:all` 先检查其他平台及其他 CPU 架构的 RPM 等同源安装包和 `.build.json` 凭据，再制作本机支持的目标并汇总 `SHA256SUMS`、`release.json` 和当前 README（跨平台正式发行由 GitHub Actions 在各自系统构建后再执行 `--collect-only` 汇总）；独立服务 ZIP 使用单独的打包命令。RPM 在 Linux 构建，DMG 在 macOS 构建。将缺少的构建输入按表中目录放好。汇总该版本已生成的桌面包可运行以下命令。
 
 ```sh
 node scripts/package-all.mjs --collect-only
@@ -512,11 +512,11 @@ npm run verify:release
 
 制作安装包时校验实际 ASAR 内容并生成构建凭据。汇总时用当前构建内容比对凭据，同时核对版本、架构和安装包校验值，拒绝过期产物。Python 路径可用 `DEVKIT_PYTHON` 指定。Windows 打包显式设置 `publish: 'never'`。GitHub Actions 的发布任务使用仓库提供的 `GITHUB_TOKEN` 上传已校验的文件。提交旁的红叉表示自动检查失败，可在 Actions 中查看具体步骤。Windows Nginx 测试统一使用真实路径，兼容临时目录的 8.3 短路径别名。
 
-正式发行时，将升版提交推送到 `main`，等该提交的 **Build and release DevKit** 成功后，再给同一提交推送版本标签。升版提交会并行制作六个桌面包和 Node.js 24 独立服务包，普通提交继续执行常规检查。标签只复用本仓库同一提交、同一成功工作流的完整产物，并重新检查构建凭据和 SHA-256。若提前打标签或产物已过期，工作流会从源码打包。准备时间与标签到可下载的时间分别记录，操作与实测见[开发者工具说明](docs/developer-tools.md)。
+正式发行时，将升版提交推送到 `main`，等该提交的 **Build and release DevKit** 成功后，再给同一提交推送版本标签。升版提交会并行制作桌面包（通常六个，4.2.4 为五个）和 Node.js 24 独立服务包，普通提交继续执行常规检查。标签只复用本仓库同一提交、同一成功工作流的完整产物，并重新检查构建凭据和 SHA-256。若提前打标签或产物已过期，工作流会从源码打包。准备时间与标签到可下载的时间分别记录，操作与实测见[开发者工具说明](docs/developer-tools.md)。
 
 ### 发布和回退
 
-正式安装包、独立服务和校验文件保留在原版本下载页。发布前先核对草稿中的十二份文件，公开后再检查一次。主分支构建保留 14 天，标签重建文件保留 3 天，界面截图保留 7 天。构建过期时从相同提交重建。[发布验证说明](docs/developer-tools.md)列出了检查和恢复步骤。
+正式安装包、独立服务和校验文件保留在原版本下载页。发布前先核对草稿中的全部文件（通常十二份，4.2.4 为十一份），公开后再检查一次。主分支构建保留 14 天，标签重建文件保留 3 天，界面截图保留 7 天。构建过期时从相同提交重建。[发布验证说明](docs/developer-tools.md)列出了检查和恢复步骤。
 
 插件离线使用请同时保存安装包和配套签名文件。托管整库会分批清理有更高版本替代的已验证旧包，保留首次托管前已有的文件。当前与上一次可回退的安装版本独立于下载库。[跨仓库联调](docs/plugin-development.md)说明了历史下载的保留范围。
 

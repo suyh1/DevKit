@@ -61,19 +61,21 @@ GitHub 提交旁的检查状态来自 `.github/workflows/build.yml`。公共检�
 
 本机先用 `npm run clean:artifacts -- --dry-run` 检查回收清单。同版本备份的安装包、独立服务、配套构建凭据及文档都与汇总目录一致时方可去重。旧版系统没有自动恢复远端已回收插件包的能力，需要离线长期保存时请备份完整签名介质。
 
-正式发行由 GitHub Actions 完成。推送与 `package.json` 一致的附注版本标签后，工作流汇总六份桌面安装包和 Node.js 24 独立服务 ZIP，核对构建凭据和 SHA-256，再上传并公开 [GitHub Release](https://github.com/suyh1/DevKit/releases)。Windows NSIS 构建继续使用 `publish: 'never'`，发布凭据仅提供给 Actions 的发布任务。
+正式发行由 GitHub Actions 完成。推送与 `package.json` 一致的附注版本标签后，工作流汇总该版本的桌面安装包和 Node.js 24 独立服务 ZIP，核对构建凭据和 SHA-256，再上传并公开 [GitHub Release](https://github.com/suyh1/DevKit/releases)。Windows NSIS 构建继续使用 `publish: 'never'`，发布凭据仅提供给 Actions 的发布任务。
 
 **发行耗时目标为 5 分钟以内**，从标签工作流的 `created_at` 计到 Release 的 `published_at`。升版提交准备产物的耗时另计。等升版提交的 **Build and release DevKit** 成功，再将附注版本标签推送到同一提交。若版本号已经更新、发布前又追加了修改，可以在最终的 main 提交上手动运行一次工作流来准备产物。
 
-标签只接受来自本仓库 main、同一提交、同一成功构建的前端和五份产物。缺件、过期或查询失败会走标签的完整打包流程。无论哪条路径，标签上的自动检查、桌面构建凭据比对、安装包和服务 ZIP 的 SHA-256 校验通过后才会公开 Release。
+标签只接受来自本仓库 main、同一提交、同一成功构建的前端、全部预定的桌面安装包和独立服务 ZIP。缺件、过期或查询失败会走标签的完整打包流程。无论哪条路径，标签上的自动检查、桌面构建凭据比对、安装包和服务 ZIP 的 SHA-256 校验通过后才会公开 Release。
 
-Apple Silicon runner 排队过久时，可在目标提交上手动运行工作流并勾选 `macos_packaging_on_intel`。Intel macOS runner 仍会生成 ARM64 DMG，并验证应用架构、临时签名和磁盘镜像。开启 `full_regression` 后，macOS 作业会在 Apple Silicon runner 上运行。
+仅 4.2.4 因两种 macOS 构建机均未分配而跳过 DMG。该版本需要 Windows x64、两种架构各自的 DEB 和 RPM 共五个桌面安装包。其他版本仍要求六个。工作流调度、产物复用、汇总和发布共用 `scripts/release-targets.mjs` 中的发行目标。
+
+对于包含 DMG 的版本，Apple Silicon runner 排队过久时，可在目标提交上手动运行工作流并勾选 `macos_packaging_on_intel`。Intel macOS runner 仍会生成 ARM64 DMG，并验证应用架构、临时签名和磁盘镜像。开启 `full_regression` 后，macOS 作业会在 Apple Silicon runner 上运行。
 
 3.1.4 从标签到可下载耗时 8 分 22 秒。关键路径依次为前端准备 30 秒、macOS 运行器排队 5 分 02 秒、macOS 任务执行 1 分 15 秒、汇总及公开 1 分 35 秒。DMG 制作本身是 34 秒，Windows 和两种 Linux 架构均在 macOS 开始前完成。排查同类问题时，用各 job 的 `started_at - created_at` 计算排队，用打包步骤起止时间计算制作时间；并行任务不能相加。[3.1.4 工作流](https://github.com/suyh1/DevKit/actions/runs/47402940784)
 
 3.1.5 正式发布实测：升版准备 2 分 23 秒，准备完成至标签触发间隔 14 秒，标签触发至公开下载 2 分 09 秒。包含准备阶段在内共 4 分 46 秒。五个包各自通过下载检查，GitHub 资产 SHA-256 与两份校验清单逐一匹配。[准备记录](https://github.com/suyh1/DevKit/actions/runs/47406116072) · [标签工作流](https://github.com/suyh1/DevKit/actions/runs/47406578291) · [正式下载](https://github.com/suyh1/DevKit/releases/tag/3.1.5)
 
-若下载暂时失败，可完成相应的独立打包命令后执行 `node scripts/package-all.mjs --collect-only` 汇总已生成的当前版本文件。该选项不重新编译，请先确认六个桌面包均来自当前源码；任一文件缺失仍会报错。
+若下载暂时失败，可完成相应的独立打包命令后执行 `node scripts/package-all.mjs --collect-only` 汇总已生成的当前版本文件。该选项不重新编译，请先确认该版本所需的桌面包均来自当前源码。任一必需文件缺失仍会报错。
 
 Windows 使用安装包或完整 `artifacts/desktop-runtime/DevKit-win32-x64/` 解压目录，不能单独拷贝 exe。Linux 包已包含 Chromium，无需系统 WebKitGTK；真实麒麟安装和启动仍需在目标机验证。参见 [麒麟离线安装](kylin-offline-install.md)。
 

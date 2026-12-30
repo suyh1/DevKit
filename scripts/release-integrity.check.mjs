@@ -343,11 +343,11 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
   }
 });
 
-test('only verified installers, standalone ZIP and their five proofs enter the public release', async t => {
+for (const [version, count] of [['4.2.4', 11], ['5.0.1', 12]]) test(`only verified installers, standalone ZIP and five proofs enter release ${version}`, async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'devkit-public-assets-'));
   t.after(() => rm(directory, { recursive:true, force:true }));
   const put = async (name, value) => writeFile(path.join(directory, name), typeof value === 'string' ? value : JSON.stringify(value));
-  const version = '5.0.1', buildSha256 = sha256('source'), files = [];
+  const buildSha256 = sha256('source'), files = [];
   for (const {name, folder} of releaseTargets(version)) {
     await put(name, name);
     files.push({ name, target:folder, bytes:name.length, sha256:sha256(name), buildSha256 });
@@ -364,8 +364,9 @@ test('only verified installers, standalone ZIP and their five proofs enter the p
   await put('unrelated.zip', 'must never be uploaded');
   await put('scratch.exe', 'scratch');
   const assets = await releaseAssets(directory, version);
-  assert.equal(assets.length, 12);
-  assert.deepEqual(assets.slice(0,7).map(file => file.name), [...files.map(file => file.name), zip]);
+  assert.equal(assets.length, count);
+  assert.equal(assets.some(file => file.name.endsWith('.dmg')), version !== '4.2.4');
+  assert.deepEqual(assets.slice(0, files.length + 1).map(file => file.name), [...files.map(file => file.name), zip]);
   assert.ok(assets.every(item => item.size > 0 && /^sha256:[0-9a-f]{64}$/.test(item.digest)));
   await put('project-server-verification.json', { ...proof, sha256:sha256('other build') });
   await assert.rejects(releaseAssets(directory, version), /Standalone server/);

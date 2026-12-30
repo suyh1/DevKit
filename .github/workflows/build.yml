@@ -64,6 +64,7 @@ jobs:
       actions: read
     outputs:
       build: ${{ steps.plan.outputs.build }}
+      matrix: ${{ steps.plan.outputs.matrix }}
       prepared-run: ${{ steps.plan.outputs.run }}
       artifact-ids: ${{ steps.plan.outputs.ids }}
     steps:
@@ -74,6 +75,7 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          MACOS_PACKAGING_ON_INTEL: ${{ inputs.macos_packaging_on_intel && !inputs.full_regression }}
         run: node scripts/release-build-plan.mjs
       - uses: actions/setup-node@v4
         if: steps.plan.outputs.run == ''
@@ -101,28 +103,7 @@ jobs:
     needs: frontend
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            platform: win32
-            arch: x64
-            format: nsis
-            artifact: windows-x64
-          - os: ubuntu-22.04
-            platform: linux
-            arch: x64
-            format: deb,rpm
-            artifact: linux-x64
-          - os: ubuntu-22.04-arm
-            platform: linux
-            arch: arm64
-            format: deb,rpm
-            artifact: linux-arm64
-          - os: ${{ inputs.macos_packaging_on_intel && !inputs.full_regression && 'macos-15-intel' || 'macos-15' }}
-            platform: darwin
-            arch: arm64
-            format: dmg
-            artifact: macos-arm64
+      matrix: ${{ fromJSON(needs.frontend.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       # The release collector compares the actual packaged source bytes across platforms.
@@ -480,7 +461,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/generate-release-notes.mjs "$GITHUB_REF_NAME" --github > "$RUNNER_TEMP/release-notes.md"
-      - name: Verify all twelve draft assets, publish and read back the release
+      - name: Verify all expected draft assets, publish and read back the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/publish-release.mjs "$RUNNER_TEMP/release-notes.md"

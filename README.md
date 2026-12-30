@@ -16,7 +16,7 @@
 
 Install the tools and workspaces you need from [Official plugins](#official-plugins). On a shared host, review visitor permissions and saved settings before enabling background services. For offline use, download the package and its matching signed catalog together.
 
-1. Download the `.exe` installer for Windows, the [DEB or RPM for your Linux distribution and architecture](docs/kylin-offline-install.en.md), or the `arm64.dmg` for an Apple Silicon Mac. The desktop app includes Electron 45.0.0 and Chromium. The interface is in Simplified Chinese.
+1. Download the `.exe` installer for Windows or the [DEB or RPM for your Linux distribution and architecture](docs/kylin-offline-install.en.md). Apple Silicon Macs normally use the `arm64.dmg`. **For 4.2.4 only, the DMG was omitted because no macOS build runner was available.** The desktop app includes Electron 45.0.0 and Chromium. The interface is in Simplified Chinese.
 2. Paste text in **总览** (Overview), select a compatible tool and choose **新建并带入** (Start a new task with this input). If multiple drafts already exist, opening a tool by name lets you resume one or start fresh. Enable content recognition for matching suggestions. A URL can open as a quick HTTP request. Drop two ZIP or JAR files to compare them.
 3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try `JSON` or `CSV`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
 
@@ -425,7 +425,7 @@ The desktop app includes the command runtime. Plugin builds and releases run in 
 
 ## Develop from source
 
-Build each RPM on its matching Linux CPU architecture and the DMG on macOS. Before running `bundle:all`, supply packages from the other host and their `.build.json` receipts from the same source. Use `node scripts/package-all.mjs --collect-only` to verify all six installers without rebuilding. RPM builds require Linux, Python 3.10+, rpm, rpmbuild, rpm2cpio, cpio and binutils. Use DEB on dpkg-managed Kylin Desktop and RPM on RPM-managed Kylin Advanced Server. RPM builds also need the pinned Rust and Zig build tools to target glibc 2.28. This ABI target does not certify a specific OS or desktop environment. The DEBs retain the npm screenshot addon requiring GLIBC_2.30. See the [offline installation guide](docs/kylin-offline-install.en.md).
+Build each RPM on its matching Linux CPU architecture and the DMG on macOS. Before running `bundle:all`, supply packages from the other host and their `.build.json` receipts from the same source. Use `node scripts/package-all.mjs --collect-only` to verify the installers for that version without rebuilding (normally six, five for 4.2.4). RPM builds require Linux, Python 3.10+, rpm, rpmbuild, rpm2cpio, cpio and binutils. Use DEB on dpkg-managed Kylin Desktop and RPM on RPM-managed Kylin Advanced Server. RPM builds also need the pinned Rust and Zig build tools to target glibc 2.28. This ABI target does not certify a specific OS or desktop environment. The DEBs retain the npm screenshot addon requiring GLIBC_2.30. See the [offline installation guide](docs/kylin-offline-install.en.md).
 
 Run `devkit offline list` with the desktop installation to see the Schema, translation and OpenAPI checks. Use `devkit offline example schema` for sample JSON and `devkit offline check schema "input data.json"` to check a file. The command opens no windows and loads no plugins or personal profile. Exit codes 0, 1, 2 and 3 indicate pass, findings, invalid input and runtime failure. See [launcher paths and CI examples](docs/check-offline.md). The standalone project server ZIP excludes the command.
 
@@ -466,7 +466,7 @@ After `npm run build`, run `node scripts/smoke-desktop.mjs --interaction-only` t
 
 ### Release retention and rollback
 
-Published installers, standalone servers and verification files remain on their version pages. All twelve files are checked in the draft and again after publication. Main builds last 14 days, tag rebuilds three days and screenshots seven days. Expired builds can be rebuilt from the same commit. See the [release checks](docs/developer-tools.md).
+Published installers, standalone servers and verification files remain on their version pages. All files are checked in the draft and again after publication (normally twelve, eleven for 4.2.4). Main builds last 14 days, tag rebuilds three days and screenshots seven days. Expired builds can be rebuilt from the same commit. See the [release checks](docs/developer-tools.md).
 
 Keep offline plugin packages with their matching signature file. Managed downloads reclaim verified superseded files in batches and preserve files present before the first managed sync. The installed version and its rollback copy are independent of that folder. See [plugin retention](docs/plugin-development.md).
 
@@ -478,7 +478,7 @@ The Windows NSIS installer extracts its embedded 7z archive without additional s
 
 Write commit messages in English and Simplified Chinese. For a release, add matching **English** and **简体中文** sections to `docs/releases/<version>.md`. Describe what changed for users and where to find it. Push the version commit to `main`, wait for GitHub Actions to build and verify all four desktop installers and the standalone server ZIP, then push an annotated version tag on that same commit.
 
-If Apple Silicon runners are busy, manually run the build workflow with `macos_packaging_on_intel` to build the ARM64 DMG on an Intel macOS runner. Packaging verifies the app architecture, ad-hoc signature, and disk image. Full window regression still runs on Apple Silicon.
+For releases that include a DMG, if Apple Silicon runners are busy, manually run the build workflow with `macos_packaging_on_intel` to build the ARM64 DMG on an Intel macOS runner. Packaging verifies the app architecture, ad-hoc signature, and disk image. Full window regression still runs on Apple Silicon.
 
 Both READMEs are generated. Edit the corresponding templates under `docs/` and keep English catalog entries in `scripts/readme-en.json` in sync with the tool and workspace registries. Run `npm run docs:update`, `npm run docs:check` and `npm run test:docs` before committing.
 

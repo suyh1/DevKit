@@ -4,7 +4,8 @@ import path from 'node:path';
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { root, prepareDesktop } from './desktop-files.mjs';
 import { desktopLocales } from './desktop-locales.mjs';
-import { releaseTargets, sha256, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { desktopTargets } from './release-targets.mjs';
+import { sha256, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { copyReadme, updateReadme } from './update-readme.mjs';
 import { cleanArtifacts, containsPortableData } from './clean-artifacts.mjs';
 
@@ -132,7 +133,7 @@ try {
     await writeFile(path.join(folder, 'SHA256SUMS'), `${checksum}  ${name}\n`);
   } else console.log(`Desktop app: ${destination}`);
   for (const kind of format === 'dir' ? [] : format.split(',')) {
-    const target = releaseTargets(manifest.version).find(item => item.format === kind && item.arch === arch);
+    const target = desktopTargets(manifest.version).find(item => item.format === kind && item.arch === arch);
     if (!target) throw Error(`Unsupported installer: ${kind} ${arch}`);
     const { name } = target;
     const folder = path.join(artifacts, target.folder);

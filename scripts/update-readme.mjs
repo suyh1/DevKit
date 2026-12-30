@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { root } from './desktop-files.mjs';
-import { releaseTargets } from './release-integrity.mjs';
+import { desktopTargets } from './release-targets.mjs';
 
 // Load the same registry as the UI, including definitions spread from other modules.
 // No HTTP listener, dependency scan, tool execution or network service is started.
@@ -57,7 +57,7 @@ export function renderReadme(template, { manifest, tools, categories, workspaceM
     ? ['Windows x64', 'Linux amd64 DEB', 'Linux ARM64 DEB', 'macOS Apple Silicon', 'Linux x86_64 RPM', 'Linux aarch64 RPM']
     : ['Windows x64 安装包', 'Linux amd64 DEB 安装包', 'Linux ARM64 DEB 安装包', 'macOS Apple Silicon (ARM64) 安装包', 'Linux x86_64 RPM 安装包', 'Linux aarch64 RPM 安装包'];
   const commands = ['bundle:windows', 'bundle:linux', 'bundle:linux:arm64', 'bundle:macos:arm64', 'bundle:linux:rpm:x64', 'bundle:linux:rpm:arm64'];
-  const packageRows = releaseTargets(manifest.version).map((target, index) => [labels[index], commands[index], `artifacts/${target.folder}/${target.name}`]);
+  const packageRows = desktopTargets(manifest.version).map((target, index) => [labels[index], commands[index], `artifacts/${target.folder}/${target.name}`]);
   packageRows.push(
     [english ? 'Kylin Desktop ARM64 (DEB)' : '麒麟桌面 ARM64（DEB）', 'bundle:kylin', english ? 'Same as Linux ARM64' : '同 Linux ARM64'],
     [english ? 'Kylin Advanced Server ARM64 (RPM)' : '麒麟高级服务器 ARM64（RPM）', 'bundle:kylin:server:arm64', english ? 'Same as Linux aarch64 RPM' : '同 Linux aarch64 RPM'],

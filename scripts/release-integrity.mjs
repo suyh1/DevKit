@@ -5,7 +5,10 @@ import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
 import { checkXcap, checkRpmXcap } from './xcap.mjs';
 import { desktopLocales } from './desktop-locales.mjs';
+import { releaseTargets } from './release-targets.mjs';
 import policy from './runtime-assets.json' with { type: 'json' };
+
+export { releaseTargets };
 
 const pluginData = new Set(policy.pluginData);
 export function isPluginData(name) {
@@ -79,16 +82,6 @@ export async function verifyDesktopResources(directory, platform, { installed = 
     throw new Error('Internal design materials found in desktop package');
   }
 }
-export function releaseTargets(version) {
-  return [
-    { platform: 'win32', arch: 'x64', format: 'nsis', folder: 'windows-x64', name: `DevKit_${version}_x64-setup.exe` },
-    { platform: 'linux', arch: 'x64', format: 'deb', folder: 'linux-x64', name: `DevKit_${version}-1_amd64.deb` },
-    { platform: 'linux', arch: 'arm64', format: 'deb', folder: 'linux-arm64', name: `DevKit_${version}-1_arm64.deb` },
-    { platform: 'darwin', arch: 'arm64', format: 'dmg', folder: 'macos-arm64', name: `DevKit_${version}_arm64.dmg` },
-    { platform: 'linux', arch: 'x64', format: 'rpm', folder: 'linux-x64-rpm', name: `DevKit-${version}-1.x86_64.rpm` },
-    { platform: 'linux', arch: 'arm64', format: 'rpm', folder: 'linux-arm64-rpm', name: `DevKit-${version}-1.aarch64.rpm` },
-  ];
-}
 
 // The public release is independent of CI retention. Build inputs, scratch
 // files, optional plugin packages and unrelated archives never enter it.
@@ -147,7 +140,7 @@ export async function buildFingerprint(root, archive) {
   for (const script of ['desktop-locales.mjs', 'xcap.mjs', 'desktop-files.mjs', 'package-desktop.mjs', 'make-deb.py',
     'make-rpm.py', 'build-rpm-xcap.py', '../build/linux/xcap/Cargo.toml', '../build/linux/xcap/Cargo.lock',
     '../build/linux/xcap/zig-requirements.txt', 'linux_runtime_report.py', 'verify-rpm.py', '../build/linux/devkit.spec.in',
-    'runtime-assets.json', 'server-runtime.json', 'server-runtime-files.json', 'update-readme.mjs']) {
+    'release-targets.mjs', 'runtime-assets.json', 'server-runtime.json', 'server-runtime-files.json', 'update-readme.mjs']) {
     const source = await readFile(new URL(script, import.meta.url), 'utf8');
     hashes.push(`${script}\0${sha256(source.replaceAll('\r\n', '\n'))}`);
   }
