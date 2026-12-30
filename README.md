@@ -5,7 +5,7 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a></p>
 <p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
 <p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-en.svg" alt="Download DevKit" width="214" height="48"></a></p>
-<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v4.1.1 · Release notes</a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v4.2.0 · Release notes</a></p>
 
 ## Get started
 
@@ -290,7 +290,7 @@ If you revoke the last visitor’s access in visitor-only mode or close every wo
 
 ### Run the standalone server
 
-To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_4.1.1_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
+To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_4.2.0_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
 
 **Windows PowerShell**
 
@@ -436,21 +436,21 @@ After `npm run build`, run `node scripts/smoke-desktop.mjs --interaction-only` t
 **Test plugins across checkouts.** Place DevKit and DevKit-Plugins side by side and run `npm ci` in both with Node.js 24. In DevKit, run `npm run dev:plugins -- --changed` to build from the current plugin source, install in isolation and check registration. Add `--smoke` for Electron checks or `--desktop` for an interactive preview. Hosts with dynamic registration load text tools, desktop panels and overview commands from enabled packages. Publish ordinary plugin changes through the plugin catalog independently. See [local and cloud setup](docs/plugin-development.md#english).
 
 <details>
-<summary>Packaging commands for v4.1.1</summary>
+<summary>Packaging commands for v4.2.0</summary>
 
 | Target | Command | Output |
 | --- | --- | --- |
-| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_4.1.1_x64-setup.exe` |
-| Linux amd64 DEB | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.1.1-1_amd64.deb` |
-| Linux ARM64 DEB | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.1.1-1_arm64.deb` |
-| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_4.1.1_arm64.dmg` |
-| Linux x86_64 RPM | `npm run bundle:linux:rpm:x64` | `artifacts/linux-x64-rpm/DevKit-4.1.1-1.x86_64.rpm` |
-| Linux aarch64 RPM | `npm run bundle:linux:rpm:arm64` | `artifacts/linux-arm64-rpm/DevKit-4.1.1-1.aarch64.rpm` |
+| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_4.2.0_x64-setup.exe` |
+| Linux amd64 DEB | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.2.0-1_amd64.deb` |
+| Linux ARM64 DEB | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.2.0-1_arm64.deb` |
+| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_4.2.0_arm64.dmg` |
+| Linux x86_64 RPM | `npm run bundle:linux:rpm:x64` | `artifacts/linux-x64-rpm/DevKit-4.2.0-1.x86_64.rpm` |
+| Linux aarch64 RPM | `npm run bundle:linux:rpm:arm64` | `artifacts/linux-arm64-rpm/DevKit-4.2.0-1.aarch64.rpm` |
 | Kylin Desktop ARM64 (DEB) | `npm run bundle:kylin` | `Same as Linux ARM64` |
 | Kylin Advanced Server ARM64 (RPM) | `npm run bundle:kylin:server:arm64` | `Same as Linux aarch64 RPM` |
-| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-4.1.1/DevKit-<platform>-<arch>/` |
-| Desktop release bundle | `npm run bundle:all` | `artifacts/release-4.1.1/` |
-| Standalone project server | `npm run bundle:project-server` | `artifacts/release-4.1.1/DevKit_ProjectCenter_4.1.1_node24.zip` |
+| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-4.2.0/DevKit-<platform>-<arch>/` |
+| Desktop release bundle | `npm run bundle:all` | `artifacts/release-4.2.0/` |
+| Standalone project server | `npm run bundle:project-server` | `artifacts/release-4.2.0/DevKit_ProjectCenter_4.2.0_node24.zip` |
 
 </details>
 
@@ -483,4 +483,4 @@ The detailed guides are in Simplified Chinese.
 
 ## License and contact
 
-DevKit v4.1.1 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.
+DevKit v4.2.0 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.

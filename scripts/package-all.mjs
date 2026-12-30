@@ -32,9 +32,12 @@ async function existingInput(target) {
 if (!collectOnly) for (const target of targets.filter(needsOtherHost)) await existingInput(target);
 // Build sequentially: electron-builder and runtime staging use shared build caches.
 for (const target of collectOnly ? [] : targets) {
-  if (target.format === 'rpm' || needsOtherHost(target)) continue; // Both Linux formats share a single verified runtime.
+  // Build only the native RPM alongside its DEB. Other RPMs are collected from matching builders.
+  if (target.format === 'rpm' || needsOtherHost(target)) continue;
+  const format = target.format === 'deb' && process.platform === 'linux' && target.arch === process.arch
+    ? 'deb,rpm' : target.format;
   console.log(`Packaging ${target.folder} (${manifest.version})`);
-  execFileSync(process.execPath, [path.join(root, 'scripts/package-desktop.mjs'), `--platform=${target.platform}`, `--arch=${target.arch}`, `--format=${target.format === 'deb' && process.platform === 'linux' ? 'deb,rpm' : target.format}`, '--defer-cleanup'], { cwd: root, stdio: 'inherit', windowsHide: true });
+  execFileSync(process.execPath, [path.join(root, 'scripts/package-desktop.mjs'), `--platform=${target.platform}`, `--arch=${target.arch}`, `--format=${format}`, '--defer-cleanup'], { cwd: root, stdio: 'inherit', windowsHide: true });
 }
 const buildSha256 = await buildFingerprint(root);
 const checksums = [], files = [], sources = [];
