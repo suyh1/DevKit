@@ -1,5 +1,6 @@
 import { collab } from './collab-api';
 import { downloadBlob } from './files';
+import { browserLimit } from './transfer-presentation';
 
 const blockSize = 512 * 1024;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -128,7 +129,7 @@ export class DirectSender {
 }
 
 type SavePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
-export const browserLimit = 64 * 1024 * 1024;
+export { browserLimit };
 function savePicker(){
   const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   return window.isSecureContext && typeof picker === 'function' ? picker : undefined;

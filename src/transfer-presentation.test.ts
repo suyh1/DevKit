@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { splitTransferName, transferBatch, transferMethodText, transferPorts, transferSource, type TransferEntry } from './transfer-presentation';
+import { browserLimit, sizeOf, splitTransferName, transferBatch, transferMethodText, transferPorts, transferSource, type TransferEntry } from './transfer-presentation';
+
+it('直收上限前后一字节的大小显示不会与提示冲突', () => {
+  expect(sizeOf(browserLimit - 1)).toBe('< 64 MiB');
+  expect(sizeOf(browserLimit)).toBe('64.0 MiB');
+  expect(sizeOf(browserLimit + 1)).toBe('> 64 MiB');
+  expect(sizeOf(browserLimit + 1024 * 1024)).toBe('65.0 MiB');
+});
 
 it('单项重试限于原失败文件，后续文件和文字留到整队继续时发送', () => {
   const [a, b, c] = ['a', 'b', 'b'].map(name => new File(['content'], name));

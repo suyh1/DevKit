@@ -16,7 +16,12 @@ export const expiryFormat = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit',
   minute: '2-digit',
 });
+const MiB = 1024 * 1024;
+export const browserLimit = 64 * MiB;
 export function sizeOf(bytes: number) {
+  // Do not round either side of the direct-download limit to the limit itself.
+  if (bytes !== browserLimit && Math.abs(bytes - browserLimit) < 0.05 * MiB)
+    return (bytes > browserLimit ? '> ' : '< ') + browserLimit / MiB + ' MiB';
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
   let unit = 0;
   while (bytes >= 1024 && unit < units.length - 1) {
