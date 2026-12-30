@@ -270,9 +270,10 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
     await assert.rejects(throughGateway('targets', { scopeAccess: fullAccess }), { status: 403 });
     assert.equal(calls.length, 0);
     atGateway.settings.services.nginx.deploy = true;
-    atTarget.settings.services.nginx.control = false;
+    const targetNginx = atTarget.settings.services.nginx;
+    targetNginx.control = false;
     await assert.rejects(throughGateway('targets'), { status: 403 });
-    atTarget.settings.services.nginx.control = true;
+    targetNginx.control = true;
     await assert.rejects(throughGateway('grant', { deployOwner: true }), { status: 403 });
     await assert.rejects(throughGateway('plan', { files }), { status: 403 });
     await remote.call('grant');

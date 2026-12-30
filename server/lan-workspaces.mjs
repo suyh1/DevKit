@@ -183,8 +183,9 @@ export async function createLanWorkspaces(directory, transports = { share: share
     }
     if (module === 'jar' && batchActions.includes(action)) {
       if (scope || explicit || !manager?.batches) throw new Error('请从管理端发起批量启动。');
+      const { control } = access;
       return manager.batches.request(action, value, {
-        owner, control: access.control, ensureCurrent,
+        owner, control, ensureCurrent,
         resolve(id) {
           if (!id) return { profile: '', current: () => !closed, request: local };
           const host = find(id);
@@ -354,7 +355,8 @@ export async function createLanWorkspaces(directory, transports = { share: share
     if (action === 'protocol-devices' && !web) return protocolDevices(value?.mode, plugins);
     if (action === 'list') return projectHostLayout(store.list().map(publicHost));
     if (action === 'move-host') {
-      if (web && !web.access?.edit) throw Object.assign(new Error('未授予主机编辑权限。'), { status: 403 });
+      const { edit } = web?.access ?? {};
+      if (web && !edit) throw Object.assign(new Error('未授予主机编辑权限。'), { status: 403 });
       return store.move(value, host => web ? visibleProfile(host, web.access) : !host.provider || !!profiles()[host.mode]?.active,
         web?.ensureCurrent, !web);
     }

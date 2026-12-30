@@ -53,10 +53,14 @@ export default defineConfig({
   build: { target: 'es2022', manifest: true, rolldownOptions: {
     input: { app: 'index.html', portal: 'portal.html', transfer: 'transfer.html', desktopMessage: 'desktop-message.html' },
     output: {
-      // This dependency's default basename is "index.es". Give it a stable
-      // stem without relaxing the shared desktop and server asset policy.
-      chunkFileNames: chunk => chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/border-beam/dist/index.es.js')
-        ? 'assets/border-beam-[hash].js' : 'assets/[name]-[hash].js',
+      // Give dependencies with dotted entry names stable stems without
+      // relaxing the shared desktop and server asset policy.
+      chunkFileNames: chunk => {
+        const source = chunk.facadeModuleId?.replaceAll('\\', '/');
+        if (source?.endsWith('/border-beam/dist/index.es.js')) return 'assets/border-beam-[hash].js';
+        if (source?.endsWith('/@zip.js/zip.js/index.js')) return 'assets/zip-reader-[hash].js';
+        return 'assets/[name]-[hash].js';
+      },
     },
   } },
 });

@@ -780,7 +780,7 @@ export default function NginxDeploy({
                       允许访客部署到此目录
                     </button>
                   )}
-                  {[...scan.grants, ...scan.revoked].map((g) => (
+                  {scan.grants.concat(scan.revoked).map((g) => (
                     <div key={g} className="ngd-row">
                       <code>
                         {g}

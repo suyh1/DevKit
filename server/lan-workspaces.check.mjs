@@ -981,7 +981,7 @@ test('host layout updates are atomic, independent of connections and stable acro
   const web = { token: 'test', access: { edit: false }, ensureCurrent() {} };
   await assert.rejects(lan.hostRequest('move-host', move, null, web), { status: 403 });
   assert.equal(lan.sharedHosts({}, web.access)[0].layoutRevision, undefined);
-  web.access.edit = true;
+  web.access = { edit: true };
   const changes = { id: b.id, pinned: false, layoutRevision: final[0].layoutRevision };
   let calls = 0;
   await assert.rejects(lan.hostRequest('move-host', changes, null, { ...web, ensureCurrent() {
@@ -1049,9 +1049,10 @@ test('host layout edits through the shared endpoint enforce editor rights and re
   const call = (action, payload) => shared.request('lan-hosts', action, payload, { token: 'fixture', settings: { services } });
   assert.ok(reservedSessionAction('move-host'));
   await assert.rejects(call('move-host', {}), { status: 404 });
-  services['lan-hosts'].enabled = true;
+  const hostsPolicy = services['lan-hosts'];
+  hostsPolicy.enabled = true;
   await assert.rejects(call('move-host', {}), { status: 403 });
-  services['lan-hosts'].edit = true;
+  hostsPolicy.edit = true;
   const { hosts } = await call('list');
   assert.deepEqual(hosts.map(h => h.id), ['first', 'last']);
   const move = { id: 'last', anchor: 'first', after: false, layoutRevision: hosts[0].layoutRevision };
@@ -1059,7 +1060,7 @@ test('host layout edits through the shared endpoint enforce editor rights and re
   const changed = await call('move-host', move);
   assert.deepEqual(changed.map(h => [h.id, h.displayRank]), [['first', 1], ['last', 0]]);
   assert.deepEqual((await call('list')).hosts, changed);
-  services['lan-hosts'].edit = false;
+  hostsPolicy.edit = false;
   const viewer = (await call('list')).hosts;
   assert.deepEqual(viewer.map(h => h.displayRank), [1, 0]);
   assert.ok(viewer.every(h => !('user' in h) && !('layoutRevision' in h)));
