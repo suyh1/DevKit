@@ -2,7 +2,6 @@ import { remoteResponse } from './workspace-remote';
 import { fileBase64 as base64 } from './file-base64';
 import './transfer-tasks.css';
 import { TextArea, TextInput } from './TextControl';
-import { fileDigest, uploadIdentity } from './file-digest';
 import ResultPager from './ResultPager';
 import SegmentedControl from './SegmentedControl';
 import { useState, useRef, useImperativeHandle, useCallback, useEffect, type Ref, type ReactNode } from 'react';
@@ -244,6 +243,9 @@ export function QuickTransfer({
             sent++;
             continue;
           }
+          // Receiving and direct transfers do not need the staging digest worker.
+          const { fileDigest, uploadIdentity } = await import('./file-digest');
+          if (cancelled.current) break;
           const digest = await fileDigest(
             file,
             (bytes) => upload.current?.('核对源文件 · ' + sizeOf(bytes), bytes === file.size),
