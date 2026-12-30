@@ -67,7 +67,9 @@
 .jar-config-directory > svg { flex-shrink: 0; color: var(--accent); }
 .jar-config-directory > div { display: grid; gap: 3px; min-width: 0; }
 .jar-config-directory code { color: var(--text); overflow-wrap: anywhere; }
-.jar-config-dialog .pc-field-action select { background: var(--surface); }
+.jar-config-dialog .pc-field-action select { background: var(--surface); min-width: 0; text-overflow: ellipsis; }
+.jar-config-directory > button { flex: none; margin-inline-start: auto; }
+.jar-config-dialog .jar-config-directory code { max-height: 5em; overflow: auto; }
 .jar-configs :is(.jar-help, .jar-error, .change-preview, .preview-note) { margin: 0; }
 .jar-config-editor {
   height: clamp(180px, 43dvh, 460px);

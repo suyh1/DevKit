@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { link, mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -247,4 +247,73 @@ test('a selected running service stays skipped; request receipts cannot be repla
   await manager.releaseSession(options.session);
   assert.deepEqual(await manager.request('guarded-result', payload, options), { reason: 'lost' });
   assert.equal(starts.length, 1);
+});
+
+test('service configuration subdirectories require trusted admin rights and stay within registered paths', async t => {
+  const { directory, instances: [service], manager } = await fixture(t, 1);
+  const id = service.id, name = 'conf/prod/api.yaml';
+  await mkdir(path.join(directory, 'conf/prod'), { recursive: true });
+  for (const ignored of ['.ssh', 'secrets', 'node_modules', '.git']) await mkdir(path.join(directory, ignored));
+  await writeFile(path.join(directory, 'api.yaml'), 'same-name');
+  await writeFile(path.join(directory, name), 'app: test');
+  const session = { session: 'old-client', allowEdit: true };
+  const admin = { ...session, remoteAdmin: true };
+  const get = (action, data, access) => manager.request('config-' + action, { id, ...data }, access);
+  const list = await get('list', { remoteAdmin: true }, session);
+  assert.deepEqual(list.files, ['api.yaml']);
+  assert.equal(list.folders, undefined);
+  assert.deepEqual((await get('list', {})).folders, ['conf']);
+  const forward = (caller, limit) => managedRequest(manager, 'jar', 'config-read',
+    { id, name, scope: 'local', scopeAccess: limit, remoteAdmin: true }, caller, 'shared');
+  const editor = { edit: true };
+  const elevated = { ...editor, remoteAdmin: true };
+  await assert.rejects(forward(editor, elevated), { status: 403 });
+  await assert.rejects(forward(elevated, editor), { status: 403 });
+  assert.equal((await forward(elevated, elevated)).content, 'app: test');
+  assert.deepEqual((await get('list', { subdirectory: 'conf' }, admin)).folders, ['prod']);
+  assert.deepEqual((await get('list', { subdirectory: 'conf/prod' }, admin)).files, ['api.yaml']);
+  await assert.rejects(get('list', {}, { ...admin, allowEdit: false }), /编辑权限/);
+  for (const action of ['list','read','save','backup']) {
+    const data = action === 'list' ? { subdirectory: 'conf' } : { name };
+    await assert.rejects(get(action, { ...data, remoteAdmin: true }, session), { status: 403 });
+  }
+  for (const subdirectory of ['..', 'conf/../jar', '.ssh', 'secrets', 'jar', '/tmp', 'a//b', 'conf\\prod', 'D:/conf', 'a/'.repeat(8)+'b']) {
+    await assert.rejects(get('list', { subdirectory }, admin), /范围/);
+  }
+  await assert.rejects(get('read', { name: 'conf/../api.yaml' }, admin), /范围/);
+  await assert.rejects(get('save', { name: 'api.yaml', subdirectory: 'conf' }, admin), /工作目录/);
+  await link(path.join(directory, name), path.join(directory, 'conf', 'linked.yaml'));
+  await assert.rejects(get('read', { name }, admin), /链接/);
+  await rm(path.join(directory, 'conf', 'linked.yaml'));
+  await symlink(path.join(directory, 'conf'), path.join(directory, 'alias'), 'junction');
+  assert.deepEqual((await get('list', {}, admin)).folders, ['conf']);
+  await assert.rejects(get('read', { name: 'alias/prod/api.yaml' }, admin), /链接/);
+  assert.equal((await get('read', { name: 'api.yaml' }, session)).content, 'same-name');
+});
+
+test('nested service config saves bind identity, isolate backups, and reject conflicts and revoked writes', async t => {
+  const { directory, instances: [{ id }], manager } = await fixture(t, 1);
+  const name = 'conf/app.yml', file = path.join(directory, name);
+  const rights = { session: 'session', allowEdit: true, remoteAdmin: true };
+  const get = (action, data = {}, options = rights) => manager.request('config-' + action, { id, name, ...data }, options);
+  await mkdir(path.dirname(file));
+  await writeFile(file,'first');
+  await writeFile(path.join(directory,'app.yml'),'top');
+  const { hash } = await get('read');
+  await assert.rejects(get('save', { hash, content: 'revoked' }, { ...rights, ensureCurrent() { throw Error('expired'); } }), /expired/);
+  assert.equal(await get('backup'), null);
+  const [saved, stale] = await Promise.allSettled([get('save', { hash, content: 'next' }), get('save', { hash, content: 'old' })]);
+  assert.equal(saved.status,'fulfilled', saved.reason?.stack);
+  assert.equal(stale.status,'rejected');
+  assert.equal((await get('backup')).content,'first');
+  assert.equal(await get('backup', { name: 'app.yml' }), null);
+  assert.equal(await readFile(file,'utf8'),'next');
+  await get('save', { hash: saved.value.hash, content: 'final' });
+  const latest = await get('read');
+  await rename(path.dirname(file), path.join(directory, 'previous'));
+  await mkdir(path.dirname(file));
+  await writeFile(file,latest.content);
+  await assert.rejects(get('save', { hash: latest.hash, content: 'stale' }), /修改/);
+  assert.equal(await readFile(file,'utf8'),'final');
+  assert.equal(await readFile(path.join(directory,'app.yml'),'utf8'),'top');
 });

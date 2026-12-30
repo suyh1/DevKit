@@ -85,7 +85,7 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
             fail(404,'连接插件未启用。');
           ensureCurrentSession();
           return pluginServices.protocol(extension.slot,'shared',action,payload,{
-            coordinator,access,file,token,sessionStream,manage,ensureCurrentSession,
+            coordinator,access,file,token,sessionStream,manage,ensureCurrentSession, remoteAdmin: settings.remoteAdmin === true,
           });
         }
         return manage(token, async session => {
@@ -134,7 +134,7 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
       }
       if (module === 'jar' || module === 'nginx') {
         const label = module === 'jar' ? '后端' : 'Nginx';
-        const access = services[module];
+        const access = { ...services[module], remoteAdmin: settings.remoteAdmin === true };
         if (!access.enabled) fail(404, `未开放 ${label} 共享。`);
         const readsLogs = action === 'log-tail' || action === 'console-read';
         if (readsLogs && !(services.logs.enabled && services.logs[module])) fail(403, `未授予 ${label} 日志读取权限。`);

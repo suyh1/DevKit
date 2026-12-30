@@ -1,8 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ConfirmationProvider } from './Confirmation';
-import { ShareRoots } from './FileShares';
+import { PublishedFileShares, ShareRoots } from './FileShares';
+import { setRemoteAccess } from './workspace-remote';
+import { emptySharingServices } from '../shared/sharing.mjs';
 import { QuickTransfer } from './QuickTransfer';
+
+vi.mock('./workspace-links', async importOriginal => ({
+  ...await importOriginal<typeof import('./workspace-links')>(),
+  useWorkspaceResource: () => undefined,
+}));
 
 vi.mock('./collab-api', async importOriginal => ({
   ...await importOriginal<typeof import('./collab-api')>(),
@@ -15,6 +22,20 @@ vi.mock('./collab-api', async importOriginal => ({
 }));
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('文件共享管理面板要求明确授权，不从旧角色或文件传输权限推断', () => {
+  const view = () => renderToStaticMarkup(<ConfirmationProvider><PublishedFileShares active /></ConfirmationProvider>);
+  const services = emptySharingServices();
+  try {
+    services['file-shares'].enabled = true;
+    setRemoteAccess({ role: 'owner', services });
+    expect(view()).not.toContain('管理共享主机上的文件');
+    setRemoteAccess({ role: 'editor', services, remoteAdmin: true });
+    expect(view()).toContain('管理共享主机上的文件');
+    services['file-shares'].enabled = false;
+    expect(view()).not.toContain('管理共享主机上的文件');
+  } finally { setRemoteAccess(null); }
+});
 
 it('共享目录默认仅展示公开名称，桌面管理员可原地查看路径', () => {
   const roots = [{ directory: true, label: '合同', path: '/private/contracts' }];

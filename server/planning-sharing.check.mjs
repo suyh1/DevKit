@@ -8,9 +8,12 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp, readFile, realpath, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createFileShares } from './file-shares.mjs';
+import { hostDisk } from './host-disk.mjs';
+import { Readable, Writable } from 'node:stream';
+import { browseFileShare, sharedSource } from './file-share-browser.mjs';
 
-async function fixture(work) {
-  const temp = await realpath(tmpdir());
+async function fixture(work, parent = tmpdir()) {
+  const temp = await realpath(parent);
   const root = await mkdtemp(path.join(temp, 'devkit-planning-sharing-'));
   try { await work(root); }
   finally {
@@ -317,3 +320,173 @@ test('directory browsing reuses compact listings independently of ZIP limits and
     await shares.close();
   }
 }));
+
+async function diskFixture(run) {
+  return fixture(async root => {
+    const directory = path.join(root, 'configs'), files = path.join(root, 'site');
+    await mkdir(directory);
+    await mkdir(files);
+    const shares = await createFileShares(directory);
+    const events = [];
+    const call = (operation, data, extra = {}) => hostDisk({
+      section: operation.startsWith('manage-') ? 'file-shares' : 'lan-hosts', operation, directory,
+      services: { 'lan-hosts': { enabled: true, terminal: true, files: true }, 'file-shares': { enabled: true } },
+      signal: new AbortController().signal, remoteAdmin: true, ensureCurrentSession() {},
+      read: () => ({ id: 'file-session', ...data }), shares: () => shares, audit: result => events.push(result),
+      request(action, payload) {
+        assert.equal(action, 'file-status');
+        assert.equal(payload.id, 'file-session');
+        assert.equal(payload.requireFileWorkbench, true);
+        return { closed: false };
+      },
+      ...extra,
+    });
+    await run({ root, directory, files, call, shares, events });
+  // Windows and macOS put tmpdir under protected AppData and /private/var.
+  }, ['win32', 'darwin'].includes(process.platform) ? process.cwd() : tmpdir());
+}
+
+test('共享主机磁盘仅接受显式完整管理和对应栏目权限，拒绝失效会话、越权、链接和系统路径', async () => {
+  await diskFixture(async ({ root, files, directory, call, events }) => {
+    for (const operation of ['host-list', 'host-upload', 'manage-get', 'manage-save']) {
+      for (const remoteAdmin of [false, undefined, 'true']) {
+        await assert.rejects(call(operation, {}, { remoteAdmin, read: () => assert.fail() }), { status: 403 });
+      }
+    }
+    assert.deepEqual([...new Set(events)], ['denied']);
+    for (const permission of ['enabled', 'terminal', 'files']) {
+      await assert.rejects(call('host-list', { path: files }, {
+        services: { 'lan-hosts': { enabled: true, terminal: true, files: true, [permission]: false } },
+      }), { status: 403 });
+    }
+    await assert.rejects(call('manage-get', {}, { services: {} }), { status: 403 });
+    await assert.rejects(call('host-list', { path: files }, { request: () => ({ closed: true }) }), { status: 410 });
+    await assert.rejects(call('host-list', { path: files }, { request: () => { throw Object.assign(Error(), { status: 404 }); } }), { status: 404 });
+    await writeFile(path.join(directory, 'password'), 'private');
+    await fs.link(path.join(directory, 'password'), path.join(files, 'hard'));
+    await symlink(directory, path.join(files, 'link'), 'junction');
+    await writeFile(path.join(files, 'readable'), 'content');
+    const result = await call('host-list', { path: files });
+    assert.equal(result.hidden, 2);
+    assert.deepEqual(result.entries.map(item => item.name), ['readable']);
+    for (const target of [directory, path.join(files, 'link'), path.join(files, 'hard'),
+      process.platform === 'win32' ? 'C:\\Windows' : '/etc']) {
+      await assert.rejects(call('host-list', { path: target }), { status: 403 });
+    }
+    await assert.rejects(call('host-list', { path: files + '/../configs' }), { status: 400 });
+    await assert.rejects(call('host-remove', { path: root, name: 'site', confirmed: true }), { status: 403 });
+    assert.equal(await readFile(path.join(files, 'readable'), 'utf8'), 'content');
+    assert.equal(await readFile(path.join(directory, 'password'), 'utf8'), 'private');
+    await assert.rejects(call('host-mkdir', { path: files, name: '../bad' }), { status: 400 });
+    const folder = await call('host-mkdir', { path: files, name: 'folder' });
+    await call('host-rename', { path: files, name: 'folder', newName: 'new', confirmed: true });
+    assert.equal(folder, path.join(files, 'folder'));
+    await assert.rejects(call('host-remove', { path: files, name: 'new' }), { status: 400 });
+    await call('host-remove', { path: files, name: 'new', confirmed: true });
+    assert.equal(events.at(-1), 'ok');
+  });
+});
+
+test('共享主机磁盘的硬链接不在列表和 ZIP 中出现，其他文件仍可正常下载', async () => {
+  await diskFixture(async ({ files, directory }) => {
+    const base = '/demo/';
+    const request = { method: 'GET' };
+    const share = { name: '示例', roots: [{ path: files, directory: true, label: 'site' }], signal: new AbortController().signal };
+    await writeFile(path.join(files, 'normal.txt'), 'normal');
+    await writeFile(path.join(directory, 'secret'), 'private');
+    async function read(relative) {
+      const chunks = [];
+      const response = new Writable({ emitClose: false, write(chunk, _, done) { chunks.push(chunk); done(); } });
+      response.setHeader = () => {};
+      const url = new URL(base + '0/' + relative, 'http://example.invalid');
+      await browseFileShare(share, { request, response, url, base, protectedRoot: directory });
+      return Buffer.concat(chunks);
+    }
+    await fs.link(path.join(directory, 'secret'), path.join(files, 'hidden.txt'));
+    for (const guarded of [false, true]) {
+      share.guarded = guarded;
+      const listing = (await read('')).toString();
+      assert.match(listing, /normal.txt/);
+      assert.doesNotMatch(listing, /hidden.txt/);
+      await assert.rejects(read('hidden.txt'), { status: 404 });
+      assert.equal((await read('normal.txt')).toString(), 'normal');
+      assert.deepEqual(zipContents(await read('?zip=1')), new Map([['site/', ''], ['site/normal.txt', 'normal']]));
+    }
+  });
+});
+
+test('共享主机磁盘流式传输经过会话校验，覆盖、并发、撤权、失败及中途断开均不损坏已有文件', async () => {
+  await diskFixture(async ({ files, call }) => {
+    const input = { localDirectory: files, localName: 'app.txt', path: '/site', name: 'app.txt', transferId: 'transfer', size: 3 };
+    const destination = path.join(files, input.localName);
+    const download = async (input, extra = {}) => call('host-download', input, {
+      async request(action, payload, file) {
+        if (action === 'file-status') return { closed: false };
+        assert.equal(action, 'file-download');
+        assert.equal(payload.id, 'file-session');
+        assert.equal(file.sharedSource, true);
+        const progress = [];
+        await file.download('ignored', Readable.from([Buffer.from('n'), Buffer.from('ew')]), file.signal, bytes => progress.push(bytes));
+        assert.equal(progress.at(-1), 3);
+        await extra.after?.();
+        return true;
+      },
+      signal: extra.signal ?? new AbortController().signal,
+    });
+    await download(input);
+    assert.equal(await readFile(destination, 'utf8'), 'new');
+    await writeFile(destination, 'old');
+    await assert.rejects(download(input), { status: 409 });
+    input.overwrite = true;
+    const controller = new AbortController();
+    await assert.rejects(download(input, { signal: controller.signal, after: () => controller.abort() }));
+    await assert.rejects(download(input, { after: () => { throw Error('FTP final reply'); } }), /FTP final/);
+    await assert.rejects(download({ ...input, size: 4 }), { status: 412 });
+    assert.equal(await readFile(destination, 'utf8'), 'old');
+    assert.deepEqual(await fs.readdir(files), [input.localName]);
+    await download(input, { after: () => assert.rejects(download(input), { status: 423 }) });
+    await call('host-upload', input, {
+      async request(action, payload, file) {
+        if (action === 'file-status') return { closed: false };
+        assert.equal(action, 'file-upload');
+        assert.equal(payload.path, input.path);
+        assert.equal(file.name, input.name);
+        const chunks = [];
+        for await (const chunk of file.input) chunks.push(chunk);
+        assert.equal(Buffer.concat(chunks).toString(), 'new');
+      },
+    });
+  });
+});
+
+test('共享主机磁盘管理复用原共享配置、预览及修订号，保护原发布范围并只允许本人已核对的路径', async () => {
+  await diskFixture(async ({ root, files, directory, call, shares }) => {
+    const file = path.join(files, 'file.txt');
+    await writeFile(file, 'ok');
+    const browse = await call('manage-browse', { kind: 'file', path: files });
+    assert.deepEqual(browse.entries, [{ directory: false, path: file, name: 'file.txt' }]);
+    const value = { name: '仅保存', paths: [file], port: 8780, lan: false, published: true, enabled: false };
+    const create = { id: undefined, revision: 0, value };
+    await assert.rejects(call('manage-preview', { ...create, value: { ...value, paths: [root] } }), { status: 403 });
+    const { roots } = await call('manage-preview', create);
+    const save = { ...create, confirmed: true, reviewedRoots: roots };
+    await assert.rejects(call('manage-save', create), { status: 400 });
+    await assert.rejects(call('manage-save', { ...save, reviewedRoots: [] }), { status: 409 });
+    const saved = await call('manage-save', save);
+    assert.deepEqual(shares.get(true), { shares: [] });
+    assert.equal(saved.shares[0].published, true);
+    assert.equal(saved.shares[0].running, false);
+    await assert.rejects(call('manage-save', save), { status: 409 });
+    assert.deepEqual(await call('manage-get', {}), saved);
+    // Files added after publication must not bypass the guard via download, ZIP or SFTP.
+    await writeFile(path.join(files, '.env'), 'private');
+    const guarded = { configs: directory, guarded: true };
+    const folder = { path: files, directory: true, label: 'site' };
+    const entries = await sharedSource(folder, '/', guarded, () => {});
+    assert.deepEqual(entries.map(entry => entry.name), ['file.txt']);
+    await assert.rejects(sharedSource(folder, '/.env', guarded, () => {}, () => assert.fail()), { status: 404 });
+    const removed = await call('manage-remove', { id: saved.shares[0].id, revision: saved.revision, confirmed: true });
+    assert.equal(removed.shares.length, 0);
+    assert.equal(await readFile(file, 'utf8'), 'ok');
+  });
+});

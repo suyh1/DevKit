@@ -430,6 +430,7 @@ declare module 'devkit:v1/remote' {
       services?: SharingServices;
       role: "viewer" | "editor" | "owner";
       visitor?: string;
+      remoteAdmin?: boolean;
   };
   export const remoteAccess: () => RemoteAccess | null;
   export function workspaceUrl(page: string, action: string): string;

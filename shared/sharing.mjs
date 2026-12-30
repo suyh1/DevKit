@@ -208,6 +208,7 @@ export function changedVisitors(previous, next) {
   for (const visitor of previous.visitors ?? []) {
     const current = updated.get(visitor.name);
     if (!current || visitor.salt !== current.salt || visitor.hash !== current.hash ||
+        (visitor.remoteAdmin === true) !== (current.remoteAdmin === true) ||
         !sameProjectScope(visitor.projectScope, current.projectScope) ||
         !sameSharingGrants(visitor.services, current.services, previous.providers, next.providers))
       changed.add(visitor.name);

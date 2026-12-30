@@ -43,6 +43,7 @@ type Site = {
 };
 type Scan = {
   owner: boolean;
+  remoteAdmin?: boolean;
   grants: string[];
   revoked: string[];
   revision: string;
@@ -768,7 +769,8 @@ export default function NginxDeploy({
                   )}
                 </div>
               )}
-              {scan?.owner && (
+              {scan?.remoteAdmin && <p className="lan-note">完整远程管理 · 可直接部署到识别的站点，也可选择其他安全的静态目录。不会为普通访客开放此目录。</p>}
+              {scan?.owner && !scan.remoteAdmin && (
                 <details>
                   <summary>管理访客部署授权 · {scan.grants.length} 个目录</summary>
                   {directory && !scan.grants.includes(directory) && (

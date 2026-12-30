@@ -75,6 +75,9 @@ test('managed workspaces intersect each forwarded right and keep Nginx configura
       }
     }
   }
+  const admin = { ...all, remoteAdmin: true, deploy: true };
+  await assert.rejects(managedRequest(manager, 'nginx', 'dist-targets', { scope: 'local' }, admin, 'guest'), { status: 403 });
+  assert.deepEqual(await managedRequest(manager, 'nginx', 'documents', { scope: 'local' }, admin, 'guest'), readOnly);
   const limits = { scope: 'local', scopeAccess: { ...all, control: false } };
   const editor = { ...all, backend: false };
   assert.deepEqual(await managedRequest(manager, 'jar', 'config-save', limits, editor, 'guest'), { ...readOnly, allowEdit: true });
@@ -995,3 +998,30 @@ test('Hosts toggles do not rewrite shared drafts and stale versions cannot repla
   assert.equal(await readFile(hostsPath, 'utf8'), original);
   assert.equal((await ask('preview-hosts-backup')).merged, 'changed externally');
 });
+
+test('full remote management is explicit, tied to a named account and revoked live', async () =>
+  fixture(async ({ host, store, options, call, start }) => {
+    const services = emptySharingServices();
+    services.projects.enabled = true;
+    const regular = await start(services);
+    assert.equal(regular.remoteAdmin, undefined);
+    const visitor = { name: 'operator', services, password: 'test-operator-only', remoteAdmin: true };
+    await host.start({ ...options, password: '', services, visitors: [visitor] });
+    assert.equal(host.status().visitors[0].remoteAdmin, true);
+    assert.equal((await store.settings()).visitors[0].remoteAdmin, true);
+    const login = (body) => call('/api/sharing/login', body, 'POST', '');
+    const anonymous = await login({ password: options.password, remoteAdmin: true });
+    assert.equal((await anonymous.json()).remoteAdmin, undefined);
+    const response = await login({ visitor: visitor.name, password: visitor.password });
+    const cookie = response.headers.get('set-cookie').split(';')[0];
+    const data = await response.json();
+    assert.equal(data.remoteAdmin, true);
+    assert.equal(data.services.nginx.enabled, false);
+    assert.equal((await call('/api/nginx/get', {}, 'POST', cookie)).status, 404);
+    assert.equal((await (await call('/api/sharing/session', undefined, 'GET', cookie)).json()).remoteAdmin, true);
+    await host.start({ ...options, password: '', services, visitors: [{ name: visitor.name, services, remoteAdmin: 'true' }] });
+    assert.equal((await call('/api/projects/state', undefined, 'GET', cookie)).status, 401);
+    const ordinary = await (await login({ visitor: visitor.name, password: visitor.password, remoteAdmin: true })).json();
+    assert.equal(ordinary.remoteAdmin, undefined);
+    assert.notEqual(ordinary.draftIdentity, data.draftIdentity);
+  }));

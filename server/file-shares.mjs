@@ -63,7 +63,7 @@ export async function createFileShares(directory) {
       id: share.id, name: share.name, roots: share.roots.map(({ label, directory }) => ({ label, directory })),
       href: portalBase + share.id + '/',
     })) };
-    return { revision: state.revision, shares: state.shares.map(({ token, ...share }) => ({
+    return { revision: state.revision, shares: state.shares.map(({ token, guarded, ...share }) => ({
       ...share, running: running.has(share.id), error: errors.get(share.id),
       links: running.has(share.id) ? (share.lan ? addresses() : ['127.0.0.1']).map(host => directUrl({ ...share, token }, host)) : [],
     })) };
@@ -113,7 +113,8 @@ export async function createFileShares(directory) {
     try { activate(share, await start(share)); }
     catch (error) { errors.set(share.id, error.message); }
   }
-  async function update(action, input) {
+  async function update(action, input, authorize) {
+    authorize?.();
     if (input?.revision !== state.revision) fail(409, '文件共享配置已更新，请刷新后重新操作。');
     const previous = state.shares.find(item => item.id === input.id);
     const preparing = action === 'preview';
@@ -121,6 +122,10 @@ export async function createFileShares(directory) {
     if (!previous && state.shares.length >= maxShares) fail(400, `最多可以配置 ${maxShares} 个文件共享。`);
     const share = (preparing || action === 'save') ? await normalize(input.value, previous)
       : action === 'toggle' ? { ...previous, enabled: input.enabled === true } : null;
+    authorize?.();
+    // Keep the extra descendant checks across restarts and subsequent title edits.
+    if (share && ((authorize && (action !== 'toggle' || share.enabled)) ||
+        (previous?.guarded && previous.token === share.token))) share.guarded = true;
     const current = running.get(previous?.id);
     if (preparing) {
       const old = previous?.roots || [];
@@ -147,11 +152,13 @@ export async function createFileShares(directory) {
       await closeListener(current.server);
     }
     try {
+      authorize?.();
       if (share?.enabled) listener = reuse ? current.server : await start(share);
       const shares = previous
         ? state.shares.flatMap(item => item !== previous ? [item] : share ? [share] : [])
         : [...state.shares, share];
       const next = { ...state, revision: state.revision + 1, shares };
+      authorize?.();
       await atomicFile(filename, JSON.stringify(next, null, 2));
       state = next;
     } catch (error) {
@@ -165,7 +172,7 @@ export async function createFileShares(directory) {
       }
       throw error;
     }
-    if (reuse && previous.token === share.token && previous.published === share.published) {
+    if (reuse && previous.token === share.token && previous.published === share.published && previous.guarded === share.guarded) {
       // Only the title changed. Keep active transfers and the existing published root identities.
       current.share = share;
       return get(false);
@@ -195,15 +202,16 @@ export async function createFileShares(directory) {
           if (abort.signal.aborted) fail(409, '共享已变更，请刷新共享目录。');
         };
         check();
-        return sharedSource(share.roots[index], relative, protectedRoot, check,
+        const scope = share.guarded ? { configs: protectedRoot, guarded: true } : protectedRoot;
+        return sharedSource(share.roots[index], relative, scope, check,
           consume && (file => consume(file, abort.signal)));
       }
       fail(404, '共享已停止或变更，请刷新共享目录。');
     },
-    request(action, input) {
+    request(action, input, authorize) {
       if (action === 'get') return get(false);
       if (!['save', 'toggle', 'remove', 'preview'].includes(action)) fail(404, '文件共享操作不存在。');
-      const result = queue.then(() => update(action, input));
+      const result = queue.then(() => update(action, input, authorize));
       queue = result.catch(() => {});
       return result;
     },

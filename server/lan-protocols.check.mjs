@@ -145,6 +145,9 @@ test('shared file workbenches require grants and session ownership and cannot ac
   await assert.rejects(request('file-open', host, undefined, { ...web, access: { terminal: true } }), { status: 403 });
   const { id, workbench } = await request('file-open', host, undefined, web);
   assert.deepEqual(workbench, { preview: false });
+  const disk = { id, requireFileWorkbench: true };
+  assert.equal((await request('file-status', disk, undefined, web)).closed, false);
+  await assert.rejects(request('file-status', disk, undefined, { ...web, token: 'other' }), { status: 404 });
   const target = { id, path: '/', name: 'sample.txt' };
   await assert.rejects(request('file-remove', target, undefined, { ...web, token: 'other' }), { status: 404 });
   await assert.rejects(request('local-list', { id, path: localDirectory }, undefined, web));
@@ -163,6 +166,8 @@ test('legacy file drivers retain the basic panel without workbench operations or
   const { request, host, localDirectory } = await fileWorkspace(t, false);
   const opened = await request('file-open', host);
   assert.equal(opened.workbench, undefined);
+  assert.equal((await request('file-status', { id: opened.id })).closed, false);
+  await assert.rejects(request('file-status', { id: opened.id, requireFileWorkbench: true }), { status: 403 });
   const target = { id: opened.id, path: '/', name: 'sample.txt', localDirectory, localName: 'sample.txt' };
   assert.deepEqual(await request('file-list', target), { directory: '/', entries: [] });
   await writeFile(path.join(localDirectory, 'sample.txt'), 'round trip');

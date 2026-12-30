@@ -17,6 +17,9 @@ describe('visitor form validation', () => {
     const saved = { ...existing, projectScope: { version: 1, mode: 'selected', allow: ['env:project'] } as ProjectScope };
     expect(sameVisitor(saved, structuredClone(saved))).toBe(true);
     expect(sameVisitor(saved, undefined)).toBe(false);
+    const admin = { ...saved, remoteAdmin: true };
+    expect(sameVisitor(saved, admin)).toBe(false);
+    expect(copyVisitorAccess(admin, admin.services, []).remoteAdmin).toBeUndefined();
     expect(sameVisitor(saved, { ...saved, password: 'new-password' })).toBe(false);
     expect(sameVisitor(saved, { ...saved, hasPassword: false })).toBe(false);
     expect(sameVisitor(saved, { ...saved, projectScope: { version: 1, mode: 'selected', allow: [] } })).toBe(false);

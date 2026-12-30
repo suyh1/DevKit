@@ -143,7 +143,7 @@ const loaders: Loaders = {
           const access = services?.[page as keyof typeof services];
           return access?.enabled ? [[local, { ...access }]] : [];
         });
-        return { visitor, role, services: services && Object.fromEntries(allowed) };
+        return { visitor, role, ...(current.remoteAdmin && { remoteAdmin: true }), services: services && Object.fromEntries(allowed) };
       },
     };
   },

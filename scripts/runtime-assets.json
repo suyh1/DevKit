@@ -37,6 +37,7 @@
     "server/direct-transfer.mjs",
     "server/file-share-browser.mjs",
     "server/file-shares.mjs",
+    "server/host-disk.mjs",
     "server/http-client.mjs",
     "server/http-listener.mjs",
     "server/jar-autostart.mjs",

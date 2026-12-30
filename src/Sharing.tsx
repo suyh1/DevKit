@@ -45,7 +45,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
   {
     id: 'file-shares',
     name: '本机文件共享管理',
-    description: '浏览和下载主机已发布的共享。获准使用 SFTP 时也可从共享上传到目标',
+    description: '普通访客可下载已发布的文件，完整远程管理员可创建、修改和停止共享。',
     permissions: [],
   },
   {
@@ -61,7 +61,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     permissions: [
       builtinEdit("编辑配置与实例", "允许填写主机路径、创建和保存文件、维护实例"),
       { key: "control", label: "运行管理", detail: "允许主机程序检测、配置检查、启动、停止和重载" },
-      { key: "deploy", label: "部署前端", detail: "还需编辑和运行管理权限。仅可在目标机所有者批准的站点目录中发布与回滚静态文件，需 HTTPS。" },
+      { key: "deploy", label: "部署前端", detail: "还需编辑和运行管理权限。需 HTTPS。普通访客限已授权站点，完整远程管理员可直接选择安全的静态目录。" },
     ],
   },
   {
@@ -111,7 +111,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
       builtinEdit('管理主机档案', '添加、编辑、移除、置顶、排序和导入主机。置顶和排序对可见该主机的用户生效。可提交连接凭据，已保存的凭据留在共享主机。'),
       { key: 'diagnose', label: '测试与诊断连接', detail: '验证目标地址、端口和已保存的登录。确认或重置 SSH 指纹还需管理主机档案权限。' },
       { key:'terminal',label:'使用 '+supported('terminal','SSH')+' 终端',detail:'打开已登记的终端会话。SSH 目标需先确认指纹。' },
-      { key:'files',label:supported('files','SFTP')+' 文件',detail:'配合终端权限浏览、上传和下载远程文件。' },
+      { key:'files',label:supported('files','SFTP')+' 文件',detail:'配合终端权限浏览和传输远程文件。完整远程管理员还可直接管理共享主机磁盘。' },
       { key: 'discover', label: '发现主机', detail: '从共享主机选定的网卡检测直连网段。' },
       { key: 'wake', label: '网络唤醒', detail: '从共享主机唤醒配置了 MAC 地址的设备。' },
       ...Object.values(protocolGrants ?? {}).map(grant => ({ ...grant, extension:true })),

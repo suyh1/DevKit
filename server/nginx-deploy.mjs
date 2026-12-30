@@ -699,7 +699,11 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
     await checkDirectory(vault, true, true);
     const state = await load(id);
     options.ensureCurrent?.();
-    if (action === 'dist-targets') return snapshot(state, instance, scan, owner);
+    if (action === 'dist-targets') {
+      const result = await snapshot(state, instance, scan, owner);
+      if (options.remoteAdmin) result.remoteAdmin = true;
+      return result;
+    }
     if (action === 'dist-revoke') {
       if (!state.grants.some((grant) => grant.site === input.directory)) throw Error('未找到该目录的部署授权。');
       state.grants = state.grants.filter((g) => g.site !== input.directory);

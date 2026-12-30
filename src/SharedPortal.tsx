@@ -432,7 +432,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     const sameScope = !!session?.authenticated && normalized.authenticated &&
       (session.visitor || '') === (normalized.visitor || '') && session.projectScopeId === normalized.projectScopeId &&
       session.draftIdentity === normalized.draftIdentity &&
-      session.role === normalized.role && sameSharingGrants(session.services, normalized.services);
+      session.remoteAdmin === normalized.remoteAdmin && session.role === normalized.role && sameSharingGrants(session.services, normalized.services);
     if (session?.authenticated && !sameScope) {
       setGuideOpen(false);
       setAboutOpen(false);
@@ -585,7 +585,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     : declaration ? [declaration.readLabel,...declaration.permissions.filter(p=>active[p.key]===true).map(p=>p.label)].join(' · ') : [
         canEditSection(active)
           ? "可编辑"
-          : ({ projects:'项目只读','file-shares':'可下载',transfer:'可复制和下载',nginx:'配置只读',http:'接口定义只读',jar:'实例设置只读',monitor:'监控只读',logs:'日志只读','lan-hosts':'主机清单只读','net-diag':'网络诊断只读' } as Partial<Record<Page,string>>)[
+          : ({ projects:'项目只读','file-shares':session?.remoteAdmin ? '可管理' : '可下载',transfer:'可复制和下载',nginx:'配置只读',http:'接口定义只读',jar:'实例设置只读',monitor:'监控只读',logs:'日志只读','lan-hosts':'主机清单只读','net-diag':'网络诊断只读' } as Partial<Record<Page,string>>)[
               page
             ],
         page === "nginx" && canControl ? "可管理运行" : "",
@@ -653,7 +653,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
         </div>
         {session?.authenticated && <div className="portal-identity">
           <span title={location.host}><Server size={15} aria-hidden/><bdi>{location.host}</bdi></span>
-          <span title={session.visitor || "共享口令访客"}><UserRound size={15} aria-hidden/><bdi>{session.visitor || "共享口令访客"}</bdi></span>
+          <span title={session.visitor || "共享口令访客"}><UserRound size={15} aria-hidden/><bdi>{session.visitor || "共享口令访客"}</bdi>{session.remoteAdmin && <strong> · 完整远程管理</strong>}</span>
         </div>}
         <div className="portal-account">
           {session?.authenticated && <ConfigStorage key={workspaceEpoch} portal canDownload={services.projects.configBackup === true} />}
@@ -741,7 +741,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
               <p>{summary}。{declaration ? declaration.portalDescription ?? declaration.description : ({
                 projects: session.projectScopeId ? '只显示主机分配的项目，可从当前浏览器打开和导出可见入口。' : '从当前浏览器打开入口，检测由共享主机发起。',
                 transfer: '文件、文字和链接经共享收件箱传送，受保护内容需输入取件密码。',
-                'file-shares': '从共享主机下载已发布的文件。',
+                'file-shares': session.remoteAdmin ? '可维护共享主机上的文件共享和发布范围。' : '从共享主机下载已发布的文件。',
                 'lan-hosts': '连接由共享主机发起，目标地址见各连接。',
                 logs: '只读追踪来源，导出能力由主机授权。',
                 monitor: '共享主机执行定时检测。',

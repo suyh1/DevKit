@@ -56,7 +56,8 @@ export type Sharing = {
   directory: string;
 };
 export type ProjectScope = { version: 1; mode: 'inherit' | 'closed' } | { version: 1; mode: 'selected'; allow: string[] };
-export type SharingVisitor = { name: string; services: SharingServices; password?: string; hasPassword?: boolean; projectScope?: ProjectScope };
+export const hasRemoteAdmin = () => remoteAccess()?.remoteAdmin === true;
+export type SharingVisitor = { remoteAdmin?: boolean; name: string; services: SharingServices; password?: string; hasPassword?: boolean; projectScope?: ProjectScope };
 export type SharingAudit = { at: string; visitor: string; action: string; outcome: string; sourceAddress?: string };
 export type ConfigPluginSnapshot = {
   pluginInventory?: PluginBackupRecord[];
@@ -82,6 +83,7 @@ export type Session = {
   nginxControl?: boolean;
   authenticated: boolean;
   visitor?: string;
+  remoteAdmin?: boolean;
   draftIdentity?: string;
   projectScopeId?: string;
   role: "owner" | "editor" | "viewer";

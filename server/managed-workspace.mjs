@@ -21,23 +21,25 @@ const actions = {
     control: ['command', 'detect', 'reload-restored'],
   },
 };
-export const fullAccess = Object.freeze({ edit: true, control: true, backend: true, deploy: true, deployOwner: true });
+export const fullAccess = Object.freeze({ edit: true, control: true, backend: true, deploy: true, deployOwner: true, remoteAdmin: true });
 
 // Project only known managed-workspace rights. Forwarded limits can only
 // restrict the caller, and missing or non-boolean fields never confer a right.
-export function workspaceRights({ edit, control, backend, deploy, deployOwner }, limit = fullAccess) {
+export function workspaceRights({ edit, control, backend, deploy, deployOwner, remoteAdmin }, limit = fullAccess) {
   return {
     edit: edit === true && limit?.edit === true,
     control: control === true && limit?.control === true,
     backend: backend === true && limit?.backend === true,
     ...(deploy === true && limit?.deploy === true && { deploy: true }),
+    ...(remoteAdmin === true && limit?.remoteAdmin === true && { remoteAdmin: true }),
     ...(deployOwner === true && limit?.deployOwner === true && { deployOwner: true }),
   };
 }
 
-export function authorizeWorkspace(module, action, { edit, control, deploy, deployOwner }) {
+export function authorizeWorkspace(module, action, { edit, control, deploy, deployOwner, remoteAdmin }) {
   if (module === 'nginx' && typeof action === 'string' && action.startsWith('dist-')) {
-    const admin = ['dist-grant','dist-revoke','dist-protect','dist-delete','dist-recover'].includes(action);
+    const ownerOnly = ['dist-grant', 'dist-revoke'].includes(action);
+    const admin = ownerOnly || (remoteAdmin !== true && ['dist-protect','dist-delete','dist-recover'].includes(action));
     if (deploy === true && edit === true && control === true && (!admin || deployOwner === true)) return;
     throw Object.assign(Error(admin ? '仅目标机所有者可管理部署授权与备份。' : '部署前端需要编辑、运行管理和前端部署权限。'), { status: 403 });
   }
@@ -72,11 +74,12 @@ async function browse({ directory = '', kind }) {
 }
 
 export async function managedRequest(manager, module, action, payload, access = fullAccess, session, ensureCurrent) {
-  const rights = workspaceRights(access, payload?.scope === 'local' ? payload.scopeAccess : undefined);
+  const rights = workspaceRights(access, payload?.scope === 'local' ? payload.scopeAccess ?? {} : undefined);
   authorizeWorkspace(module, action, rights);
   if (action === 'browse') return browse(payload);
   if (module === 'nginx' && action.startsWith('dist-'))
-    return manager.request(action, payload, { session, ensureCurrent, allowDeploy: true, deployOwner: rights.deployOwner === true });
+    return manager.request(action, payload, { session, ensureCurrent, allowDeploy: true, deployOwner: rights.deployOwner === true || rights.remoteAdmin === true,
+      remoteAdmin: rights.remoteAdmin === true && rights.deployOwner !== true });
   const { edit, control, backend } = rights;
-  return manager.request(action, payload, { session, ...(ensureCurrent && { ensureCurrent }), allowBackend: backend, allowEdit: edit, allowControl: control, allowExecution: control });
+  return manager.request(action, payload, { session, ...(ensureCurrent && { ensureCurrent }), ...(rights.remoteAdmin === true && { remoteAdmin: true }), allowBackend: backend, allowEdit: edit, allowControl: control, allowExecution: control });
 }

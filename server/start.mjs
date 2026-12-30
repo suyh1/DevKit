@@ -12,6 +12,8 @@ import { createApiWorkspace } from './api-workspace.mjs';
 import { createJarManager } from './jar-manager.mjs';
 import { createMonitorManager } from './monitor-manager.mjs';
 import { createLogCenter } from './log-center.mjs';
+import { visitorName } from '../shared/sharing.mjs';
+import { passwordRecord } from './sharing-visitors.mjs';
 import { sharingFromEnvironment } from './sharing-environment.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { createCollabStore } from './collab-store.mjs';
@@ -154,6 +156,13 @@ async function closeWorkspaces() {
 try {
   const saved = await store.settings();
   const services = sharingFromEnvironment(process.env, saved, managers.pluginServices.declarations());
+  const adminName = process.env.DEVKIT_REMOTE_ADMIN_NAME;
+  const adminPassword = process.env.DEVKIT_REMOTE_ADMIN_PASSWORD;
+  delete process.env.DEVKIT_REMOTE_ADMIN_PASSWORD;
+  if (adminName !== undefined || adminPassword !== undefined) {
+    if (!visitorName(adminName) || !adminPassword) throw Error('请同时配置有效的远程管理员名称与独立口令。');
+    managers.runtimeAdministrator = { name: visitorName(adminName), remoteAdmin: true, ...await passwordRecord(adminPassword) };
+  }
   const publishWorkspaces = Object.values(services).some(service => service.enabled);
   // Only services with independent listeners or background work need to
   // start without a request. Configuration errors stay local to each loader.

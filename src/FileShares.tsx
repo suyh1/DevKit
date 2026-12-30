@@ -11,7 +11,7 @@ import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } fr
 import { ArrowUpRight, Folder, FolderOpen, Plus, RefreshCw, Search } from 'lucide-react';
 import { useConfirmation } from './Confirmation';
 import { WorkspaceShortcuts } from './related-workspaces';
-import { fileShareRequest, publishedShares } from './planning-share-api';
+import { fileShareRequest, managesHostShares, publishedShares } from './planning-share-api';
 import type { FileShare, FileShareState, PublishedShare } from './planning-share-api';
 import { copyText } from './motion-primitives';
 import { missingResourceLink, useWorkspaceResource } from './workspace-links';
@@ -63,6 +63,10 @@ function ShareSearch({ query, change, guest }: { guest?: boolean; query: string;
 }
 
 export function PublishedFileShares({ active }: { active: boolean }) {
+  return managesHostShares() ? <FileShares active={active} /> : <GuestFileShares active={active} />;
+}
+
+function GuestFileShares({ active }: { active: boolean }) {
   const [shares, setShares] = useState<PublishedShare[] | null>(null),
     [selected, setSelected] = useState(''),
     [query, setQuery] = useState('');
@@ -198,6 +202,7 @@ export function PublishedFileShares({ active }: { active: boolean }) {
 }
 
 export default function FileShares({ active }: { active: boolean }) {
+  const remote = managesHostShares();
   const host = useVerifiedSharingStatus();
   const [state, setState] = useState<FileShareState | null>(null),
     [editor, setEditor] = useState<EditShare | null>(null);
@@ -303,7 +308,7 @@ export default function FileShares({ active }: { active: boolean }) {
               saved.running ? '已启动' : saved.error || '已保存，未启动',
               scopeLabel(saved.roots),
               saved.running ? (saved.links.some((link) => !localLink(link)) ? '局域网可直连' : '仅本机直连') : '',
-              visitorAvailability(saved, host),
+              remote && saved.published && saved.running ? '获准访客可下载' : visitorAvailability(saved, host),
             ]
               .filter(Boolean)
               .join(' · ');
@@ -399,6 +404,7 @@ export default function FileShares({ active }: { active: boolean }) {
   return (
     <section ref={manager} className="planning-workspace pl-files-workspace fs-manager">
       <h1 className="sr-only">本机文件共享管理</h1>
+      {remote && <p className="pl-message">管理共享主机上的文件和访问权限。「仅本机」指共享主机，直连链接不需要登录工作台。</p>}
       {error && (
         <p className="pl-message pc-error" role="alert">
           {error} {!state && reload}
@@ -507,6 +513,18 @@ export default function FileShares({ active }: { active: boolean }) {
                     void fileShareRequest('open', { id: item.id }).catch((failure) => setError(failure.message)),
                   toggle: async (item) => {
                     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                    if (remote && !item.running && !(await confirm({
+                      title: '在共享主机上启动共享？',
+                      context: item.name + ' · 端口 ' + item.port,
+                      detail: <>
+                        <p>{item.lan ? '持有完整链接的局域网用户可直接下载。' : '仅共享主机可直连。'}
+                          {item.published ? '获准访客还可以通过工作台下载。' : '不发布到访客工作台。'}</p>
+                        <div className="disclosure-scroll" style={{ overflowWrap: 'anywhere' }}>
+                          {item.roots.map(root => <p key={root.path}>{root.path}</p>)}
+                        </div>
+                      </>,
+                      confirm: '启动共享',
+                    }))) return;
                     if (
                       item.running &&
                       !(await confirm({

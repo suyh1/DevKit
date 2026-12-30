@@ -22,14 +22,20 @@ const samePath = (a, b) => path.relative(a, b) === '';
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const safeName = name => name && name !== '.' && name !== '..' && !/[\\/:*?"<>|\x00-\x1f]/.test(name)
   && !/[ .]$/.test(name) && !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:[ .]|$)/i.test(name);
+export const protectedNames = /^(?:configs|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.git|\.config|\.local|\.netrc|\.npmrc|\.env(?:\..*)?|\.devkit.*|\.bash.*|\.zsh.*|\.profile|\.npm|\.pki|\.password-store|appdata|ntuser\.dat|id_(?:rsa|ed25519|ecdsa)|authorized_keys|.*\.(?:key|pfx|p12|pem))$/i;
 const attachment = name => `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16))}`;
 
 async function inspect(target, protectedRoot) {
-  if (isInside(protectedRoot, target)) throw denied();
+  const configs = protectedRoot.configs ?? protectedRoot;
+  // Re-check every descendant, including files added after a remote publication.
+  if (protectedRoot.guarded && target.split(path.sep).some(part => protectedNames.test(part))) throw denied();
+  if (isInside(configs, target) || /^\.devkit-.*\.part$/i.test(path.basename(target))) throw denied();
   const info = await lstat(target, { bigint: true }).catch(() => { throw denied(); });
+  // A hard link outside configs can otherwise expose the same protected inode.
+  if (info.isFile() && info.nlink !== 1n) throw Object.assign(denied(), { hardLink: true });
   if (!info.isDirectory() && !info.isFile()) throw denied();
   const canonical = await realpath(target).catch(() => { throw denied(); });
-  if (!samePath(target, canonical) || isInside(protectedRoot, canonical)) throw denied();
+  if (!samePath(target, canonical) || isInside(configs, canonical)) throw denied();
   return info;
 }
 
@@ -37,13 +43,15 @@ async function list(target, protectedRoot) {
   const before = await inspect(target, protectedRoot);
   const entries = await readdir(target, { withFileTypes: true }).catch(() => { throw denied(); });
   if (!sameFile(before, await inspect(target, protectedRoot))) throw denied();
-  const containsProtected = isInside(target, protectedRoot);
+  const configs = protectedRoot.configs ?? protectedRoot;
+  const containsProtected = isInside(target, configs);
   const rows = [];
   for (const entry of entries) {
     const directory = entry.isDirectory(), name = entry.name;
     if ((!directory && !entry.isFile()) || !safeName(name)) continue;
+    if ((protectedRoot.guarded && protectedNames.test(name)) || /^\.devkit-.*\.part$/i.test(name)) continue;
     // A child with a single safe path component cannot enter an unrelated root.
-    if (containsProtected && isInside(protectedRoot, path.join(target, name))) continue;
+    if (containsProtected && isInside(configs, path.join(target, name))) continue;
     rows.push({ name, directory });
   }
   return rows;
@@ -144,17 +152,20 @@ async function streamArchive(response, target, label, protectedRoot, signal, aut
       else {
         if (++entryCount > maxArchiveEntries)
           throw Object.assign(new Error('文件夹条目过多，请分批下载子文件夹。'), { status: 413 });
-        files.push({ filename, archiveName });
+        files.push({ source: filename, archiveName });
       }
     }
   }
   await collect(target, label, 0);
+  // Filter hard links before streaming ZIP headers. openSharedFile still
+  // verifies each live inode immediately before its contents are read.
+  const readable = await showSizes(files, protectedRoot, authorize);
   authorize();
   response.setHeader('Content-Type', 'application/zip');
   response.setHeader('Content-Disposition', attachment(label + '.zip'));
   if (method === 'HEAD') { response.end(); return; }
   archive.on('error', error => archive.outputStream.destroy(error));
-  for (const { filename, archiveName } of files) {
+  for (const { source: filename, archiveName } of readable) {
     archive.addReadStreamLazy(archiveName, { compressionLevel: 0 }, callback => {
       Promise.resolve().then(() => {
         signal.throwIfAborted();
@@ -189,18 +200,21 @@ const formatSize = bytes => {
   return `${Number(size.toFixed(1))} ${units[unit]}`;
 };
 
-// Inspect only this page, outside the name cache. A type change or vanished
-// file never exposes metadata for a replacement directory or symbolic link.
+// Inspect just the visible page (or the bounded ZIP manifest), outside the
+// name cache. Files can acquire another link after the original enumeration.
 async function showSizes(rows, protectedRoot, check) {
   for (let i = 0; i < rows.length; i += 16) {
     check();
     await Promise.all(rows.slice(i, i + 16).map(async row => {
       if (row.directory) return;
-      const info = await inspect(row.source, protectedRoot).catch(() => null);
+      const info = await inspect(row.source, protectedRoot).catch(error => {
+        if (error.hardLink) row.hidden = true;
+        return null;
+      });
       if (info?.isFile()) row.size = info.size;
     }));
   }
-  return rows;
+  return rows.filter(row => !row.hidden);
 }
 
 export function missingShare(request, response, href) {
@@ -373,6 +387,7 @@ export async function sharedSource(root, relative, protectedRoot, check, consume
 }
 
 export async function browseFileShare(share, { request, response, url, base, protectedRoot, portal, authorize, sessionSignal }) {
+  if (share.guarded) protectedRoot = { configs: protectedRoot, guarded: true };
   if (request.method !== 'GET' && request.method !== 'HEAD')
     throw Object.assign(new Error('仅支持浏览和下载。'), { status: 405 });
   const cancel = new AbortController();
@@ -426,11 +441,11 @@ export async function browseFileShare(share, { request, response, url, base, pro
     const rows = entries.slice((current - 1) * entriesPerPage, current * entriesPerPage).map(entry => ({
       source: path.join(target, entry.name), label: entry.name, href: base + relative + encodeURIComponent(entry.name) + (entry.directory ? '/' : ''), directory: entry.directory,
     }));
-    await showSizes(rows, protectedRoot, check);
+    const visible = await showSizes(rows, protectedRoot, check);
     const previous = back ? '?' + new URLSearchParams({ q: back.parentQuery, page: back.parentPage }) : '';
     const parent = names.length ? base + [index, ...encoded.slice(0, -1)].join('/') + '/' + previous + '#' + folderAnchor(label) : base;
     const archive = base + relative + '?' + new URLSearchParams({ zip: '1', ...cursor(current) });
-    return sendPage(page(share, base, relative, rows, { name: label, parent, back, archive, query, page: current, pages, portal, total: entries.length, hasEntries: contents.length > 0 }));
+    return sendPage(page(share, base, relative, visible, { name: label, parent, back, archive, query, page: current, pages, portal, total: entries.length, hasEntries: contents.length > 0 }));
   }
   const file = await openSharedFile(target, protectedRoot);
   try {

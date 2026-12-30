@@ -5,6 +5,7 @@ export type RemoteAccess = {
   role: "viewer" | "editor" | "owner";
   nginxControl?: boolean;
   visitor?: string;
+  remoteAdmin?: boolean;
   draftIdentity?: string;
   projectScopeId?: string;
 };

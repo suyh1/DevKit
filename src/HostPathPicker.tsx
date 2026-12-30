@@ -19,12 +19,18 @@ export function HostSelect({ module, groups, id, change, locked }: { module: 'ja
 export default function HostPathPicker({ name, kind, request, close, select, systemPicker, purpose, hint }: { purpose?: string; hint?: string; systemPicker?: () => void; name: string; kind: RemotePickKind; request: (directory: string) => Promise<RemoteDirectory>; close: () => void; select: (path: string) => void }) {
   const [directory, setDirectory] = useState(''), [listing, setListing] = useState<RemoteDirectory>();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [filter, setFilter] = useState(''), [page, setPage] = useState(0);
+  const pageSize = 100;
+  const query = filter.trim().toLowerCase();
+  const rows = listing?.entries ?? [];
+  const matching = query ? rows.filter(entry => entry.name.toLowerCase().includes(query)) : rows;
   const pathInput = useRef<HTMLInputElement>(null);
   async function load(value: string) {
     setBusy(true); setError('');
     try {
       const next = await request(value.trim());
       setListing(next);
+      setFilter(''); setPage(0);
       setDirectory(next.directory);
       if (listing && listing.directory !== next.directory) pathInput.current?.focus();
     }
@@ -53,8 +59,17 @@ export default function HostPathPicker({ name, kind, request, close, select, sys
           onClick={() => select(listing.directory)}>选择当前目录</button>}
       </div>
       {listing.truncated && <p className="lan-note">结果已截断，可直接输入下级目录。</p>}
-      {listing.entries.length > 0
-        ? <ul className="host-directory-list">{listing.entries.map(entry => <li key={entry.path}>
+      {rows.length > pageSize && <div className="host-directory-filter">
+        <TextInput type="search" aria-label="筛选当前目录" placeholder="筛选当前目录" value={filter}
+          onChange={event => { setFilter(event.target.value); setPage(0); }} />
+        <span aria-live="polite">{matching.length} 项{matching.length > pageSize && ` · ${page + 1} / ${Math.ceil(matching.length / pageSize)}`}</span>
+        {matching.length > pageSize && <>
+          <button type="button" className="text-button" disabled={!page || busy} onClick={() => setPage(page - 1)}>上一页</button>
+          <button type="button" className="text-button" disabled={(page + 1) * pageSize >= matching.length || busy} onClick={() => setPage(page + 1)}>下一页</button>
+        </>}
+      </div>}
+      {matching.length > 0
+        ? <ul className="host-directory-list" key={JSON.stringify([listing.directory, page, query])}>{matching.slice(page * pageSize, (page + 1) * pageSize).map(entry => <li key={entry.path}>
             <button type="button" className="text-button" disabled={busy} onClick={() => entry.directory ? void load(entry.path) : select(entry.path)}>
               {entry.directory ? <FolderOpen size={16} /> : <File size={16} />}<span>{entry.name}</span>{entry.directory && <ChevronRight size={14} className="path-next" aria-hidden="true" />}
             </button>

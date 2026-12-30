@@ -93,7 +93,7 @@ export async function updateVisitors(input, previous = [], declarations) {
     const value = item.projectScope === undefined ? existing?.projectScope : item.projectScope;
     const scope = value === undefined ? undefined : checkedScope(value);
     if (scope && scope.mode !== 'inherit') services.projects = readOnly(scope.mode === 'selected' && services.projects.enabled);
-    rows.push({ name, salt: credentials.salt, hash: credentials.hash, services, ...(scope && { projectScope: scope }) });
+    rows.push({ name, salt: credentials.salt, hash: credentials.hash, services, ...(item.remoteAdmin === true && { remoteAdmin: true }), ...(scope && { projectScope: scope }) });
   }
   return rows;
 }

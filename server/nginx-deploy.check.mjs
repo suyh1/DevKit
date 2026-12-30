@@ -276,6 +276,13 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
     targetNginx.control = true;
     await assert.rejects(throughGateway('grant', { deployOwner: true }), { status: 403 });
     await assert.rejects(throughGateway('plan', { files }), { status: 403 });
+    atTarget.settings.remoteAdmin = true;
+    assert.deepEqual((await throughGateway('targets', { remoteAdmin: true })).targets, []);
+    atGateway.settings.remoteAdmin = true;
+    assert.equal((await throughGateway('targets')).targets[0].directory, remote.directory);
+    atTarget.settings.remoteAdmin = false;
+    assert.deepEqual((await throughGateway('targets')).targets, []);
+    atGateway.settings.remoteAdmin = false;
     await remote.call('grant');
     const scan = await throughGateway('targets');
     assert.equal(scan.owner, false);
@@ -345,4 +352,23 @@ test('dist host rejects out-of-order or corrupted chunks without changing the on
   assert.equal(await readFile(home, 'utf8'), 'original');
   assert.equal((await call('targets')).pending, undefined);
   assert.deepEqual(await call('history'), []);
+});
+
+test('administrator can deploy and roll back an ungranted site without exposing it to visitors', async t => {
+  const { call, directory, home } = await fixture(t);
+  const direct = (action, payload) => call(action, payload, { ...all, remoteAdmin: true });
+  const scan = await direct('targets');
+  assert.deepEqual(scan.grants, []);
+  assert.equal(scan.remoteAdmin, true);
+  assert.equal(scan.targets[0].directory, directory);
+  await assert.rejects(direct('grant'), { status: 403 });
+  await assert.rejects(direct('plan', { files, directory: path.parse(directory).root }));
+  await direct('commit', await upload(direct));
+  assert.equal(await readFile(home, 'utf8'), 'new0');
+  const [latest] = await direct('history');
+  assert.equal((await call('targets', {}, all)).targets.length, 0);
+  await assert.rejects(call('history', { remoteAdmin: true }, all), { status: 403 });
+  const plan = await direct('rollback', { backup: latest.id });
+  await direct('commit', { token: plan.token, plan: plan.plan, confirm: true, takeover: plan.takeover });
+  assert.equal(await readFile(home, 'utf8'), 'original');
 });

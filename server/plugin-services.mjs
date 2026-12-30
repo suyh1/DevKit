@@ -1,3 +1,4 @@
+import { browseHostDisk } from './host-disk.mjs';
 import { sharingDeclarations } from '../shared/sharing.mjs';
 import { builtInWorkspaces, createPluginRegistry, localEntry, resolveEntry } from '../shared/workspace-plugins.mjs';
 import * as records from './collab-record.mjs';
@@ -6,7 +7,7 @@ import { withDeadline } from './lan-probe.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import { entryKey } from '../shared/plugin-contract-v2.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -447,6 +448,15 @@ export function createPluginServices({ plugins, directory, managers = {} }) {
       if (!ctx.services[ctx.section]?.enabled) return ctx.json(404, { error: '此栏目未开放。' });
       const method = ctx.request.method;
       return invoke(ctx.section, async ({ api, manager, managers, route, local }, { input, audit, authorize, owner }) => {
+        // Reachable only through a signed action with this entry's own operation grants.
+        if (ctx.action === 'browse-host-path') {
+          if (!ctx.session?.visitor || ctx.session.remoteAdmin !== true)
+            return ctx.json(403, { error: '仅完整远程管理员可以浏览主机目录。' });
+          if (!['directory', 'file'].includes(input?.kind)) return ctx.json(400, { error: '请选择文件或目录。' });
+          const result = await browseHostDisk(input.directory, await realpath(directory), authorize, input.kind);
+          authorize();
+          return ctx.json(200, result);
+        }
         const permissionsByEntry = new Map();
         for (const id of builtInWorkspaces) {
           if (ctx.services[id]) permissionsByEntry.set(id, Object.freeze({ ...ctx.services[id] }));
@@ -510,7 +520,7 @@ export async function servePluginRequest(api, manager, ctx) {
   if (action === 'workspace-resources' && api.resources) {
     await body();
     ensureCurrentSession();
-    const rows = await api.resources(manager, { ...access, portal: true, section, visitor: session.visitor || '', authorize: ensureCurrentSession });
+    const rows = await api.resources(manager, { ...access, portal: true, section, remoteAdmin: session.remoteAdmin === true, visitor: session.visitor || '', authorize: ensureCurrentSession });
     ensureCurrentSession();
     return json(200, rows);
   }

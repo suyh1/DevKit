@@ -710,7 +710,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
 
     {form && state && <JarForm active={active} seed={formSeed} instance={form === 'new' ? undefined : form} state={state} close={closeForm} saved={saved} initialHost={selectedListHost || ''} />}
     {projectService && <ServiceProjects service={projectService} close={() => setProjectService(null)} />}
-    {configService && canEdit(configService) && <ConfigFilesDialog item={{ ...configService, path: serviceLocation(configService) }} editable
+    {configService && canEdit(configService) && <ConfigFilesDialog key={configService.id} item={{ ...configService, path: serviceLocation(configService) }} editable
       runtime={statusById.get(configService.id)} close={() => setConfigService(null)} />}
     {replacement && canEdit(replacement) && canControl(replacement) && <JarReplaceDialog item={replacement}
       status={statusById.get(replacement.id)}

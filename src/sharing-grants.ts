@@ -102,7 +102,7 @@ export function copyVisitorAccess(source: SharingVisitor, global: SharingService
 
 // Leave unchanged project lists alone when editing credentials or another visitor.
 export function sameVisitor(a: SharingVisitor, b: SharingVisitor | undefined) {
-  return a === b || (!!b && a.name === b.name && a.hasPassword === b.hasPassword && a.password === b.password &&
+  return a === b || (!!b && a.name === b.name && a.hasPassword === b.hasPassword && a.password === b.password && (a.remoteAdmin === true) === (b.remoteAdmin === true) &&
     (a.services === b.services || JSON.stringify(a.services) === JSON.stringify(b.services)) &&
     (a.projectScope === b.projectScope || JSON.stringify(a.projectScope) === JSON.stringify(b.projectScope)));
 }

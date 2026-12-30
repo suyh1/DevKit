@@ -3,7 +3,7 @@ import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { createJarManager } from './jar-manager.mjs';
 import { createNginxManager } from './nginx-manager.mjs';
-import { managedRequest, workspaceRights } from './managed-workspace.mjs';
+import { fullAccess, managedRequest, workspaceRights } from './managed-workspace.mjs';
 import { readJsonLines } from './ssh-lines.mjs';
 import { launchOutsideSshJob } from './ssh-windows-process.mjs';
 import { createLogCenter } from './log-center.mjs';
@@ -53,7 +53,7 @@ async function handle({ id, module, action, payload, access, session }) {
     } else {
       if (module === 'nginx' && typeof action === 'string' && action.startsWith('dist-') && !access)
         throw Error('缺少部署授权。');
-      send({ id, result: await managedRequest(await manager(module), module, action, payload, access, session) });
+      send({ id, result: await managedRequest(await manager(module), module, action, payload, access ?? { ...fullAccess, remoteAdmin: false, deployOwner: false }, session) });
       return;
     }
     send({ id, result: true });

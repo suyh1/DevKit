@@ -15,6 +15,7 @@ import { createSharedWorkspaces, reservedSessionAction } from './shared-workspac
 import { restoredServices, sharingServices, sharingAliases, hasLegacySharing, visitorServices } from '../shared/sharing.mjs';
 import { createSharingAudit, matchesPassword, passwordRecord, restoreVisitor, storeVisitor, updateVisitors } from './sharing-visitors.mjs';
 import { webTransferLimit } from './lan-sftp.mjs';
+import { diskOperation, hostDisk } from './host-disk.mjs';
 import { builtInWorkspaces, isEntryKey } from '../shared/workspace-plugins.mjs';
 import { portalPluginReads, sharedPluginSnapshot, workspacePluginFor, protocolOperation } from './workspace-plugins.mjs';
 import { officialPlugins } from './official-plugins.mjs';
@@ -45,6 +46,12 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
   let server, activeContext,
     settings = await store.settings();
   settings.visitors = visitorsFor(settings).map(restoreVisitor);
+  // Standalone accounts are process-local and never enter the saved visitor list.
+  function findVisitor(publication, name) {
+    const temporary = managers.runtimeAdministrator;
+    return temporary && temporary.name === name ? { ...temporary, services: publication.services } :
+      visitorsFor(publication).find(item => item.name === name);
+  }
   const scopeKey = randomBytes(32);
   // A guest can resume a draft only for the same account and grant providers.
   // The marker is scoped to this host process and carries no login authority.
@@ -55,7 +62,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
       return services[key]?.enabled || (split > 0 && services[key.slice(0, split)]?.[key.slice(split + 1)]);
     }).sort();
     return { draftIdentity: createHmac('sha256', scopeKey)
-      .update(JSON.stringify([visitor?.name ?? '', credential, owners])).digest('hex') };
+      .update(JSON.stringify([visitor?.name ?? '', credential, owners, visitor?.remoteAdmin === true])).digest('hex') };
   }
   function scopeIdentity(visitor) {
     if (visitor?.projectScope?.mode !== 'selected') return {};
@@ -81,6 +88,11 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     }
     await store.saveSettings({ ...next, visitors: next.visitors.map(storeVisitor) });
     if (migration) auditLog.record('', 'projects.scope-migration', 'ok');
+    for (const visitor of next.visitors) {
+      const prior = visitorsFor(settings).find(item => item.name === visitor.name);
+      if ((prior?.remoteAdmin === true) !== (visitor.remoteAdmin === true))
+        auditLog.record(visitor.name, 'visitor.remote-admin', visitor.remoteAdmin ? 'granted' : 'revoked');
+    }
     for (const name of revoked) auditLog.record(name, 'visitor.update', 'revoked');
     return revoked;
   }
@@ -119,8 +131,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
     hasPassword: !!settings.hash,
     allowDefault: settings.allowDefault !== false,
     tls: tlsFor(settings),
-    visitors: visitorsFor(settings).map(({ name, services, projectScope }) =>
-      ({ name, services: fromDisk({ services },schema), hasPassword: true, ...(projectScope && { projectScope: structuredClone(projectScope) }) })),
+    visitors: visitorsFor(settings).map(({ name, services, projectScope, remoteAdmin }) =>
+      ({ name, ...(remoteAdmin === true && { remoteAdmin: true }), services: fromDisk({ services },schema), hasPassword: true, ...(projectScope && { projectScope: structuredClone(projectScope) }) })),
     addresses: server?.listening
       ? (settings.tls?.hostname ? [settings.tls.hostname] : settings.host === "127.0.0.1" ? ["127.0.0.1"] : localAddresses()).map(
           (ip) => `${settings.tls ? 'https' : 'http'}://${ip}:${server.address().port}/`,
@@ -181,8 +193,11 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         : input.visitors, visitorsFor(settings).map(v => ({ ...v, services: fromDisk(v,schema) })),schema),
     };
     if (input.password) next = { ...next, ...await passwordRecord(input.password, settings) };
-    if (publish && next.allowDefault && !next.hash) throw new Error("首次开启共享时请设置至少 8 位访问口令。");
-    if (publish && !next.allowDefault && !next.visitors.some(visitor => Object.values(visitorServices(services, visitor.services)).some(service => service.enabled))) throw new Error('请给至少一名访客开放一个已启用的共享服务。');
+    const temporary = managers.runtimeAdministrator;
+    if (temporary && next.visitors.some(item => item.name === temporary.name))
+      throw Error('临时远程管理员与已有访客重名，请使用独立名称。');
+    if (publish && next.allowDefault && !next.hash && !temporary) throw new Error("首次开启共享时请设置至少 8 位访问口令。");
+    if (publish && !temporary && !next.allowDefault && !next.visitors.some(visitor => Object.values(visitorServices(services, visitor.services)).some(service => service.enabled))) throw new Error('请给至少一名访客开放一个已启用的共享服务。');
     return next;
   }
   async function saveStopped(input) {
@@ -270,18 +285,19 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         )
           return json(403, { error: "拒绝跨来源操作。" });
         const session = sessions.get(token);
-        const visitor = session?.visitor ? visitorsFor(publication).find(item => item.name === session.visitor) : undefined;
+        const visitor = session?.visitor ? findVisitor(publication, session.visitor) : undefined;
         const authorized = !!session && session.expires > Date.now() && (session.visitor ? !!visitor : publication.allowDefault !== false);
         const services = visitor ? visitorServices(published, visitor.services) : published;
         const projectScope = visitor?.projectScope;
         const projectAllow = projectScope?.mode === 'selected' ? new Set(projectScope.allow) : undefined;
-        const next = { services, ...sharingAliases(services), projectAllow };
+        const remoteAdmin = authorized && session.remoteAdmin === true && visitor?.remoteAdmin === true;
+        const next = { services, ...sharingAliases(services), projectAllow, remoteAdmin };
         // Registry availability can change while a visitor edits a draft. Keep
         // the authenticated publication stable until its grants are changed.
         // Only the live intersection above authorizes requests and assets.
         const publishedScope = visitor ? visitorServices(publication.services, visitor.services) : publication.services;
         function guestSnapshot(live, identity, grants, record) {
-          const access = { visitor:identity, services:grants, ...scopeIdentity(record), ...draftIdentity(publication, record, grants) };
+          const access = { visitor:identity, ...(record?.remoteAdmin === true && { remoteAdmin: true }), services:grants, ...scopeIdentity(record), ...draftIdentity(publication, record, grants) };
           const data = { ...sharedPluginSnapshot(plugins, live), access };
           return { ...data, version:createHash('sha256').update(JSON.stringify(data)).digest('hex') };
         }
@@ -328,7 +344,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
         )
           return json(200, {
             authenticated: authorized,
-            ...(authorized && { ...sharingAliases(services), services:publishedScope, visitor: session.visitor,
+            ...(authorized && { ...sharingAliases(services), services:publishedScope, visitor: session.visitor, ...(remoteAdmin && { remoteAdmin }),
               ...scopeIdentity(visitor), ...draftIdentity(publication, visitor, publishedScope) }),
             ...(authorized && bootstrap(services, session.visitor, publishedScope, visitor)),
             role: authorized && next.canEdit ? "editor" : "viewer",
@@ -365,7 +381,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           const named = entered !== undefined && entered !== '';
           const name = visitorName(entered);
           const account = named
-            ? name ? visitorsFor(publication).find(item => item.name === name) : undefined
+            ? name ? findVisitor(publication, name) : undefined
             : publication.allowDefault !== false && publication.hash ? publication : undefined;
           const matched = await matchesPassword(password, account);
           if (request.aborted || response.destroyed || !server?.listening || publication !== context.settings || context !== activeContext ||
@@ -384,7 +400,8 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             revoke(oldest);
           }
           const created = randomBytes(32).toString("hex");
-          sessions.set(created, { visitor: name, expires: now + 8 * 60 * 60 * 1000, abort: new AbortController() });
+          const admin = name && account.remoteAdmin === true ? { remoteAdmin: true } : {};
+          sessions.set(created, { visitor: name, ...admin, expires: now + 8 * 60 * 60 * 1000, abort: new AbortController() });
           const granted = name ? visitorServices(publication.services, account.services) : publication.services;
           const live = restoredServices(publication, declarations());
           const effective = name ? visitorServices(live, account.services) : live;
@@ -395,7 +412,7 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           );
           return json(200, {
             authenticated: true,
-            ...sharingAliases(granted), services: granted, visitor: name, ...scopeIdentity(name ? account : undefined),
+            ...sharingAliases(granted), services: granted, visitor: name, ...admin, ...scopeIdentity(name ? account : undefined),
             ...draftIdentity(publication, name ? account : undefined, granted),
             ...bootstrap(effective, name, granted, name ? account : undefined),
             role: granted.projects.edit ? "editor" : "viewer",
@@ -501,6 +518,22 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             if (!readOnly && !['part', 'begin', 'cancel', 'sweep', 'presence', 'reply'].includes(action)) audit.record(session.visitor, module + '.' + action, 'ok');
             return json(200, data ?? null);
           }
+          if (diskOperation(section, operation) && url.pathname === '/api/' + section + '/' + operation) {
+            if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
+            const closed = new AbortController();
+            response.once('close', () => { if (!response.writableFinished) closed.abort(); });
+            const signal = AbortSignal.any([session.abort.signal, closed.signal]);
+            const result = await hostDisk({
+              section, operation, remoteAdmin, services, signal, ensureCurrentSession, directory: store.directory,
+              read: () => body(section === 'file-shares' ? 2_000_000 : 65536),
+              shares: () => managers.fileShares?.(),
+              request: (action, payload, file) => workspaces.request('lan-hosts', action, payload, {
+                token, settings: next, declarations: schema, ensureCurrentSession, file,
+              }),
+              audit: outcome => audit.record(session.visitor, section + '.' + operation, outcome),
+            });
+            return json(200, result ?? null);
+          }
           if (url.pathname.startsWith('/api/file-shares/')) {
             if (!services['file-shares'].enabled) return json(404, { error: '未开放本机文件共享。' });
             const shares = managers.fileShares?.();
@@ -603,9 +636,10 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
             if (streaming) {
               const controller = new AbortController();
               response.once('close', () => { if (!response.writableFinished) controller.abort(); });
-              sessionStream = { signal: controller.signal, async write(id, stream, signal, drive) {
+              sessionStream = { signal: controller.signal, async write(id, stream, signal, drive, driveNotice) {
                 ensureCurrentSession();
-                response.writeHead(200, { 'Content-Type': sessionAction.mode === 'binary' ? 'application/octet-stream' : 'text/plain; charset=utf-8', 'X-DevKit-Session': id, 'X-DevKit-File-Access': drive ? '1' : '0', 'X-Accel-Buffering': 'no' });
+                response.writeHead(200, { 'Content-Type': sessionAction.mode === 'binary' ? 'application/octet-stream' : 'text/plain; charset=utf-8', 'X-DevKit-Session': id, 'X-DevKit-File-Access': drive ? '1' : '0', 'X-Accel-Buffering': 'no',
+                  ...(remoteAdmin && ['auto', 'configure', 'unsupported'].includes(driveNotice) && { 'X-DevKit-Drive-Notice': driveNotice }) });
                 response.flushHeaders();
                 audit.record(session.visitor, 'lan-hosts.' + action, 'ok', sessionAction.entryKey);
                 await pipeline(Readable.from(stream), response, { signal });

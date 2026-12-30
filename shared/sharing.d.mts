@@ -28,6 +28,7 @@ type VisitorSettings = {
     salt: string;
     hash: string;
     services: SharingServices;
+    remoteAdmin?: boolean;
     projectScope?: { version: 1; mode: 'inherit' | 'closed' } | { version: 1; mode: 'selected'; allow: string[] };
   }>;
 };

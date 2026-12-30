@@ -119,7 +119,7 @@ export async function useSftp(client, action, value, host, localFile, transfer) 
         if (!Number.isSafeInteger(info.size) || info.size < 0 || info.size > webTransferLimit) throw Object.assign(new Error('网页单个文件最多 128 MiB。'), { status: 413 });
         const name = path.posix.basename(target);
         const stream = info.size ? sftp.createReadStream(target, { end: info.size - 1 }) : null;
-        await web.download(name, stream, signal);
+        await web.download(name, stream, signal, transfer && (bytes => { transfer.bytes = bytes; }));
         return { name };
       }
       if (transfer && !value.overwrite) {

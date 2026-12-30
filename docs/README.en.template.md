@@ -47,7 +47,7 @@ When sending decoded QR content to the generator, you can keep the existing text
 - Pin a workspace from the shared web page. The navigation drawer wraps pins across rows. Expand the remaining items or choose **管理** to reorder pins without changing permissions or the full directory order.
 - In Service Management select a page, all filtered results or the full list. Batch start runs on up to three hosts concurrently, one service at a time on each. There is no fixed service count per host or batch. Running services are skipped. Inspect failures and retry them separately.
 - The left directory groups sessions under each host. Pin or drag a host within its section. Expand it to rename, switch or close sessions. The directory remains accessible on narrow screens and in full screen.
-- For static Nginx deployment, authorize the destination from the trusted desktop. Select a dist folder or ZIP and review every target and change before applying. Backups support rollback. Replacing static assets does not reload Nginx.
+- For static Nginx deployment over HTTPS, a named remote administrator can choose a detected site or a safe custom directory directly. Other visitors need an approved destination. Select a dist folder or ZIP and review every target and change before applying. Backups support rollback. Replacing static assets does not reload Nginx.
 
 Check which selected projects match the current filters before a batch action. HTTP regression previews list the actual environment, destinations, write steps and request count. A failed step leaves later steps marked as skipped. Review previously successful writes before retrying.
 
@@ -223,6 +223,10 @@ Press Ctrl + Shift + F12 (Command + Shift + F12 on macOS) to pause the active ap
 After importing connections, choose **Show this import only** to inspect new entries, then **Restore filters** to return to the previous list. Press Enter or double-click to resume an existing session. Choose **Start another session** from the row menu to work in parallel.
 
 **Dual-pane file transfers** are available in SFTP and supported file connection plugins. Select a folder and choose **Open**, double-click it or press Enter. Going up restores the parent folder’s filter and page. Upload, download or queue entire folders. Older drivers retain the basic file panel.
+
+**Full remote management** is an explicit option for a named account in **局域网共享 → 访客权限 → 完整远程管理**. Save and sign in again. Existing accounts, copied grants and the general password do not acquire this privilege automatically. Only enable it for trusted operators. Use HTTPS. Normal workspace and action checks still apply. The standalone host accepts a temporary account through `DEVKIT_REMOTE_ADMIN_NAME` and `DEVKIT_REMOTE_ADMIN_PASSWORD`. Its access is limited to the published actions.
+
+Administrators with terminal and file permissions can select **主机磁盘** to transfer in either direction between the sharing host and the connected file server. They can also maintain published shares when file sharing is enabled and edit supported service configuration files in nested folders with service edit permission.
 
 **SFTP in the web portal** lets you switch the left pane between **My device** and **Sharing host**. Choose files or a folder on your device, or upload directly from a published, read-only share to the SFTP target. Host access requires file sharing, terminal and file transfer permissions. In host mode the browser saves downloads.
 

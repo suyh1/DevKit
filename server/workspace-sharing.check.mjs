@@ -54,6 +54,7 @@ test('standalone service exposes opt-in workspaces without installed npm depende
     await writeFile(sketchpadFile, '{');
     child = spawn(process.execPath, [path.join(directory, 'server/start.mjs')], { cwd: tmpdir(), windowsHide: true, env: {
       ...process.env, HOST: '127.0.0.1', PORT: new URL(origin).port, DEVKIT_PROJECT_DATA: path.join(directory, 'configs'), DEVKIT_PLUGIN_DIR: pluginDir,
+      DEVKIT_REMOTE_ADMIN_NAME: 'ops', DEVKIT_REMOTE_ADMIN_PASSWORD: 'isolated-test-operator',
       DEVKIT_PROJECT_PASSWORD: 'standalone-test-only', DEVKIT_SHARE_PROJECTS: 'true', DEVKIT_PROJECT_EDIT: 'true',
       DEVKIT_SHARE_SAMPLE_CLOCK: 'true', DEVKIT_SAMPLE_CLOCK_EDIT: 'true',
       DEVKIT_SHARE_NGINX: 'true', DEVKIT_SHARE_HTTP: 'true', DEVKIT_SHARE_JAR: 'true',
@@ -74,6 +75,16 @@ test('standalone service exposes opt-in workspaces without installed npm depende
     assert.equal(ready, true, output);
     const login = await fetch(origin + '/api/projects/login', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: '{"password":"standalone-test-only"}' });
     const capabilities = await login.json();
+    assert.equal(capabilities.remoteAdmin, undefined);
+    const named = await fetch(origin + '/api/sharing/login', {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visitor: 'ops', password: 'isolated-test-operator' }),
+    });
+    const admin = await named.json();
+    assert.equal(admin.remoteAdmin, true);
+    assert.deepEqual(admin.services, capabilities.services);
+    assert.doesNotMatch(await readFile(path.join(directory, 'configs/sharing/sharing.json'), 'utf8'), /isolated-test-operator|remoteAdmin|"ops"/);
+
     assert.equal(capabilities.shareNginx, true); assert.equal(capabilities.shareHttp, true); assert.equal(capabilities.nginxControl, false);
     assert.deepEqual(capabilities.services.jar, { enabled: true, edit: false, control: false, backend: false });
     const cookie = login.headers.get('set-cookie').split(';')[0];

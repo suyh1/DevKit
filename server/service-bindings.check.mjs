@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -305,4 +305,27 @@ test('signed fixtures reject forged policy bytes, undeclared grants and altered 
   await writeFile(plugins.file('panel', 'server/actions.json'), '{}');
   assert.equal(plugins.current('panel'), undefined);
   assert.equal(plugins.serviceAction('panel', pkg.sha256, 'workspaces/panel', 'save'), undefined);
+});
+
+test('declared host picker requires both its plugin permission and an authenticated administrator', async t => {
+  const action = 'browse-host-path';
+  const rule = { surfaces: ['portal'], permission: 'review', scope: 'own', write: false, maxBytes: 65536 };
+  const { plugins, directory } = await fixture(t, ['panel'], { rules: { [action]: rule } });
+  const configs = path.join(directory, 'configs');
+  await mkdir(configs);
+  const runtime = createPluginServices({ plugins, directory: configs });
+  try {
+    const services = { panel: { enabled: true, review: true } };
+    const { send } = visitorRequest(runtime, services);
+    const admin = { session: { visitor: 'operator', remoteAdmin: true } };
+    assert.equal((await send(action, {}, { body: async () => ({ remoteAdmin: true }) })).status, 403);
+    const input = { kind: 'directory', directory: await realpath(directory) };
+    admin.body = async () => input;
+    const result = await send(action, input, admin);
+    assert.equal(result.status, 200);
+    assert.ok(result.data.entries.some(item => item.name === 'profile'));
+    assert.ok(!result.data.entries.some(item => item.name === 'configs'));
+    services.panel.review = false;
+    await assert.rejects(send(action, input, admin), { status: 403 });
+  } finally { await runtime.close(); }
 });

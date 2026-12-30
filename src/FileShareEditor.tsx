@@ -3,7 +3,8 @@ import { File, Files, Folder, FolderOpen, X } from 'lucide-react';
 import { TextInput } from './TextControl';
 import { useConfirmation } from './Confirmation';
 import { Modal, ModalCancel, ModalForm } from './project-components';
-import { fileShareRequest, type FileShare } from './planning-share-api';
+import { fileShareRequest, managesHostShares, type FileShare } from './planning-share-api';
+import HostPathPicker from './HostPathPicker';
 import { extendRoots } from './share-presentation';
 
 type Draft = Pick<FileShare, 'name' | 'lan' | 'published' | 'enabled' | 'roots'> & { port: string };
@@ -21,6 +22,8 @@ export default function FileShareEditor({
   save: (value: unknown) => Promise<void>;
 }) {
   const confirm = useConfirmation();
+  const remote = managesHostShares();
+  const [picker, setPicker] = useState<'directory' | 'file'>();
   const [reviewing, setReviewing] = useState(false);
   const [draft, setDraft] = useState(editor.draft);
   const [choosing, setChoosing] = useState(false);
@@ -36,7 +39,7 @@ export default function FileShareEditor({
   const remaining = 32 - roots.length;
   const port = Number(draft.port);
   const invalidPort = !Number.isInteger(port) || port < 1 || port > 65535;
-  const locked = choosing || busy || reviewing;
+  const locked = !!picker || choosing || busy || reviewing;
   async function submit() {
     const { roots: selected, ...settings } = draft;
     const input = {
@@ -59,7 +62,7 @@ export default function FileShareEditor({
       const changesEntry = impact.rotates || impact.portChanged;
       const changesAccess = changesEntry || impact.publishedChanged || enabled !== impact.running;
       if (
-        ((editor.id && changesAccess) || (!editor.id && enabled && (lan || published))) &&
+        (remote || (editor.id && changesAccess) || (!editor.id && enabled && (lan || published))) &&
         !(await confirm({
           title: '核对共享范围与访问入口',
           context: draft.name,
@@ -86,7 +89,7 @@ export default function FileShareEditor({
               )}
               <p>
                 {enabled
-                  ? (lan ? '持有完整链接的局域网用户可直接下载' : '独立链接仅此设备可用') + ' · 端口 ' + port
+                  ? (lan ? '持有完整链接的局域网用户可直接下载' : remote ? '独立链接仅共享主机可用' : '独立链接仅此设备可用') + ' · 端口 ' + port
                   : '仅保存配置，停止直连及访客访问。'}
               </p>
               {editor.id && (
@@ -129,6 +132,12 @@ export default function FileShareEditor({
   }, [locked, roots, error]);
 
   async function choose(directory: boolean, trigger: HTMLButtonElement) {
+    if (remote) {
+      pendingPick.current = { trigger, firstNew: roots.length };
+      setPicker(directory ? 'directory' : 'file');
+      setError('');
+      return;
+    }
     setChoosing(true);
     setError('');
     try {
@@ -153,6 +162,7 @@ export default function FileShareEditor({
     });
   }
   return (
+    <>
     <Modal
       title={editor.id ? '编辑文件共享' : '新建文件共享'}
       description={editor.id ? editor.draft.name : undefined}
@@ -210,7 +220,7 @@ export default function FileShareEditor({
           )}
         </div>
         <fieldset className="pl-field-group" disabled={locked}>
-          <legend>共享范围 · {roots.length} / 32</legend>
+          <legend>{remote && '共享主机 · '}共享范围 · {roots.length} / 32</legend>
           <div className="planning-actions">
             <button
               ref={add}
@@ -298,5 +308,17 @@ export default function FileShareEditor({
         )}
       </ModalForm>
     </Modal>
+    {picker && <HostPathPicker
+      name="共享主机"
+      hint="受保护内容和链接已隐藏"
+      kind={picker}
+      request={path => fileShareRequest('browse', { path, kind: picker })}
+      close={() => setPicker(undefined)}
+      select={path => {
+        change({ roots: extendRoots(roots, [path], picker === 'directory').roots });
+        setPicker(undefined);
+      }}
+    />}
+    </>
   );
 }

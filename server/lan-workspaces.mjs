@@ -173,7 +173,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
   async function request(manager, module, action, payload = {}, caller = fullAccess, session = desktopSession, ensureCurrent) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('请求参数无效。');
     const { scope, scopeAccess, hostId: explicit, ...value } = payload;
-    const access = workspaceRights(caller, scope === 'local' ? scopeAccess : undefined);
+    const access = workspaceRights(caller, scope === 'local' ? scopeAccess ?? {} : undefined);
     authorizeWorkspace(module, action, access);
     const owner = session === desktopSession ? undefined : session;
     const local = (name, data) => managedRequest(manager, module, name, data, access, owner, ensureCurrent);
@@ -295,6 +295,10 @@ export async function createLanWorkspaces(directory, transports = { share: share
     bumpIdle(id, entry);
     return entry;
   }
+  function requireFileWorkbench(entry) {
+    if (entry.closed || !(entry.transferFile ? entry.fileWorkbench : ['ssh', 'sftp'].includes(entry.host.mode)))
+      throw Object.assign(new Error('当前会话已断开或不支持本机文件操作。'), { status: 403 });
+  }
   function bumpIdle(id, entry) {
     if (entry.owner === desktopSession) return;
     clearTimeout(entry.idle);
@@ -401,15 +405,18 @@ export async function createLanWorkspaces(directory, transports = { share: share
     if (action === 'import-preview') return store.previewImport(value, !!web);
     if (action === 'import-connections') { const result = await store.importConnections(value, web); invalidate(); return result; }
     if (['save', 'import', 'remove'].includes(action)) { const result = await store[action](value, web); invalidate(); return result; }
-    if (action === 'file-status') { const entry = ownedTerminal(value?.id, owner); return { closed: entry.closed || (!!entry.transferFile && entry.client.closed), transfer: entry.transfer && { id: entry.transfer.id, bytes: entry.transfer.bytes } }; }
+    if (action === 'file-status') {
+      const entry = ownedTerminal(value?.id, owner);
+      if (value.requireFileWorkbench === true) requireFileWorkbench(entry);
+      return { closed: entry.closed || (!!entry.transferFile && entry.client.closed), transfer: entry.transfer && { id: entry.transfer.id, bytes: entry.transfer.bytes } };
+    }
     if (action === 'terminal-close') {
       if (terminals.get(value?.id)?.owner === owner) await closeTerminal(value.id);
       return true;
     }
     if (!web && action.startsWith('local-')) {
       const entry = ownedTerminal(value?.id, owner);
-      if (entry.closed || !(entry.transferFile ? entry.fileWorkbench : ['ssh', 'sftp'].includes(entry.host.mode)))
-        throw new Error('当前会话已断开或不支持本机文件操作。');
+      requireFileWorkbench(entry);
       return localFiles(action, value);
     }
     const nativeCopy = !web && ['sftp-upload', 'sftp-download'].includes(action);

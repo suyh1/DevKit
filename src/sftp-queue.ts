@@ -2,6 +2,7 @@ import { lanRequest } from './lan-api';
 import { downloadBlob } from './files';
 import {
   BrowserSite,
+  HostDiskSite,
   SharedSite,
   childPath,
   validName,
@@ -58,6 +59,7 @@ export type Job = {
 };
 type Part = { entry: Entry; parent: string; relative: string; parentRelative: string };
 type Active = { job: Job; controller: AbortController; transferId?: string; single: boolean };
+type PortalSite = BrowserSite | SharedSite | HostDiskSite;
 
 export class SftpQueue {
   jobs: Job[] = [];
@@ -66,17 +68,17 @@ export class SftpQueue {
   private active?: Active;
   private parked?: { task: Active; resume: () => void };
   private disposed = false;
-  private contexts = new Map<number, BrowserSite | SharedSite | undefined>();
+  private contexts = new Map<number, PortalSite | undefined>();
   private completed = new Map<number, Set<string>>();
   private id = '';
   private sites!: Record<Side, Site>;
   constructor(
     private changed: () => void,
     private refresh: (side: Side) => void,
-    private conflict: (name: string, signal: AbortSignal) => Promise<Decision>,
+    private conflict: (name: string, signal: AbortSignal, target: string) => Promise<Decision>,
   ) {}
 
-  add(side: Side, entries: Entry[], from: string, to: string, hold: boolean, browser?: BrowserSite | SharedSite) {
+  add(side: Side, entries: Entry[], from: string, to: string, hold: boolean, browser?: PortalSite) {
     const jobs = entries
       .filter((entry) => entry.kind !== 'other')
       .map((source) => ({
@@ -85,9 +87,7 @@ export class SftpQueue {
           ? '差异预演'
           : browser instanceof SharedSite
             ? '共享主机 · ' + browser.source.share + ' / ' + browser.source.label
-            : browser
-              ? '我的设备'
-              : undefined,
+            : browser instanceof HostDiskSite ? '共享主机磁盘' : browser ? '我的设备' : undefined,
         side,
         source,
         from: source.preview?.from ?? from,
@@ -224,11 +224,11 @@ export class SftpQueue {
   }
   private async copy(job: Job, signal: AbortSignal) {
     const browser = this.contexts.get(job.id),
-      local = browser || this.sites.local;
+      local = browser instanceof HostDiskSite ? new HostDiskSite(this.id) : browser || this.sites.local;
     const uploading = job.side === 'local',
       source = uploading ? local : this.sites.remote,
       dest = uploading ? this.sites.remote : local;
-    const systemDownload = !uploading && browser && (browser instanceof SharedSite || !browser.root);
+    const systemDownload = !uploading && (browser instanceof SharedSite || browser instanceof BrowserSite && !browser.root);
     const plan: Part[] = [];
     const visited = new Set<string>();
     async function scan(entry: Entry, parent: string, parentRelative: string) {
@@ -241,6 +241,7 @@ export class SftpQueue {
       plan.push({ entry, parent, relative, parentRelative });
       if (entry.kind === 'directory') {
         const listing = await source.list(entry.path);
+        job.skipped += listing.hidden ?? 0;
         if (visited.has(listing.directory)) throw new Error('目录出现循环：' + entry.path);
         visited.add(listing.directory);
         for (const child of listing.entries) await scan(child, listing.directory, relative);
@@ -334,7 +335,7 @@ export class SftpQueue {
           signal.throwIfAborted();
           if (!/目标已有同名文件/.test((error as Error).message) && (error as { status?: number }).status !== 409)
             throw error;
-          const decision = policy || (await this.conflict(name, signal));
+          const decision = policy || (await this.conflict(name, signal, target));
           if (decision.all && decision.action !== 'rename') policy = decision;
           if (decision.action === 'skip') {
             job.skipped++;
@@ -403,19 +404,20 @@ export class SftpQueue {
       if (browser instanceof SharedSite) {
         if (!uploading) throw new Error('共享主机文件仅供读取。');
         return await browser.upload(this.id, entry.path, target, name, transferId, overwrite, signal);
-      } else if (browser)
+      } else if (browser instanceof BrowserSite)
         return await webUpload(this.id, target, name, await browser.file(parent, entry.name), transferId, overwrite, signal);
-      else
-        return await lanRequest(uploading ? 'sftp-upload' : 'sftp-download', {
-          id: this.id,
-          transferId,
-          overwrite,
-          localDirectory: uploading ? parent : target,
-          localName: uploading ? entry.name : name,
-          path: uploading ? target : entry.path,
-          name,
-          ...(entry.preview && { preview: { plan: entry.preview.plan, item: entry.preview.item } }),
-        });
+      const payload = {
+        id: this.id,
+        transferId,
+        overwrite,
+        localDirectory: uploading ? parent : target,
+        localName: uploading ? entry.name : name,
+        path: uploading ? target : entry.path,
+        name,
+        ...(entry.preview && { preview: { plan: entry.preview.plan, item: entry.preview.item } }),
+      };
+      if (browser instanceof HostDiskSite) return await browser.transfer(uploading, { ...payload, size: entry.size }, signal);
+      return await lanRequest(uploading ? 'sftp-upload' : 'sftp-download', payload);
     } finally {
       active.transferId = undefined;
       clearTimeout(timer);

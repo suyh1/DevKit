@@ -174,7 +174,7 @@ export default function SharingVisitors({ ref, draft, saved, catalog, issue, cha
           <button key={i} type="button" data-visitor-index={i} aria-pressed={i === index} onClick={() => select(i)}
             tabIndex={i === index || (i === matches[0].i && !matches.includes(current)) ? 0 : -1}>
             <strong>{row.name || '新访客'}</strong>
-            <span>{count ? count + ' 个栏目' : '未分配'}{edited && <em>{row.hasPassword ? '已修改' : '新增'}</em>}</span>
+            <span>{row.remoteAdmin && '管理 · '}{count ? count + ' 个栏目' : '未分配'}{edited && <em>{row.hasPassword ? '已修改' : '新增'}</em>}</span>
           </button>)}
         {!matches.length && !!visitors.length && <p>找不到该访客。<button type="button" className="text-button"
           onClick={() => setSearch('')}>清除搜索</button></p>}
@@ -210,6 +210,13 @@ export default function SharingVisitors({ ref, draft, saved, catalog, issue, cha
           <span>通用口令可访问主机开放的所有栏目。</span>
           <button type="button" className="text-button" onClick={() => setDefault(false)}>仅允许访客登录</button>
         </div>}
+        <label className="visitor-remote-admin">
+          <input type="checkbox" checked={visitor.remoteAdmin === true}
+            onChange={event => update({ ...visitor, remoteAdmin: event.target.checked })} />
+          <span><strong>完整远程管理</strong>
+            <small>仅授予可信管理员。在已开放的栏目和操作范围内，可直接访问主机目录、未发布仓库或维护文件共享。保存后该账号需重新登录。</small>
+          </span>
+        </label>
         <VisitorPermissions visitor={visitor} draft={draft} catalog={catalog} update={update}
           openServices={manage} query={query} setQuery={setQuery} />
       </fieldset>}

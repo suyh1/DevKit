@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { FileCode, FolderOpen, History, RefreshCw, Save } from 'lucide-react';
+import { ArrowUp, FileCode, FolderOpen, History, RefreshCw, Save } from 'lucide-react';
 import ChangePreview from './ChangePreview';
 import CodeEditor from './CodeEditor';
 import type { EditorLanguage } from './CodeEditor';
 import { useConfirmation } from './Confirmation';
+import { hasRemoteAdmin } from './project-api';
 import { jarRequest } from './jar-api';
 import type { JarConfigDocument, JarConfigList, JarStatus } from './jar-api';
 import { serviceStates, serviceTime } from './jar-presentation';
@@ -18,7 +19,7 @@ function withOriginalFormat(text: string, original: string) {
   return bom + text.replaceAll('\n', newline);
 }
 
-export type ConfigRequest = <T>(action: 'config-list' | 'config-read' | 'config-save' | 'config-backup', payload: { id: string; name?: string; hash?: string; content?: string }) => Promise<T>;
+export type ConfigRequest = <T>(action: 'config-list' | 'config-read' | 'config-save' | 'config-backup', payload: { id: string; subdirectory?: string; name?: string; hash?: string; content?: string }) => Promise<T>;
 
 export default function ConfigFilesDialog({ item, editable, close, request = jarRequest, kind = 'jar', runtime }: {
   item: { id: string; name: string; path: string };
@@ -107,8 +108,33 @@ export default function ConfigFilesDialog({ item, editable, close, request = jar
     });
   }
 
-  const files = listing?.files ?? [];
   const jar = kind === 'jar';
+  const subdirectory = listing?.subdirectory || '';
+  const folders = jar && typeof window !== 'undefined' && (window.devkitJar || hasRemoteAdmin()) ? listing?.folders || [] : [];
+  const qualified = (name: string) => subdirectory ? subdirectory + '/' + name : name;
+  const files = (listing?.files ?? []).map(qualified);
+  const fileChoices = files.map((name, index) => <option key={name} value={name}>{listing?.files[index]}</option>);
+  async function navigate(next: string) {
+    const switching = next !== subdirectory;
+    if (switching && dirty && !await confirm({
+      title: '放弃未保存的配置修改？',
+      detail: <><p>当前文件 · <code>{file?.name}</code></p>
+        <p>切换到「{next || '工作目录'}」将丢失尚未保存的修改。</p></>,
+      confirm: '放弃修改并切换',
+    })) return;
+    await run(async () => {
+      const result = await request<JarConfigList>('config-list', { ...identity, ...(next && { subdirectory: next }) });
+      if ((result.subdirectory || '') !== next) throw Error('目标主机未开放配置子目录，请刷新服务列表。');
+      setListing(result);
+      if (switching) {
+        setFile(null);
+        setBackup(null);
+        setDraft('');
+        setSavedName('');
+        setMode('edit');
+      }
+    });
+  }
   const actions = file && (
     <footer className="jar-config-actions">
       <div className="pc-actions">
@@ -130,16 +156,25 @@ export default function ConfigFilesDialog({ item, editable, close, request = jar
         <div className="jar-config-directory">
           <FolderOpen size={16} aria-hidden="true" />
           <div><span>{listing?.directory ? '配置目录' : '应用路径'}</span><code>{listing?.directory || item.path}</code></div>
+          {subdirectory && <button type="button" className="text-button" disabled={!editable || busy}
+            onClick={() => void navigate(subdirectory.split('/').slice(0, -1).join('/'))}><ArrowUp size={14} />上一级</button>}
         </div>
         <div className="pc-field-action">
-          <Field label={jar ? '同目录配置文件' : '已登记配置文件'}>
-            <select value={file?.name || ''} disabled={!editable || !files.length} onChange={event => void read(event.target.value)}>
-              <option value="" disabled>{busy && !listing ? '正在读取配置列表…' : '选择配置文件'}</option>
+          <Field label={!jar ? '已登记配置文件' : folders.length ? '配置文件与子目录' : subdirectory ? '当前目录配置文件' : '同目录配置文件'}>
+            <select value={file?.name || ''} disabled={!editable || busy || !(files.length || folders.length)} onChange={event => {
+              const name = event.target.value;
+              if (jar && name.startsWith('./')) void navigate(qualified(name.slice(2)));
+              else void read(name);
+            }}>
+              <option value="" disabled>{busy && !listing ? '正在读取配置列表…' : folders.length ? '选择文件或进入子目录' : '选择配置文件'}</option>
+              {folders.length > 0 && <optgroup label="进入子目录">
+                {folders.map(name => <option key={name} value={'./' + name}>{name}/</option>)}
+              </optgroup>}
               {file && !files.includes(file.name) && <option value={file.name} disabled>{file.name}（已移出列表）</option>}
-              {files.map(name => <option key={name} value={name}>{name}</option>)}
+              {folders.length && files.length ? <optgroup label="当前目录配置文件">{fileChoices}</optgroup> : fileChoices}
             </select>
           </Field>
-          <button type="button" className="secondary-button" disabled={!editable} onClick={() => void run(async () => setListing(await request<JarConfigList>('config-list', identity)))}><RefreshCw size={14} />刷新列表</button>
+          <button type="button" className="secondary-button" disabled={!editable || busy} onClick={() => void navigate(subdirectory)}><RefreshCw size={14} />刷新列表</button>
         </div>
         {listing && !files.length && <p className="jar-help">此目录暂无支持的配置文件。可读取 512 KiB 以内的 UTF-8 YAML、Properties、JSON、XML、TOML、INI、CONF 和 CFG 文件。</p>}
       </div>

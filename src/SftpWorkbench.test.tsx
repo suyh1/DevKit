@@ -4,6 +4,8 @@ import { ConfirmationProvider } from './Confirmation';
 import SftpWorkbench from './SftpWorkbench';
 import { chosenUploads, type PreviewRow } from './SftpPreview';
 import { transferSummary } from './session-transfers';
+import { setRemoteAccess } from './workspace-remote';
+import { emptySharingServices } from '../shared/sharing.mjs';
 
 it('关闭会话时分别核对传输、等待、暂存和失败，空队列不阻断关闭', () => {
   expect(transferSummary(0, 0, 0, 0)).toBe('');
@@ -16,6 +18,29 @@ function markup(portal: boolean) {
     <ConfirmationProvider><SftpWorkbench session="session" portal={portal} /></ConfirmationProvider>,
   );
 }
+
+it('完整远程管理、终端和文件传输权限同时有效才展示主机磁盘', () => {
+  vi.stubGlobal('window', {});
+  try {
+    const services = emptySharingServices();
+    const grant = services['lan-hosts'];
+    grant.enabled = grant.files = grant.terminal = true;
+    setRemoteAccess({ role: 'owner', services });
+    expect(markup(true)).not.toContain('主机磁盘');
+    setRemoteAccess({ role: 'editor', services, remoteAdmin: true });
+    expect(markup(true)).toContain('主机磁盘');
+    expect(markup(true)).toContain('已发布共享');
+    expect(markup(false)).not.toContain('主机磁盘');
+    for (const key of ['enabled', 'terminal', 'files']) {
+      grant[key] = false;
+      expect(markup(true)).not.toContain('主机磁盘');
+      grant[key] = true;
+    }
+  } finally {
+    setRemoteAccess(null);
+    vi.unstubAllGlobals();
+  }
+});
 
 it('网页首次打开提示选择文件并提供两种来源，桌面端保留本机目录入口', () => {
   vi.stubGlobal('window', {});

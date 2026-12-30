@@ -18,7 +18,7 @@ import ResultPager from './ResultPager';
 import SegmentedControl from './SegmentedControl';
 import { WorkspaceShortcuts } from './related-workspaces';
 import { measureDirectoryRoom } from './directory-room';
-import type { FileShare } from './planning-share-api';
+import { managesHostShares, type FileShare } from './planning-share-api';
 import { copyAddress, localLink, scopeLabel, sharesPerPage, shareStatus, shareTone, visitorAvailability } from './share-presentation';
 import { useVerifiedSharingStatus } from './sharing-status';
 
@@ -69,7 +69,7 @@ function State({ item }: { item: FileShare }) {
         {shareStatus(item)}
       </span>
       <span title="发布由访客访问权限控制，服务运行时可用">
-        {visitorAvailability(item, host)}
+        {managesHostShares() && item.published && item.running ? '获准访客可下载' : visitorAvailability(item, host)}
       </span>
     </span>
   );
@@ -77,6 +77,9 @@ function State({ item }: { item: FileShare }) {
 function ShareDetail({ item, actions, close }: { item: FileShare; actions: Actions; close: () => void }) {
   const launch = item.running && item.links[0];
   const lanAddress = item.lan && item.links.find((link) => !localLink(link));
+  const remote = managesHostShares();
+  const webpage = item.running && remote && (item.published
+    ? '/api/file-shares/browse/' + encodeURIComponent(item.id) + '/' : lanAddress);
   return (
     <section className="pl-surface pl-share-detail">
       <header>
@@ -111,7 +114,10 @@ function ShareDetail({ item, actions, close }: { item: FileShare; actions: Actio
         <div className="fs-share-head">
           <h2>{item.name}</h2>
           <code>{launch ? new URL(launch).host : `端口 ${item.port}`}</code>
-          {launch && (
+          {webpage && <a className="pl-button" href={webpage} target="_blank" rel="noopener noreferrer">
+            <ArrowUpRight size={16} />打开网页
+          </a>}
+          {launch && !remote && (
             <button
               className="pl-button"
               type="button"
@@ -142,7 +148,9 @@ function ShareDetail({ item, actions, close }: { item: FileShare; actions: Actio
             <p className="pl-meta">
               {item.lan
                 ? '暂未获取局域网地址，请检查网络后刷新。'
-                : '独立链接仅此设备可用。如需其他设备直连，请编辑共享并允许局域网访问。'}
+                : remote ? item.published ? '独立链接仅共享主机可用。可通过工作台浏览和下载。'
+                  : '独立链接仅共享主机可用。如需在此浏览，请发布到工作台。'
+                  : '独立链接仅此设备可用。如需其他设备直连，请编辑共享并允许局域网访问。'}
             </p>
           ))}
         {item.error && (

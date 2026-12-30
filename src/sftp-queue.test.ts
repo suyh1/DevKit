@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { lanRequest } from './lan-api';
 import { SftpQueue } from './sftp-queue';
-import { BrowserSite, SharedSite, type Entry, type Site } from './sftp-sites';
+import { BrowserSite, HostDiskSite, SharedSite, type Entry, type Site } from './sftp-sites';
 
 vi.mock('./lan-api', () => ({ lanRequest: vi.fn() }));
 const folder: Entry = { path: '/local/folder', name: 'folder', kind: 'directory' };
@@ -29,6 +29,35 @@ function setup() {
   return { queue, sites };
 }
 describe('SFTP 传输队列', () => {
+  it('主机磁盘双向传输文件夹经原队列，重连后更新会话且不经过访客浏览器下载', async () => {
+    const { queue, sites } = setup();
+    const disk = new HostDiskSite('first');
+    const calls: { route: string; id: string; localDirectory?: string; localName?: string }[] = [];
+    vi.stubGlobal('fetch', async (route: string, options: RequestInit) => {
+      const input = JSON.parse(String(options.body));
+      calls.push({ route, ...input });
+      return Response.json(route.endsWith('host-list')
+        ? { directory: folder.path, parent: '/local', entries: children, hidden: 1 }
+        : route.endsWith('host-mkdir') ? input.path + '/' + input.name : {});
+    });
+    try {
+      queue.add('local', [folder], '/local', '/dest', true, disk);
+      queue.add('remote', [folder], '/remote', '/saved', true, disk);
+      queue.attach('second', sites);
+      queue.process();
+      await vi.waitFor(() => expect(queue.jobs.map(job => job.state)).toEqual(['done', 'done']));
+      expect(queue.jobs[0].skipped).toBe(1);
+      expect(calls.every(input => input.id === 'second')).toBe(true);
+      expect(calls.map(input => input.route)).toEqual([
+        'host-list', 'host-upload', 'host-upload', 'host-mkdir', 'host-download', 'host-download',
+      ].map(action => '/api/lan-hosts/' + action));
+      expect(calls[2]).toMatchObject({ localDirectory: '/local/folder', localName: 'two' });
+      expect(calls[5]).toMatchObject({ localDirectory: '/saved/folder', localName: 'two' });
+    } finally {
+      queue.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
   it('保留驱动的逐文件备份回执，结果不确定时禁止重试并暂停队列', async () => {
     const { queue } = setup();
     const receipt = { message: '请核对', destination: '/dest/two', backupPath: '/old/two' };

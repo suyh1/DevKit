@@ -5,13 +5,17 @@ import SegmentedControl from './SegmentedControl';
 import { Modal, ModalCancel } from './project-components';
 import { TextInput } from './TextControl';
 import SftpSitePane, { formatSize, type FileSelection } from './SftpSitePane';
-import { BrowserSite, directoryPicker, serverSite, sharedRoots, SharedSite, validName, type ShareRoot, type Side } from './sftp-sites';
+import { BrowserSite, directoryPicker, HostDiskSite, serverSite, sharedRoots, SharedSite, validName, type ShareRoot, type Side } from './sftp-sites';
+import { hasRemoteAdmin } from './project-api';
+import { remoteAccess } from './workspace-remote';
+import { useConfirmation } from './Confirmation';
 import SftpPreview from './SftpPreview';
 import { SftpQueue, type Job, type Decision } from './sftp-queue';
 import { transferSummary, useSessionTransfers } from './session-transfers';
 import './sftp-workbench.css';
 
-type Conflict = { name: string; resolve: (decision: Decision) => void };
+type Conflict = { name: string; target: string; resolve: (decision: Decision) => void };
+type Source = 'device' | 'host' | 'disk';
 const status = {
   review: '待核对',
   held: '暂存 · 待启动',
@@ -32,7 +36,12 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
   const [seekJob,setSeekJob]=useState<number>();
   const jobs=useRef<HTMLUListElement>(null);
   const [browser, setBrowser] = useState(() => (portal ? new BrowserSite() : undefined));
-  const [source, setSource] = useState<'device' | 'host'>('device');
+  const [source, setSource] = useState<Source>('device');
+  const grant = portal ? remoteAccess()?.services?.['lan-hosts'] : undefined;
+  const canUseDisk = grant?.enabled && grant.terminal && grant.files && hasRemoteAdmin();
+  const disk = useMemo(() => canUseDisk && source === 'disk' ? new HostDiskSite(session) : undefined, [canUseDisk, source, session]);
+  const diskPath = useRef('.');
+  const confirm = useConfirmation();
   const host = portal && source === 'host';
   const [roots, setRoots] = useState<ShareRoot[]>(), [rootId, setRootId] = useState('');
   const [rootError, setRootError] = useState(''), [reload, setReload] = useState(0);
@@ -65,7 +74,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
       new SftpQueue(
         update,
         (side) => setRevision((current) => ({ ...current, [side]: current[side] + 1 })),
-        (name, signal) =>
+        (name, signal, target) =>
           new Promise((resolve, reject) => {
             function abort() {
               setConflict(undefined);
@@ -78,6 +87,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
             setApplyAll(false);
             setConflict({
               name,
+              target,
               resolve: (decision) => {
                 signal.removeEventListener('abort', abort);
                 setConflict(undefined);
@@ -121,15 +131,27 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
     setPaths(current => ({ ...current, local: '' }));
     setRootVersion(v => v + 1);
   }
-  function enqueue(selection: FileSelection, hold: boolean, destination?: string) {
+  async function enqueue(selection: FileSelection, hold: boolean, destination?: string) {
     const uploading = selection.side === 'local';
     if (host && uploading && !shared) return;
     const to = host && !uploading ? '/' : destination || paths[uploading ? 'remote' : 'local'];
     if (!to) return;
+    if (disk && !(await confirm({
+      title: uploading ? '从共享主机上传？' : '下载到共享主机磁盘？',
+      context: selection.entries.length + ' 项 · ' + (name || label),
+      detail: <div className="sftp-delete-summary">
+        <span>{uploading ? '共享主机磁盘' : '远端'}</span><code>{selection.from}</code>
+        {selection.entries.slice(0, 3).map(entry => <span key={entry.path}>{entry.name}</span>)}
+        {selection.entries.length > 3 && <span>另有 {selection.entries.length - 3} 项</span>}
+        <span>{uploading ? '上传到远端' : '写入共享主机磁盘'}</span><code>{to}</code>
+        <span>同名目录将合并，覆盖同名文件需另行确认。</span>
+      </div>,
+      confirm: hold ? '加入队列' : '开始传输',
+    }))) return;
     setTab('queue');
     setPage(0);
     setError('');
-    const local = host ? (uploading ? shared : new BrowserSite()) : browser;
+    const local = host ? (uploading ? shared : new BrowserSite()) : disk ?? browser;
     queue.add(selection.side, selection.entries, selection.from, to, hold, local);
   }
   async function choose() {
@@ -184,7 +206,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
     if(el){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest'})}
     setSeekJob(undefined);
   },[seekJob,tab,currentPage]);
-  const localTools = portal && !host && (
+  const localTools = portal && !host && !disk && (
     <>
       {!browser?.root && (
         <>
@@ -219,10 +241,11 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
       {name && <strong className="sftp-host-title" title={name}>{name} · {queueOnly?'传输队列':label+' 文件'}</strong>}
       {portal && (
         <div className="sftp-source">
-          <SegmentedControl<'device' | 'host'>
+          <SegmentedControl<Source>
             label="左栏文件来源"
-            value={source}
-            options={[{ value: 'device', label: '我的设备' }, { value: 'host', label: '共享主机' }]}
+            value={source === 'disk' && !disk ? 'device' : source}
+            options={[{ value: 'device', label: '我的设备' }, { value: 'host', label: canUseDisk ? '已发布共享' : '共享主机' },
+              ...(canUseDisk ? [{ value: 'disk' as const, label: '主机磁盘' }] : [])]}
             disabled={!session}
             onChange={next => {
               if (source === next) return;
@@ -245,8 +268,9 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
               <RefreshCw size={15} />
             </button>
           </div>}
-          {!host && selectionNote && <span className="sftp-selection" role="status">{selectionNote}</span>}
-          <p className="lan-note">{host ? '共享主机文件只读，可上传到右侧目标。下载由浏览器保存。'
+          {!host && !disk && selectionNote && <span className="sftp-selection" role="status">{selectionNote}</span>}
+          <p className="lan-note">{disk ? '直接读写共享主机磁盘，受保护内容已隐藏。单文件最多 128 MiB。'
+            : host ? '共享主机文件只读，可上传到右侧目标。下载由浏览器保存。'
             : browser?.root ? '下载位置：' + browser.root.name + ' 内的当前目录'
             : '仅显示你选择的文件。下载由浏览器保存，文件夹保存为 ZIP。'}</p>
         </div>
@@ -262,21 +286,21 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
           <SftpSitePane
             key={side === 'local' ? 'local-' + rootVersion : 'remote'}
             side={side}
-            site={side === 'local' && browser ? (host ? shared! : browser) : sites[side]}
-            label={side === 'local' ? (host ? '共享主机' : portal ? '我的设备' : '本机') : '目标'}
-            initialPath={side === 'local' && !host ? devicePath.current : '.'}
+            site={side === 'local' && browser ? (host ? shared! : disk ?? browser) : sites[side]}
+            label={side === 'local' ? (host ? '共享主机' : disk ? '共享主机磁盘' : portal ? '我的设备' : '本机') : '目标'}
+            initialPath={side === 'local' && !host ? disk ? diskPath.current : devicePath.current : '.'}
             sharedSource={side === 'local' && host}
-            emptyMessage={side === 'local' && !host && browser?.empty
+            emptyMessage={side === 'local' && !host && !disk && browser?.empty
               ? '尚未选择文件。点击「选择文件夹」浏览这台设备上的文件，或点击「选择文件」添加单个文件。' : undefined}
             toolbar={side === 'local' ? localTools : undefined}
-            writable={side === 'remote' || !portal || (!host && !!browser?.root)}
+            writable={side === 'remote' || !portal || !!disk || (!host && !!browser?.root)}
             native={!portal && side === 'local'}
             connected={!!session}
             revision={revision[side]}
             drag={drag}
             ready={(side === 'remote' && host) || !!paths[side === 'local' ? 'remote' : 'local']}
             onDirectory={(path) => {
-              if (side === 'local' && !host) devicePath.current = path;
+              if (side === 'local' && !host) (disk ? diskPath : devicePath).current = path;
               setPaths((current) => (current[side] === path ? current : { ...current, [side]: path }));
             }}
             enqueue={enqueue}
@@ -458,8 +482,8 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
           }}
         >
           <div className="sftp-edit-context">
-            <span>{activeJob?.side==='remote'?'本机':'目标'}</span>
-            <code>{reviewing?.remote || activeJob?.to}</code>
+            <span>{activeJob?.side==='remote' ? activeJob.origin || '本机' : '目标'}</span>
+            <code>{reviewing?.remote || conflict.target}</code>
           </div>
           <p className="sftp-edit-original">{reviewing?'相对路径':'原文件名'} <bdi>{reviewing?.relative || conflict.name}</bdi></p>
           {reviewing?<p>覆盖会替换目标文件。只对这一项生效，其他文件将分别确认。</p>:<>

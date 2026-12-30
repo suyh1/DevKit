@@ -473,4 +473,7 @@
 .host-directory-current code { flex: 1 1 10rem; user-select: text; }
 .host-directory-current .run-button { margin-inline-start: auto; white-space: nowrap; }
 .host-directory-results .host-directory-list { max-height: 45dvh; overflow: auto; overscroll-behavior: contain; }
+.host-directory-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-block: 6px; }
+.host-directory-filter .text-control { flex: 1 1 10rem; min-width: 0; }
+.host-directory-filter span { font-size: 12px; color: var(--muted); }
 .host-directory-list button .lucide-file { color: var(--muted); }

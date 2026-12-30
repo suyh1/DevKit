@@ -9,7 +9,7 @@ export type Entry = {
   modified?: number;
   preview?: { plan: string; item: string; relative: string; from: string; to: string; local: string; remote: string };
 };
-export type Listing = { directory: string; parent: string; entries: Entry[] };
+export type Listing = { directory: string; parent: string; entries: Entry[]; hidden?: number };
 export type Side = 'local' | 'remote';
 export type Site = {
   list(path: string): Promise<Listing>;
@@ -34,6 +34,26 @@ export function validName(name: string) {
 }
 export function childPath(parent: string, name: string) {
   return parent.replace(/\/$/, '') + '/' + validName(name);
+}
+
+// This adapter never resolves a visitor's browser path on the shared host.
+export class HostDiskSite implements Site {
+  constructor(readonly id: string) {}
+  list(path: string) {
+    return remoteRequest<Listing>('lan-hosts', 'host-list', { id: this.id, path });
+  }
+  mkdir(path: string, name: string, merge?: boolean) {
+    return remoteRequest<string>('lan-hosts', 'host-mkdir', { id: this.id, path, name, merge });
+  }
+  rename(path: string, name: string, newName: string) {
+    return remoteRequest('lan-hosts', 'host-rename', { id: this.id, path, name, newName, confirmed: true });
+  }
+  remove(path: string, name: string) {
+    return remoteRequest('lan-hosts', 'host-remove', { id: this.id, path, name, confirmed: true });
+  }
+  transfer(upload: boolean, payload: unknown, signal: AbortSignal) {
+    return remoteRequest('lan-hosts', upload ? 'host-upload' : 'host-download', payload, signal);
+  }
 }
 
 export type ShareRoot = { id: string; share: string; label: string; directory: boolean };

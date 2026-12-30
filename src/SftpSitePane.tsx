@@ -508,6 +508,7 @@ export default function SftpSitePane({
       <footer>
         <span>
           匹配 {items.length} 项 · 本页 {visible.length} 项 · 共选 {selected.length} 项
+          {!!listing?.hidden && ' · 已隐藏 ' + listing.hidden + ' 项受保护内容'}
         </span>
         {items.length > perPage && (
           <>

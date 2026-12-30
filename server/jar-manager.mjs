@@ -498,7 +498,7 @@ export async function createJarManager(directory, dependencies = {}) {
     if (['config-list', 'config-read', 'config-save', 'config-backup'].includes(action)) {
       if (options.allowEdit === false) throw new Error('未授予服务编辑权限。');
       if (action === 'config-save') guard.invalidate(value.id);
-      return jarConfigs(folder, find(value.id), action, value);
+      return jarConfigs(folder, find(value.id), action, value, options);
     }
     if (action === 'upsert' || action === 'remove') {
       if (value.revision !== state.revision) throw new Error('列表已被修改，请刷新后重试。');
@@ -581,6 +581,9 @@ export async function createJarManager(directory, dependencies = {}) {
   const manager = {
     batches,
     request(action, value, options) {
+      // Only the direct desktop IPC uses no options. Managed/forwarded calls
+      // always supply a rights object, including when talking to an old peer.
+      if (options === undefined && action.startsWith('config-')) options = { remoteAdmin: true };
       if (closed) return Promise.reject(new Error('服务管理器已关闭。'));
       if (batchActions.includes(action)) {
         return batches.request(action, value || {}, {

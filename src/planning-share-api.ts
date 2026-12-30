@@ -1,4 +1,5 @@
-import { remoteRequest } from './workspace-remote';
+import { remoteAccess, remoteRequest } from './workspace-remote';
+import { hasRemoteAdmin } from './project-api';
 
 type DesktopBridge = { request(action: string, value?: unknown): Promise<unknown> };
 declare global {
@@ -19,5 +20,12 @@ export async function desktopRequest<T>(bridge: DesktopBridge | undefined, actio
   if (result.error) throw Object.assign(new Error(result.error), { status: result.status });
   return result.data;
 }
-export const fileShareRequest = <T,>(action: string, value?: unknown) => desktopRequest<T>(window.devkitFileShares, action, value);
+export const managesHostShares = () => hasRemoteAdmin() && remoteAccess()?.services?.['file-shares']?.enabled === true;
+export function fileShareRequest<T>(action: string, value?: unknown) {
+  if (managesHostShares()) {
+    const edit = ['toggle', 'remove', 'save'].includes(action);
+    return remoteRequest<T>('file-shares', 'manage-' + action, edit ? { ...value as object, confirmed: true } : value);
+  }
+  return desktopRequest<T>(window.devkitFileShares, action, value);
+}
 export const publishedShares = (signal?: AbortSignal) => remoteRequest<{ shares: PublishedShare[] }>('file-shares', 'get', undefined, signal);
