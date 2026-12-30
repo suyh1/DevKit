@@ -2,6 +2,8 @@ import { lanRequest } from './lan-api';
 import { downloadBlob } from './files';
 import {
   BrowserSite,
+  browserFileError,
+  webFileLimit,
   HostDiskSite,
   SharedSite,
   childPath,
@@ -38,6 +40,8 @@ function transferNotice(value: unknown): TransferNotice | undefined {
 }
 type State = 'review' | 'held' | 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
 export type Job = {
+  browserDownload?: string;
+  browserTarget?: string;
   origin?: string;
   id: number;
   side: Side;
@@ -83,6 +87,10 @@ export class SftpQueue {
       .filter((entry) => entry.kind !== 'other')
       .map((source) => ({
         id: ++this.sequence,
+        browserTarget: side === 'remote' && browser instanceof BrowserSite
+          ? browser.root ? browser.root.name + (to === '/' ? '' : to)
+            : '浏览器下载位置' + (source.kind === 'directory' ? '（ZIP）' : '')
+          : undefined,
         origin: source.preview
           ? '差异预演'
           : browser instanceof SharedSite
@@ -212,7 +220,8 @@ export class SftpQueue {
       this.contexts.delete(job.id);
     } catch (error) {
       job.state = controller.signal.aborted ? 'cancelled' : 'failed';
-      job.error = controller.signal.aborted ? '已取消' : (error as Error).message;
+      job.error = controller.signal.aborted ? '已取消' : this.contexts.get(job.id) instanceof BrowserSite
+        ? browserFileError(error) : (error as Error).message;
     } finally {
       if (this.active?.job === job) this.active = undefined;
       if (!this.disposed) {
@@ -229,6 +238,9 @@ export class SftpQueue {
       source = uploading ? local : this.sites.remote,
       dest = uploading ? this.sites.remote : local;
     const systemDownload = !uploading && (browser instanceof SharedSite || browser instanceof BrowserSite && !browser.root);
+    const zip = systemDownload && job.source.kind === 'directory';
+    const archiveLimit = 256 * 1024 * 1024;
+    const archiveError = '浏览器目录打包超过 256 MiB，请分批下载、选择可写目录或使用桌面端。';
     const plan: Part[] = [];
     const visited = new Set<string>();
     async function scan(entry: Entry, parent: string, parentRelative: string) {
@@ -246,15 +258,17 @@ export class SftpQueue {
         visited.add(listing.directory);
         for (const child of listing.entries) await scan(child, listing.directory, relative);
       } else {
+        if ((browser instanceof BrowserSite || systemDownload) && (entry.size || 0) > webFileLimit)
+          throw new Error(relative + ' 超过网页单文件上限 128 MiB，请使用桌面端。');
         job.files++;
         job.total += entry.size || 0;
+        if (zip && job.total > archiveLimit) throw new Error(archiveError);
       }
     }
     await scan(job.source, job.from, '');
     signal.throwIfAborted();
-    const archive = systemDownload && job.source.kind === 'directory' ? new (await import('jszip')).default() : undefined;
-    if (archive && job.total > 256 * 1024 * 1024)
-      throw new Error('浏览器目录打包超过 256 MiB，请使用可写本机目录或桌面端。');
+    const archive = zip ? new (await import('jszip')).default() : undefined;
+    let zipBytes = 0;
     const dirs = new Map([['', job.to]]);
     const completed = systemDownload ? new Set<string>() : this.completed.get(job.id) || new Set<string>();
     this.completed.set(job.id, completed);
@@ -298,6 +312,7 @@ export class SftpQueue {
         name = entry.name,
         overwrite = false;
       const progress = (bytes: number) => {
+        if (archive && zipBytes + bytes > archiveLimit) throw new Error(archiveError);
         job.fileBytes = bytes;
         job.bytes = before + bytes;
         const now = performance.now();
@@ -313,8 +328,10 @@ export class SftpQueue {
           if (systemDownload) {
             const blob = await webDownload(this.id, entry.path, signal, progress);
             signal.throwIfAborted();
-            if (archive) archive.file(relative, blob!);
-            else downloadBlob(blob!, name);
+            if (archive) {
+              zipBytes += blob!.size;
+              archive.file(relative, blob!);
+            } else job.browserDownload = downloadBlob(blob!, name);
           } else {
             const notice = transferNotice(
               await this.transfer(job, entry, parent, target, name, overwrite, signal, progress),
@@ -355,7 +372,7 @@ export class SftpQueue {
       this.changed();
       const zip = await archive.generateAsync({ type: 'blob' }, () => signal.throwIfAborted());
       signal.throwIfAborted();
-      downloadBlob(zip, job.source.name + '.zip');
+      job.browserDownload = downloadBlob(zip, job.source.name + '.zip');
     }
   }
   private async transfer(

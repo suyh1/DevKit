@@ -86,7 +86,28 @@ export class SharedSite implements Site {
 
 type Directory = FileSystemDirectoryHandle & { values(): AsyncIterableIterator<FileSystemHandle> };
 export type DirectoryPicker = (options: { mode: 'readwrite' }) => Promise<Directory>;
-export const directoryPicker = () => (window as Window & { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker;
+export function directoryPicker() {
+  const picker = (window as Window & { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker;
+  return window.isSecureContext !== false && typeof picker === 'function' ? picker : undefined;
+}
+export const webFileLimit = 128 * 1024 * 1024;
+export function browserFileError(error: unknown) {
+  const { name, message } = (error ?? {}) as Error;
+  switch (name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return '浏览器未授权访问这个目录。请重新选择并允许读写，或改用选择文件和浏览器下载。';
+    case 'NotFoundError':
+    case 'NotReadableError':
+      return '所选文件或目录已移动、发生变化或无法读取。请检查后重新选择。';
+    case 'QuotaExceededError':
+      return '本机可用空间不足。请释放空间或更换下载位置。';
+    case 'AbortError':
+      return '浏览器已中止读写。请检查目录权限和可用空间后重试。';
+    default:
+      return message || '文件读写失败，请检查所选位置和连接后重试。';
+  }
+}
 
 // Paths in this adapter always belong to the visitor. Only file data crosses the sharing API.
 export class BrowserSite implements Site {
@@ -94,17 +115,36 @@ export class BrowserSite implements Site {
   private folders = new Set(['/']);
   constructor(readonly root?: Directory) {}
   get empty() { return !this.root && !this.files.size; }
-  add(files: File[]) {
+  // A queued folder upload must keep its own file list when a visitor
+  // selects more files or switches to another local directory.
+  snapshot() {
+    const site = new BrowserSite(this.root);
+    site.files = new Map(this.files);
+    site.folders = new Set(this.folders);
+    return site;
+  }
+  add(files: File[], folder = false) {
     const paths = files.map(file => (file.webkitRelativePath || file.name).split('/').map(validName));
+    if (folder && !files.length) throw new Error('目录内没有可选文件。浏览器选择文件夹不包含空目录。');
+    if (folder && paths.some((parts, index) => parts.length < 2 || parts[0] !== paths[0][0] || parts.at(-1) !== files[index].name))
+      throw new Error('浏览器未提供完整目录层级。为避免上传到错误位置，请改选文件或使用桌面端。');
+    const incoming = new Map<string, File>();
+    const dirs = new Set<string>();
+    const conflict = (path: string) => new Error('选区内有同名项 ' + path + '，请清空选区后重新选择。');
     for (const [index, file] of files.entries()) {
       const parts = paths[index];
       let parent = '/';
       for (const part of parts.slice(0, -1)) {
         parent = childPath(parent, part);
-        this.folders.add(parent);
+        if (incoming.has(parent) || this.files.has(parent)) throw conflict(parent);
+        dirs.add(parent);
       }
-      this.files.set(childPath(parent, parts.at(-1)!), file);
+      const path = childPath(parent, parts.at(-1)!);
+      if (dirs.has(path) || this.folders.has(path) || incoming.has(path) || this.files.has(path)) throw conflict(path);
+      incoming.set(path, file);
     }
+    for (const dir of dirs) this.folders.add(dir);
+    for (const [path, file] of incoming) this.files.set(path, file);
     return paths.length && paths.every(parts => parts.length > 1 && parts[0] === paths[0][0])
       ? childPath('/', paths[0][0]) : '/';
   }
@@ -196,7 +236,7 @@ export async function webUpload(
   overwrite: boolean,
   signal: AbortSignal,
 ) {
-  if (file.size > 128 * 1024 * 1024) throw new Error('网页单个文件最多 128 MiB。');
+  if (file.size > webFileLimit) throw new Error('网页单个文件最多 128 MiB。');
   const query = new URLSearchParams({ id, path, name, transferId, overwrite: String(overwrite) });
   const response=await remoteResponse('/api/lan-hosts/file-upload?' + query, {
     method: 'POST',
@@ -219,7 +259,17 @@ export async function webDownload(
     body: JSON.stringify({ id, path }),
     signal,
   });
-  if (!response.body) throw new Error('下载通道不可用。');
+  if (response.body === null) throw new Error('下载通道不可用。请检查连接后重试。');
+  if (!response.body || typeof TransformStream !== 'function' || !response.body.pipeThrough) {
+    const blob = await response.blob();
+    signal.throwIfAborted();
+    progress(blob.size);
+    if (!sink) return blob;
+    await sink.write(blob);
+    signal.throwIfAborted();
+    await sink.close();
+    return;
+  }
   let bytes = 0;
   const stream = response.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({

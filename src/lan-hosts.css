@@ -58,6 +58,26 @@
 }
 .pc-dialog.lan-host-dialog[open],
 .lan-host-form { display: flex; flex-direction: column; min-height: 0; }
+.lan-terminal-paste .pc-modal-body {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.lan-terminal-paste :is(p, .pc-dialog-description) {
+  margin-block: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 13px;
+}
+.lan-terminal-paste p[role=alert] { color: var(--warning); }
+.lan-terminal-paste textarea.text-control {
+  width: 100%;
+  min-height: 96px;
+  max-height: 34dvh;
+  font-family: var(--font-mono);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .lan-host-dialog > .pc-modal-content { display: contents; }
 .lan-host-dialog > .pc-modal-content:disabled .lan-host-form { opacity: .8; }
 .lan-host-dialog > header, .lan-host-dialog > .pc-discard, .lan-host-footer { flex: none; }

@@ -1,10 +1,33 @@
 import { distLimits, distPath, validateDistFiles } from '../shared/nginx-dist.mjs';
 import { fileBase64 } from './file-base64';
+import { fileDigest } from './file-digest';
 
 export type DistFile = { name: string; blob: Blob };
 export type DistSource = { name: string; items: DistFile[]; entries: string[] };
 export type ManifestItem = { name: string; size: number; hash: string };
 type Chunk = { name: string; offset: number; data: string };
+
+export async function pickedSource(files: File[], signal: AbortSignal, progress: (text: string) => void) {
+  const [first] = files;
+  if (first?.webkitRelativePath)
+    return distSource(
+      first.webkitRelativePath.split('/')[0],
+      files.map((blob) => ({ name: blob.webkitRelativePath, blob })),
+    );
+  if (files.length !== 1) throw Error('每次只选择一个目录或一个 ZIP。');
+  return zipSource(first, signal, progress);
+}
+
+export async function droppedSource(data: DataTransfer, signal: AbortSignal, progress: (text: string) => void) {
+  // Some browsers add text/uri-list alongside a file. Capture the file entry before the drop event ends.
+  const items = Array.from(data.items).filter((item) => item.kind === 'file');
+  if (items.length > 1 || data.files.length > 1) throw Error('请拖入一个 dist 目录或 ZIP。');
+  const entry = items[0]?.webkitGetAsEntry?.();
+  if (entry?.isDirectory) return droppedFolder(entry, signal);
+  if (!data.files.length || !/\.zip$/i.test(data.files[0].name))
+    throw Error('未识别到目录或 ZIP。请使用「选择文件夹」或「选择 ZIP」。');
+  return zipSource(data.files[0], signal, progress);
+}
 
 export async function droppedFolder(entry: FileSystemEntry, signal: AbortSignal) {
   const files: DistFile[] = [];
@@ -130,12 +153,10 @@ export async function manifest(files: DistFile[], uri: string, signal: AbortSign
   for (const item of files) {
     signal.throwIfAborted();
     if (result.length % 25 === 0) progress('校验文件 · ' + result.length + ' / ' + files.length);
-    const digest = await crypto.subtle.digest('SHA-256', await item.blob.arrayBuffer());
-    result.push({
-      name: item.name,
-      size: item.blob.size,
-      hash: Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join(''),
-    });
+    // A LAN HTTP page lacks SubtleCrypto. Use the same streaming SHA-256 as file transfers.
+    const hash = await fileDigest(item.blob, undefined, () => signal.aborted);
+    signal.throwIfAborted();
+    result.push({ name: item.name, size: item.blob.size, hash });
   }
   if (new Blob([JSON.stringify(result)]).size > 3_950_000) throw Error('清单过大，请缩小部署范围。');
   return result;

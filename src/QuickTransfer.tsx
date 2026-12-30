@@ -14,7 +14,7 @@ import TransferProgress, { type Reporter } from './TransferProgress';
 import { collab, useCollabList, useOperation, type PageProps } from './collab-api';
 import { useBeforeUnload, useConfirmation } from './Confirmation';
 import { useRelatedCreation } from './related-workspaces';
-import { DirectSender } from './direct-transfer';
+import { browserLimit, DirectSender } from './direct-transfer';
 import PublisherPickup from './PublisherPickup';
 import { publisherPickups, type PublishedTransfer } from './publisher-pickups';
 
@@ -134,6 +134,8 @@ export function QuickTransfer({
     setText(invite);
   });
   const [sender] = useState(() => new DirectSender());
+  const republished = useRef(new WeakSet<File>());
+  const needsPassword = direct || files.some(file => republished.current.has(file));
   const receiver = useRef<AbortController | null>(null);
   useEffect(() => {
     const protectTransfer = (event: BeforeUnloadEvent) => {
@@ -203,7 +205,7 @@ export function QuickTransfer({
 
   function send(only?: File) {
     const batch = transferBatch(files, text, direct, only);
-    if (!edit || op.busy || !batch.total || (direct && !password.trim())) return;
+    if (!edit || op.busy || !batch.total || (needsPassword && !password.trim())) return;
     setTarget('');
     show(false);
     setQueuePage(0);
@@ -223,7 +225,7 @@ export function QuickTransfer({
           lastPart = undefined;
           upload.current?.(`正在发送第 ${sent + 1} / ${total} 项`, true);
           if (direct) {
-            if (typeof RTCPeerConnection === 'undefined') throw new Error('当前浏览器不支持 WebRTC 直传。');
+            if (typeof RTCPeerConnection !== 'function') throw new Error('当前浏览器不支持 WebRTC 直传。');
             const published = await collab<PublishedTransfer>('transfer', 'publish', {
               rememberPickup: true,
               name: file.name,
@@ -372,8 +374,22 @@ export function QuickTransfer({
     setPane('send');
     show(false);
   }
+  const canPublish = !direct || typeof RTCPeerConnection === 'function';
+  const large = direct && files.some(file => file.size > browserLimit);
+  function stageOriginal(id: string) {
+    const file = sender.original(id);
+    if (!file || !edit || op.busy) return;
+    // Keep both the direct publication and all other drafts untouched. This
+    // action does not authorize an upload or recover the original password.
+    republished.current.add(file);
+    setFiles(current => current.includes(file) ? current : [...current, file]);
+    switchMode(false);
+    setTarget('');
+    void op.run(async () => '已加入暂存待发列表，原直传仍有效。请核对所有待发内容并设置取件密码，再点击发送。');
+    requestAnimationFrame(() => picker.current?.previousElementSibling?.scrollIntoView({ block: 'nearest' }));
+  }
   const quantity = files.length + Number(!direct && !!text.trim());
-  const canSend = edit && !op.busy && !!quantity && (!direct || !!password.trim());
+  const canSend = edit && canPublish && !op.busy && !!quantity && (!needsPassword || !!password.trim());
   const totalSize = sizeOf(files.reduce((sum, file) => sum + file.size, 0) + (!direct ? new Blob([text]).size : 0));
   const pending = files.length > 0 && (
     <section aria-label="待发送文件" className="transfer-selected">
@@ -527,6 +543,13 @@ export function QuickTransfer({
                 onChange={(value) => switchMode(value === 'direct')}
               />
             </div>
+            {direct && <div className="transfer-direct-notice" role="status" data-warning={!canPublish || large || undefined}>
+              <span>{!canPublish ? '当前浏览器不支持在线直传。' :
+                large ? '已有文件超过 64 MiB。无法选择保存位置的浏览器不能直收这些文件，可用桌面端接收。'
+                  : '接收端浏览器若不能选择保存位置，单个直传文件最多 64 MiB。'}</span>
+              {(!canPublish || large || issue) && <button type="button" disabled={op.busy} className="text-button"
+                onClick={() => switchMode(false)}>改用主机暂存</button>}
+            </div>}
             <button
               className="collab-drop"
               disabled={op.busy}
@@ -570,17 +593,17 @@ export function QuickTransfer({
               <div className="transfer-password">
                 <label>
                   <span>
-                    {quickLink ? '本次取件密码' : '取件密码'} <small>{direct ? '必填' : '可选'}</small>
+                    {quickLink ? '本次取件密码' : '取件密码'} <small>{needsPassword ? '必填' : '可选'}</small>
                   </span>
                   <TextInput
                     disabled={op.busy}
                     type={visible ? 'text' : 'password'}
-                    required={direct}
+                    required={needsPassword}
                     maxLength={128}
                     autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={direct ? '为直传设置密码' : '留空可直接取件'}
+                    placeholder={needsPassword ? '请设置取件密码' : '留空可直接取件'}
                   />
                 </label>
                 <button
@@ -609,7 +632,8 @@ export function QuickTransfer({
             </div>
             <small className="transfer-condition">
               {transferMethodText(direct, hours)}
-              {password.trim() ? '已设置取件密码。' : direct ? '直传需设置取件密码。' : '未设密码，有收件权限的用户可直接领取。'}
+              {password.trim() ? '已设置取件密码。' : direct ? '直传需设置取件密码。'
+                : needsPassword ? '重新暂存已发布的直传文件需设置取件密码。' : '未设密码，有收件权限的用户可直接领取。'}
               {direct && issue?.until && '切换为直传会重新发布文件，无法接续暂存进度。'}
             </small>
             <footer className="transfer-controls">
@@ -651,10 +675,16 @@ export function QuickTransfer({
                   <div key={item.id}>
                     <TransferFileGlyph name={item.name!} />
                     <TransferFileName name={item.name!} />
-                    <button className="text-button" disabled={op.busy} onClick={() => void remove(item)}>
-                      <Undo2 size={14} />
-                      撤回直传
-                    </button>
+                    <div className="transfer-published-actions">
+                      <button type="button" className="text-button" disabled={op.busy || files.includes(sender.original(item.id)!)}
+                        title="仅加入当前待发列表，原直传仍有效，核对后再发送" onClick={() => stageOriginal(item.id)}>
+                        加入暂存待发
+                      </button>
+                      <button className="text-button" disabled={op.busy} onClick={() => void remove(item)}>
+                        <Undo2 size={14} />
+                        撤回直传
+                      </button>
+                    </div>
                     {key && <PublisherPickup id={item.id} receipt={key} />}
                   </div>
                 );

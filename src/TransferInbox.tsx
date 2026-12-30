@@ -5,7 +5,7 @@ import { copyText } from './motion-primitives';
 import { RelatedLink } from './related-workspaces';
 import { parseWorkspaceLink } from './workspace-links';
 import { Modal } from './project-components';
-import { type DirectSender, receiveDirect, directDestination } from './direct-transfer';
+import { type DirectSender, receiveDirect, directDestination, directBlocker } from './direct-transfer';
 import PublisherPickup from './PublisherPickup';
 import type { publisherPickups } from './publisher-pickups';
 import { TextInput } from './TextControl';
@@ -252,6 +252,7 @@ const TransferInbox = memo(function TransferInbox({
               </article>
             );
           const receipt = visible && active && edit && item.locked ? pickups.key(item.id) : undefined;
+          const blocked = item.direct && directBlocker(item.size);
           const visibleText = item.locked ? (revealed?.id === item.id ? revealed.text : undefined) : item.text;
           const removeButton = edit && (!quickLink || sender.owns(item.id)) && (
             <button
@@ -302,7 +303,7 @@ const TransferInbox = memo(function TransferInbox({
                 <span title={item.sender}>{item.sender}</span>
                 {item.kind === 'file' && <span>{item.direct ? '在线直传' : '主机暂存'}</span>}
                 {item.kind === 'file' && ['.', '..'].includes(item.name!) && <span>另存为 download</span>}
-                {item.direct && !window.devkitCollab && <small className="transfer-capability">{directDestination(item.size)}</small>}
+                {item.direct && !window.devkitCollab && !blocked && <small className="transfer-capability">{directDestination(item.size)}</small>}
               </div>
             </div>
           );
@@ -380,7 +381,7 @@ const TransferInbox = memo(function TransferInbox({
                 record
               )}
               <div className="collab-actions">
-                {item.direct && ready?.id === item.id ? (
+                {blocked ? <span className="transfer-unavailable">无法直收</span> : item.direct && ready?.id === item.id ? (
                   <button
                     disabled={op.busy}
                     onClick={() =>
@@ -400,6 +401,9 @@ const TransferInbox = memo(function TransferInbox({
                             },
                             setSaveAs,
                           );
+                        } catch (failure) {
+                          if (controller.signal.aborted) return '已取消直传。可重新凭密码取件。';
+                          throw new Error((failure as Error).message + ' 可重新凭密码取件，或请发送方改用主机暂存。');
                         } finally {
                           receiver.current = null;
                           setDownloading(undefined);
@@ -460,7 +464,8 @@ const TransferInbox = memo(function TransferInbox({
                 </p>
               )}
               {!narrow && receipt && <PublisherPickup id={item.id} receipt={receipt} />}
-              {pickupForm && (quickLink ? (
+              {blocked && <p className="transfer-outcome" role="status">{blocked}</p>}
+              {!blocked && pickupForm && (quickLink ? (
                 <Modal title="凭密码取件" className="transfer-unlock" closeLabel="关闭取件" busy={op.busy} close={closePickup}>
                   {pickupForm}
                 </Modal>

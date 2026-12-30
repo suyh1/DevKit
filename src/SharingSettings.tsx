@@ -223,7 +223,7 @@ export default function SharingSettings({ draft, saved, catalog, active, passwor
         </label>
         <p>{draft.host === '127.0.0.1' ? '仅本机可访问，其他设备无法连接。' :
           '其他设备通过局域网访问，系统防火墙需允许所选端口入站。'}
-          {draft.tls ? '请使用客户端信任且名称匹配的证书。' : 'HTTP 使用明文连接，仅用于可信网络。'}</p>
+          {draft.tls ? '请使用客户端信任且名称匹配的证书。' : 'HTTP 明文传输口令、会话和内容，仅用于可信局域网。'}</p>
       </section>
       <section className="sharing-quick">
         <div className="sharing-services-title">

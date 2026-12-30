@@ -61,7 +61,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     permissions: [
       builtinEdit("编辑配置与实例", "允许填写主机路径、创建和保存文件、维护实例"),
       { key: "control", label: "运行管理", detail: "允许主机程序检测、配置检查、启动、停止和重载" },
-      { key: "deploy", label: "部署前端", detail: "还需编辑和运行管理权限。需 HTTPS。普通访客限已授权站点，完整远程管理员可直接选择安全的静态目录。" },
+      { key: "deploy", label: "部署前端", detail: "支持 HTTP 和 HTTPS，还需编辑和运行管理权限。普通访客限已授权站点，完整远程管理员可直接选择安全的静态目录。" },
     ],
   },
   {

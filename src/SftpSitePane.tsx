@@ -16,7 +16,7 @@ import { useConfirmation } from './Confirmation';
 import { Modal, ModalCancel } from './project-components';
 import { TextInput } from './TextControl';
 import LanHostMenu from './LanHostMenu';
-import { validName, type Entry, type Listing, type Side, type Site } from './sftp-sites';
+import { browserFileError, validName, type Entry, type Listing, type Side, type Site } from './sftp-sites';
 
 export const formatSize = (bytes = 0) =>
   bytes < 1024
@@ -164,7 +164,7 @@ export default function SftpSitePane({
           setPicked([]);
           onDirectory('');
         }
-        setError((e as Error).message);
+        setError(browserFileError(e));
       }
     } finally {
       if (seq === sequence.current) setLoading(false);
@@ -229,7 +229,7 @@ export default function SftpSitePane({
       await load(directory.current);
       setFocusName(name);
     } catch (e) {
-      setEditError((e as Error).message);
+      setEditError(browserFileError(e));
     } finally {
       setMutating(false);
     }
@@ -269,7 +269,7 @@ export default function SftpSitePane({
         await site.remove(path, entry.name);removed++;
       }
     } catch (e) {
-      problem = (e as Error).message;
+      problem = browserFileError(e);
     } finally {
       await load(path);
       setOperation('');
@@ -320,7 +320,7 @@ export default function SftpSitePane({
                 const path = await lanRequest<string | null>('pick-sftp-directory');
                 if (path) await load(path);
               } catch (e) {
-                setError((e as Error).message);
+                setError(browserFileError(e));
               }
             }}
           >

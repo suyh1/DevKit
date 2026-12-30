@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { lanRequest } from './lan-api';
 import { SftpQueue } from './sftp-queue';
-import { BrowserSite, HostDiskSite, SharedSite, type Entry, type Site } from './sftp-sites';
+import { BrowserSite, browserFileError, HostDiskSite, SharedSite, webDownload, webFileLimit, type Entry, type Site } from './sftp-sites';
 
 vi.mock('./lan-api', () => ({ lanRequest: vi.fn() }));
 const folder: Entry = { path: '/local/folder', name: 'folder', kind: 'directory' };
@@ -29,6 +29,52 @@ function setup() {
   return { queue, sites };
 }
 describe('SFTP 传输队列', () => {
+  it('损坏、缺失或冲突的文件夹层级不会被扁平化或部分加入选区', async () => {
+    const site = new BrowserSite();
+    const nested = Object.assign(new File(['内容'], 'a.txt'), { webkitRelativePath: '资料/文档/a.txt' });
+    expect(() => site.add([], true)).toThrow('空目录');
+    expect(() => site.add([nested, new File([''], 'b.txt')], true)).toThrow('完整目录层级');
+    expect(() => site.add([nested, nested], true)).toThrow('同名项');
+    expect(site.empty).toBe(true);
+    expect(site.add([nested], true)).toBe('/资料');
+    const next = site.snapshot();
+    next.add([Object.assign(new File(['其他'], 'b.txt'), { webkitRelativePath: '资料/文档/b.txt' })], true);
+    expect((await next.list('/资料/文档')).entries).toHaveLength(2);
+    expect((await site.list('/资料/文档')).entries).toHaveLength(1);
+  });
+  it('浏览器不能构造转换流时仍可下载，权限或空间不足时给出处理办法', async () => {
+    vi.stubGlobal('fetch', async () => new Response('abc'));
+    vi.stubGlobal('TransformStream', undefined);
+    try {
+      const blob = await webDownload('id', '/demo', new AbortController().signal, vi.fn());
+      expect(await blob?.text()).toBe('abc');
+      expect(browserFileError(new DOMException('', 'NotAllowedError'))).toContain('重新选择');
+      expect(browserFileError(new DOMException('', 'QuotaExceededError'))).toContain('可用空间不足');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('传输前发现超限单文件和目录 ZIP，不写目标也不发起下载', async () => {
+    const { queue, sites } = setup();
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    try {
+      sites.remote.list = async () => ({ directory: folder.path, parent: '/local', entries: [
+        ...children.map(entry => ({ ...entry, size: webFileLimit })), { ...children[0], name: 'three' },
+      ] });
+      queue.add('remote', [folder], '/', '/', false, new BrowserSite());
+      queue.add('local', [{ ...children[0], size: webFileLimit + 1 }], '/', '/', false, new BrowserSite());
+      await vi.waitFor(() => expect(queue.jobs.map(job => job.state)).toEqual(['failed', 'failed']));
+      expect(queue.jobs[0].browserTarget).toBe('浏览器下载位置（ZIP）');
+      expect(queue.jobs[0].error).toContain('256 MiB');
+      expect(queue.jobs[1].error).toContain('128 MiB');
+      expect(fetch).not.toHaveBeenCalled();
+      expect(sites.remote.mkdir).not.toHaveBeenCalled();
+    } finally {
+      queue.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
   it('主机磁盘双向传输文件夹经原队列，重连后更新会话且不经过访客浏览器下载', async () => {
     const { queue, sites } = setup();
     const disk = new HostDiskSite('first');

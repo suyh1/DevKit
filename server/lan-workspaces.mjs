@@ -268,8 +268,6 @@ export async function createLanWorkspaces(directory, transports = { share: share
     if (!hostId) return local(action, value);
     const host = scope !== 'local' && find(hostId);
     if (!host?.modules?.[module]) throw new Error('目标主机已移除或未开放此栏目。');
-    if (module === 'nginx' && action.startsWith('dist-') && host.mode === 'share' && !host.address.startsWith('https://'))
-      throw Error('前端部署仅支持 HTTPS 共享或已确认指纹的 SSH 连接。');
     if (module === 'nginx' && action.startsWith('dist-')) {
       ensureCurrent?.();
       const route = jumpRoute(host, find);

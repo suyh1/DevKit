@@ -642,8 +642,6 @@ export async function createProjectHost(store, dist, managers = { nginx: () => n
           if (workspaceRoute) {
             if (request.method !== 'POST') return json(405, { error: '需要 POST 请求。' });
             const [, module, action] = workspaceRoute;
-            if (module === 'nginx' && action.startsWith('dist-') && !request.socket.encrypted)
-              return json(403, { error: '前端部署仅支持 HTTPS 共享连接。' });
             const sessionAction=module==='lan-hosts' && !reservedSessionAction(action) && protocolOperation(
               managers.pluginServices?.registry?.() ?? officialPlugins?.runtime().registry,module,action);
             const upload = module === 'lan-hosts' && (action==='file-upload' || sessionAction?.mode==='upload');

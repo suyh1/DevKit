@@ -83,6 +83,10 @@ export class DirectSender {
   owns(id: string) {
     return this.files.has(id);
   }
+  // Only this page's own published file can be put back into its send queue.
+  original(id: string) {
+    return this.files.get(id);
+  }
   remove(id: string) {
     this.files.delete(id);
     for (const [key, entry] of this.peers)
@@ -124,28 +128,31 @@ export class DirectSender {
 }
 
 type SavePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
-const browserLimit = 64 * 1024 * 1024;
+export const browserLimit = 64 * 1024 * 1024;
 function savePicker(){
   const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   return window.isSecureContext && typeof picker === 'function' ? picker : undefined;
 }
+export function directBlocker(size: number) {
+  if (typeof RTCPeerConnection !== 'function') return '当前浏览器不支持在线直传，请让发送方改用主机暂存。';
+  if (!window.devkitCollab && size > browserLimit && !savePicker())
+    return '超过浏览器直传上限 64 MiB，请使用桌面端接收或请发送方改用主机暂存。';
+  return '';
+}
 export function directDestination(size: number) {
-  if (typeof RTCPeerConnection === 'undefined') return '当前浏览器不支持在线直传。';
+  const issue = directBlocker(size);
+  if (issue) return issue;
   if (savePicker()) return '接收前选择保存位置，文件将直接写入所选位置。';
-  return size > browserLimit
-    ? '超过浏览器直传上限 64 MiB，请使用桌面端接收或改用主机暂存。'
-    : '接收后在浏览器下载列表查看，单个文件上限 64 MiB。';
+  return '接收后在浏览器下载列表查看，单个文件上限 64 MiB。';
 }
 export async function receiveDirect(item: Item, ticket: string, signal: AbortSignal, progress: (text: string) => void, onTarget?: (name:string)=>void) {
   const name = !item.name || ['.','..'].includes(item.name) ? 'download' : item.name;
   let targetName=name;
   const picker = savePicker();
   // Browsers on ordinary LAN HTTP do not expose the native file picker. Hand completed Blob blocks to their download manager.
-  if (typeof RTCPeerConnection === 'undefined') throw new Error('当前浏览器不支持 WebRTC 直传。');
+  const issue = directBlocker(item.size);
+  if (issue) throw new Error(issue);
   let writer: { write(block: Blob): Promise<void>; close(): Promise<void | string>; abort(): Promise<void> } | undefined;
-  if (!window.devkitCollab && !picker && item.size > browserLimit) {
-    throw new Error('当前浏览器最多直传 64 MiB。较大的文件可用 DevKit 桌面端接收，或请发送方改用主机暂存。');
-  }
   if (window.devkitCollab) {
     const selected=await call<string|{key:string;name:string}|null>('directsave',{name,size:item.size,includeName:true});
     if(!selected)return '已取消取件';

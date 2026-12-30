@@ -5,7 +5,7 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a></p>
 <p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
 <p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-en.svg" alt="Download DevKit" width="214" height="48"></a></p>
-<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v4.2.1 · Release notes</a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v4.2.2 · Release notes</a></p>
 
 ## Get started
 
@@ -190,7 +190,7 @@ When sending decoded QR content to the generator, you can keep the existing text
 - Pin a workspace from the shared web page. The navigation drawer wraps pins across rows. Expand the remaining items or choose **管理** to reorder pins without changing permissions or the full directory order.
 - In Service Management select a page, all filtered results or the full list. Batch start runs on up to three hosts concurrently, one service at a time on each. There is no fixed service count per host or batch. Running services are skipped. Inspect failures and retry them separately.
 - The left directory groups sessions under each host. Pin or drag a host within its section. Expand it to rename, switch or close sessions. The directory remains accessible on narrow screens and in full screen.
-- For static Nginx deployment over HTTPS, a named remote administrator can choose a detected site or a safe custom directory directly. Other visitors need an approved destination. Select a dist folder or ZIP and review every target and change before applying. Backups support rollback. Replacing static assets does not reload Nginx.
+- Deploy a frontend from the desktop or web over HTTP on a trusted LAN, or over HTTPS. Update all participating DevKit hosts to 4.2.2 or later. A full remote administrator can choose a detected site or a safe custom directory directly. Other visitors need an approved destination. Select a dist folder or ZIP and review every target and change before applying. Backups support rollback. Replacing static assets does not reload Nginx.
 
 Check which selected projects match the current filters before a batch action. HTTP regression previews list the actual environment, destinations, write steps and request count. A failed step leaves later steps marked as skipped. Review previously successful writes before retrying.
 
@@ -290,7 +290,7 @@ If you revoke the last visitor’s access in visitor-only mode or close every wo
 
 ### Run the standalone server
 
-To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_4.2.1_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
+To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_4.2.2_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
 
 **Windows PowerShell**
 
@@ -378,7 +378,7 @@ After importing connections, choose **Show this import only** to inspect new ent
 
 **Dual-pane file transfers** are available in SFTP and supported file connection plugins. Select a folder and choose **Open**, double-click it or press Enter. Going up restores the parent folder’s filter and page. Upload, download or queue entire folders. Older drivers retain the basic file panel.
 
-**Manage a host with just the shared password.** In **局域网共享 → 共享设置**, choose **通用口令和访客**, set the password, and turn on **通用口令完整远程管理**. Confirm the warning, save and sign in again. You can select safe folders directly within enabled workspaces and actions without creating a visitor account or granting each folder. The switch defaults to off. **Everyone who knows the password gets the same management rights.** Use HTTPS on a trusted network and keep the password private.
+**Manage a host with just the shared password.** In **局域网共享 → 共享设置**, choose **通用口令和访客**, set the password, and turn on **通用口令完整远程管理**. Confirm the warning, save and sign in again. You can select safe folders directly within enabled workspaces and actions without creating a visitor account or granting each folder. The switch defaults to off. **Everyone who knows the password gets the same management rights.** Keep the password private. HTTP sends credentials, sessions and file contents in clear text. Use HTTP only on a trusted LAN and HTTPS on other networks.
 
 Named accounts retain their own grants under **访客权限**. Selecting **仅限访客** clears the shared password's management grant. The standalone host supports `DEVKIT_PASSWORD_REMOTE_ADMIN=true` with the shared password. If you supply `DEVKIT_PROJECT_PASSWORD`, explicitly set the management flag on each start to retain access. You can still create a temporary named administrator with `DEVKIT_REMOTE_ADMIN_NAME` and `DEVKIT_REMOTE_ADMIN_PASSWORD`.
 
@@ -442,21 +442,21 @@ After `npm run build`, run `node scripts/smoke-desktop.mjs --interaction-only` t
 **Test plugins across checkouts.** Place DevKit and DevKit-Plugins side by side and run `npm ci` in both with Node.js 24. In DevKit, run `npm run dev:plugins -- --changed` to build from the current plugin source, install in isolation and check registration. Add `--smoke` for Electron checks or `--desktop` for an interactive preview. Hosts with dynamic registration load text tools, desktop panels and overview commands from enabled packages. Publish ordinary plugin changes through the plugin catalog independently. See [local and cloud setup](docs/plugin-development.md#english).
 
 <details>
-<summary>Packaging commands for v4.2.1</summary>
+<summary>Packaging commands for v4.2.2</summary>
 
 | Target | Command | Output |
 | --- | --- | --- |
-| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_4.2.1_x64-setup.exe` |
-| Linux amd64 DEB | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.2.1-1_amd64.deb` |
-| Linux ARM64 DEB | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.2.1-1_arm64.deb` |
-| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_4.2.1_arm64.dmg` |
-| Linux x86_64 RPM | `npm run bundle:linux:rpm:x64` | `artifacts/linux-x64-rpm/DevKit-4.2.1-1.x86_64.rpm` |
-| Linux aarch64 RPM | `npm run bundle:linux:rpm:arm64` | `artifacts/linux-arm64-rpm/DevKit-4.2.1-1.aarch64.rpm` |
+| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_4.2.2_x64-setup.exe` |
+| Linux amd64 DEB | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.2.2-1_amd64.deb` |
+| Linux ARM64 DEB | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.2.2-1_arm64.deb` |
+| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_4.2.2_arm64.dmg` |
+| Linux x86_64 RPM | `npm run bundle:linux:rpm:x64` | `artifacts/linux-x64-rpm/DevKit-4.2.2-1.x86_64.rpm` |
+| Linux aarch64 RPM | `npm run bundle:linux:rpm:arm64` | `artifacts/linux-arm64-rpm/DevKit-4.2.2-1.aarch64.rpm` |
 | Kylin Desktop ARM64 (DEB) | `npm run bundle:kylin` | `Same as Linux ARM64` |
 | Kylin Advanced Server ARM64 (RPM) | `npm run bundle:kylin:server:arm64` | `Same as Linux aarch64 RPM` |
-| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-4.2.1/DevKit-<platform>-<arch>/` |
-| Desktop release bundle | `npm run bundle:all` | `artifacts/release-4.2.1/` |
-| Standalone project server | `npm run bundle:project-server` | `artifacts/release-4.2.1/DevKit_ProjectCenter_4.2.1_node24.zip` |
+| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-4.2.2/DevKit-<platform>-<arch>/` |
+| Desktop release bundle | `npm run bundle:all` | `artifacts/release-4.2.2/` |
+| Standalone project server | `npm run bundle:project-server` | `artifacts/release-4.2.2/DevKit_ProjectCenter_4.2.2_node24.zip` |
 
 </details>
 
@@ -489,4 +489,4 @@ The detailed guides are in Simplified Chinese.
 
 ## License and contact
 
-DevKit v4.2.1 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.
+DevKit v4.2.2 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.

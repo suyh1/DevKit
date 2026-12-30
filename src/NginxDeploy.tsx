@@ -21,12 +21,11 @@ import Skeleton from './Skeleton';
 import { nginxRequest, type NginxInstance, type DeployAction } from './nginx-api';
 import { openProjectUrl } from './project-api';
 import {
-  distSource,
-  droppedFolder,
+  droppedSource,
   manifest,
+  pickedSource,
   selectedFiles,
   uploadFiles,
-  zipSource,
   type DistSource,
 } from './nginx-dist-source';
 import './nginx-deploy.css';
@@ -267,31 +266,14 @@ export default function NginxDeploy({
     });
   }
   function select(files: File[]) {
-    if (!files.length) return;
-    const [first] = files;
-    if (first.webkitRelativePath)
-      pick(async () =>
-        distSource(
-          first.webkitRelativePath.split('/')[0],
-          files.map((blob) => ({ name: blob.webkitRelativePath, blob })),
-        ),
-      );
-    else if (files.length === 1) pick((signal) => zipSource(first, signal, setProgress));
-    else setError('每次只选择一个目录或一个 ZIP。');
+    pick((signal) => pickedSource(files, signal, setProgress));
   }
   function drop(event: DragEvent) {
     event.preventDefault();
     event.stopPropagation();
     setDrag(false);
     if (progress) return;
-    const items = event.dataTransfer.items;
-    if (items.length !== 1) {
-      setError('请拖入一个 dist 目录或 ZIP。');
-      return;
-    }
-    const entry = items[0].webkitGetAsEntry?.();
-    if (entry?.isDirectory) pick((signal) => droppedFolder(entry, signal));
-    else select(Array.from(event.dataTransfer.files));
+    pick((signal) => droppedSource(event.dataTransfer, signal, setProgress));
   }
   function preview(backup?: Receipt) {
     void run('正在校验文件…', async (signal) => {
@@ -810,10 +792,11 @@ export default function NginxDeploy({
               <div
                 className="ngd-drop"
                 data-drag={drag}
-                onDragOver={(e) => {
+                onDragOverCapture={(e) => {
                   e.stopPropagation();
                   e.preventDefault();
-                  setDrag(true);
+                  e.dataTransfer.dropEffect = progress ? 'none' : 'copy';
+                  setDrag(!progress);
                 }}
                 onDragLeave={() => setDrag(false)}
                 onDropCapture={drop}

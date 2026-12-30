@@ -5,7 +5,7 @@ import SegmentedControl from './SegmentedControl';
 import { Modal, ModalCancel } from './project-components';
 import { TextInput } from './TextControl';
 import SftpSitePane, { formatSize, type FileSelection } from './SftpSitePane';
-import { BrowserSite, directoryPicker, HostDiskSite, serverSite, sharedRoots, SharedSite, validName, type ShareRoot, type Side } from './sftp-sites';
+import { BrowserSite, browserFileError, directoryPicker, HostDiskSite, serverSite, sharedRoots, SharedSite, validName, type ShareRoot, type Side } from './sftp-sites';
 import { hasRemoteAdmin } from './project-api';
 import { remoteAccess } from './workspace-remote';
 import { useConfirmation } from './Confirmation';
@@ -157,29 +157,29 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
   async function choose() {
     try {
       const picker = directoryPicker();
-      if (!picker) {
-        folders.current?.click();
-        return;
-      }
+      if (!picker) throw new Error('当前环境无法选择可写目录，请改用浏览器下载。');
       const root = await picker.call(window, { mode: 'readwrite' });
       setBrowser(new BrowserSite(root));
       setSelectionNote(`${root.name} · 允许读写`);
       devicePath.current = '.';
       resetLocal(directoryButton);
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') setError((e as Error).message);
+      if ((e as Error).name !== 'AbortError') setError(browserFileError(e));
     }
   }
   function addInput(input: HTMLInputElement) {
-    if (!input.files?.length || !browser) return;
+    if (!input.files || !browser) return;
     try {
       const added=Array.from(input.files);
-      devicePath.current = browser.add(added);
-      const folder=added[0].webkitRelativePath.split('/')[0];
+      const next = browser.snapshot();
+      if (!added.length && input !== folders.current) return;
+      devicePath.current = next.add(added, input === folders.current);
+      setBrowser(next);
+      const folder=added[0].webkitRelativePath?.split('/')[0];
       setSelectionNote(`${folder || added[0].name} · 已选择 ${added.length} 个文件`);
       resetLocal(input === files.current ? fileButton : folderButton);
     } catch (e) {
-      setError((e as Error).message);
+      setError(browserFileError(e));
     }
     input.value = '';
   }
@@ -206,6 +206,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
     if(el){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest'})}
     setSeekJob(undefined);
   },[seekJob,tab,currentPage]);
+  const canPickFolder = typeof HTMLInputElement === 'undefined' || 'webkitdirectory' in HTMLInputElement.prototype;
   const localTools = portal && !host && !disk && (
     <>
       {!browser?.root && (
@@ -224,7 +225,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
           <button ref={fileButton} className="text-button" onClick={() => files.current?.click()}>
             选择文件
           </button>
-          <button ref={folderButton} className={browser?.empty ? 'secondary-button' : 'text-button'} onClick={() => folders.current?.click()}>
+          <button ref={folderButton} disabled={!canPickFolder} className={browser?.empty ? 'secondary-button' : 'text-button'} onClick={() => folders.current?.click()}>
             选择文件夹
           </button>
         </>
@@ -233,6 +234,14 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
         <button ref={directoryButton} className="text-button" onClick={() => void choose()}>
           <FolderOpen size={14} /> 选择可写目录
         </button>
+      )}
+      {browser && !browser.empty && (
+        <button className="text-button" onClick={() => {
+          setBrowser(new BrowserSite());
+          setSelectionNote(queue.jobs.length ? '已排队的任务仍使用原选区和下载位置。' : '');
+          devicePath.current = '.';
+          resetLocal();
+        }}>{browser.root ? '恢复浏览器下载' : '清空选区'}</button>
       )}
     </>
   );
@@ -270,9 +279,11 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
           </div>}
           {!host && !disk && selectionNote && <span className="sftp-selection" role="status">{selectionNote}</span>}
           <p className="lan-note">{disk ? '直接读写共享主机磁盘，受保护内容已隐藏。单文件最多 128 MiB。'
-            : host ? '共享主机文件只读，可上传到右侧目标。下载由浏览器保存。'
-            : browser?.root ? '下载位置：' + browser.root.name + ' 内的当前目录'
-            : '仅显示你选择的文件。下载由浏览器保存，文件夹保存为 ZIP。'}</p>
+            : host ? '共享主机文件只读，可上传到右侧目标。浏览器下载单文件最多 128 MiB，目录打包为 ZIP（最多 256 MiB）。'
+            : browser?.root ? '下载到 ' + browser.root.name + ' 内的当前目录。单文件最多 128 MiB。'
+            : (canPickFolder ? '仅显示所选文件，空目录不上传。' : '此浏览器不支持文件夹选择，请改选文件。') +
+              '单文件最多 128 MiB。浏览器下载目录为 ZIP（最多 256 MiB）。' +
+              (directoryPicker() ? '' : '当前环境不支持指定可写目录。')}</p>
         </div>
       )}
       <div className="sftp-sites" inert={!session}>
@@ -291,7 +302,8 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
             initialPath={side === 'local' && !host ? disk ? diskPath.current : devicePath.current : '.'}
             sharedSource={side === 'local' && host}
             emptyMessage={side === 'local' && !host && !disk && browser?.empty
-              ? '尚未选择文件。点击「选择文件夹」浏览这台设备上的文件，或点击「选择文件」添加单个文件。' : undefined}
+              ? canPickFolder ? '尚未选择文件。点击「选择文件夹」浏览这台设备上的文件，或点击「选择文件」添加单个文件。'
+                : '尚未选择文件。请点击「选择文件」添加一个或多个文件。' : undefined}
             toolbar={side === 'local' ? localTools : undefined}
             writable={side === 'remote' || !portal || !!disk || (!host && !!browser?.root)}
             native={!portal && side === 'local'}
@@ -391,8 +403,8 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
                       )
                     )}
                   </div>
-                  <small title={job.source.path + ' → ' + job.to}>
-                    {job.origin && job.origin + ' · '}{job.source.path} → {job.to}
+                  <small title={job.source.path + ' → ' + (job.browserTarget || job.to)}>
+                    {job.origin && job.origin + ' · '}{job.source.path} → {job.browserTarget || job.to}
                   </small>
                   {busy && (
                     <>
@@ -411,6 +423,7 @@ export default function SftpWorkbench({ session, portal, name,queueOnly=false,la
                   {job.state === 'done' && (
                     <small>
                       已处理 {job.count} 个文件{job.skipped > 0 && ' · 跳过 ' + job.skipped + ' 项'}
+                      {job.browserDownload && ' · ' + job.browserDownload + '，请在下载列表确认保存。'}
                     </small>
                   )}
                   {!!job.notices?.length && <details open={job.state==='review'}>

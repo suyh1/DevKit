@@ -8,7 +8,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { lanRequest } from './lan-api';
 import { copyText } from './motion-primitives';
-import { readSessionClipboard } from './remote-clipboard';
+import { useTerminalPaste } from './TerminalPaste';
 import SftpWorkbench from './SftpWorkbench';
 import '@xterm/xterm/css/xterm.css';
 
@@ -82,6 +82,7 @@ export default function SshTerminal({
   const [state, setState] = useState<ConnectionState>('connecting');
   useEffect(() => { sessionState(tab, state); }, [state, tab, sessionState]);
   const [generation, setGeneration] = useState(0);
+  const paste = useTerminalPaste(controls, running && active && !filesOpen ? connectionId : '', name, endpoint);
   const [selection, setSelection] = useState(false),
     [feedback, setFeedback] = useState('');
   const [hint, setHint] = useState('');
@@ -362,19 +363,7 @@ export default function SshTerminal({
           type="button"
           className="text-button"
           disabled={!connectionId}
-          onClick={async () => {
-            const terminal = controls.current;
-            try {
-              const text = await readSessionClipboard();
-              if (terminal && terminal === controls.current) {
-                terminal.paste(text);
-                terminal.focus();
-              }
-            } catch {
-              setFeedback('请在终端内按 Ctrl+V 或 ⌘V 粘贴');
-              controls.current?.focus();
-            }
-          }}
+          onClick={() => void paste.begin()}
         >
           粘贴
         </button>
@@ -465,6 +454,7 @@ export default function SshTerminal({
           {full && <SessionToolGroup label="连接">{disconnect}</SessionToolGroup>}
         </div>
       </SessionTools>
+      {paste.dialog}
       <div className="lan-terminal-content" hidden={filesOpen}>
         <div className="lan-xterm">
           {/* FitAddon reads the parent’s computed width and height, including any padding. */}

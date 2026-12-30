@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:net';
 import { mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile, symlink } from 'node:fs/promises';
 import { createNginxManager } from './nginx-manager.mjs';
+import { createProjectHost } from './project-host.mjs';
+import { createProjectStore } from './project-store.mjs';
 import { createLanWorkspaces } from './lan-workspaces.mjs';
 import { createSharedWorkspaces } from './shared-workspaces.mjs';
 import { emptySharingServices } from '../shared/sharing.mjs';
@@ -212,7 +215,87 @@ test('dist preview refuses an overlapping root from another registered instance'
   await assert.rejects(call('plan', { files, revision, directory }), /重叠/);
 });
 
-test('dist local and forwarded shared workspaces isolate targets, grants, receipts and rollback', async (t) => {
+test('dist HTTP portal requires a live same-origin session, scoped rights and confirmation, even for admins', async (t) => {
+  const { work, manager, id, directory, revision, home, call } = await fixture(t);
+  const dist = path.join(work, 'dist');
+  await mkdir(path.join(dist, '.vite'), { recursive: true });
+  await writeFile(path.join(dist, '.vite', 'manifest.json'), JSON.stringify({ 'portal.html': { file: 'portal.html' } }));
+  const listener = createServer();
+  await new Promise((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const port = listener.address().port;
+  await new Promise((resolve) => listener.close(resolve));
+  const origin = 'http://127.0.0.1:' + port;
+  const services = { ...emptySharingServices(), nginx: { enabled: true, ...all } };
+  const password = 'fixture-password';
+  const visitor = { name: 'editor', password: 'visitor-password', services };
+  const settings = { host: '127.0.0.1', port, services, passwordRemoteAdmin: true };
+  const store = await createProjectStore(path.join(work, 'configs'));
+  let host;
+  try {
+    host = await createProjectHost(store, dist, { nginx: () => manager });
+    await host.start({ ...settings, password, visitors: [visitor] });
+    const post = async (route, payload, cookie = '', source = origin) => {
+      const response = await fetch(origin + '/api/' + route, {
+        method: 'POST', redirect: 'error',
+        headers: { Origin: source, Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw Object.assign(Error(result.error), { status: response.status });
+      return { result, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+    };
+    const session = (cookie) => async (action, data = {}, source) =>
+      (await post('nginx/dist-' + action, { id, revision, directory, ...data }, cookie, source)).result;
+    const login = async (payload) => {
+      const { cookie } = await post('sharing/login', payload);
+      assert.ok(cookie);
+      return session(cookie);
+    };
+    await assert.rejects(session('')('targets'), { status: 401 });
+    const admin = await login({ password });
+    const editor = await login({ visitor: visitor.name, password: visitor.password });
+    await assert.rejects(admin('targets', {}, 'http://other.invalid'), { status: 403 });
+    const scan = await admin('targets');
+    assert.equal(scan.remoteAdmin, true);
+    assert.equal(scan.targets[0].directory, directory);
+    assert.deepEqual(scan.grants, []);
+    await assert.rejects(admin('grant'), { status: 403 });
+    const spoof = { remoteAdmin: true, deployOwner: true, scope: 'local', scopeAccess: fullAccess };
+    assert.deepEqual((await editor('targets', spoof)).targets, []);
+    await assert.rejects(editor('plan', { ...spoof, files }), { status: 403 });
+    const request = await upload(admin);
+    assert.equal(await readFile(home, 'utf8'), 'original');
+    await assert.rejects(admin('commit', { ...request, confirm: false }));
+    await assert.rejects(editor('commit', request));
+    assert.equal(await readFile(home, 'utf8'), 'original');
+    const result = await admin('commit', request);
+    assert.equal(await readFile(home, 'utf8'), 'new0');
+    assert.equal((await admin('status', request)).id, result.id);
+    await assert.rejects(editor('history'), { status: 403 });
+    const rollback = await admin('rollback', { backup: result.id });
+    await admin('commit', { token: rollback.token, plan: rollback.plan, confirm: true, takeover: rollback.takeover });
+    assert.equal(await readFile(home, 'utf8'), 'original');
+    assert.deepEqual((await editor('targets')).grants, []);
+    await call('grant');
+    assert.deepEqual((await editor('targets')).grants, [directory]);
+    const pending = await editor('plan', { files });
+    await call('revoke');
+    await assert.rejects(editor('list', { token: pending.token }));
+    await host.start({ ...settings, services: { ...services, nginx: { ...services.nginx, deploy: false } } });
+    await assert.rejects(admin('targets'), { status: 401 });
+    await assert.rejects((await login({ password }))('targets'), { status: 403 });
+    assert.equal((await host.audit()).filter((r) => r.action === 'nginx.dist-commit' && r.outcome === 'ok').length, 2);
+  } finally {
+    await host?.stop();
+    await store.close();
+  }
+});
+
+for (const protocol of ['http:', 'https:']) {
+  test(`dist forwarded via ${protocol} isolates targets, grants, receipts and rollback`, (t) => forwardedSite(t, protocol));
+}
+
+async function forwardedSite(t, protocol) {
   const local = await fixture(t);
   const remote = await fixture(t);
   const lan = await createLanWorkspaces(path.join(local.work, 'coordinator'));
@@ -223,20 +306,22 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
   const permissions = () => ({ visitor: '', services: { ...emptySharingServices(), nginx: { enabled: true, ...all } } });
   const atTarget = { token: 'a'.repeat(64), settings: permissions() };
   const atGateway = { token: 'b'.repeat(64), settings: permissions() };
-  const origin = 'https://unit.invalid';
+  const origin = protocol + '//unit.invalid';
   const cookie = 'devkit_project_session=' + atTarget.token;
   const calls = [];
   // Exercise the actual share transport with an in-memory exchange only. No listening socket or SSH connection.
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const endpoint = new URL(url);
     assert.equal(endpoint.origin, origin);
+    assert.equal(options.headers.Origin, origin);
+    assert.equal(options.redirect, 'error');
     const route = endpoint.pathname;
     calls.push(route);
     if (route === '/api/sharing/login') {
       assert.deepEqual(JSON.parse(options.body), { password: 'test-passphrase' });
       return Response.json(
         { visitor: '', services: atTarget.settings.services },
-        { headers: { 'Set-Cookie': cookie + '; Secure; HttpOnly' } },
+        { headers: { 'Set-Cookie': cookie + '; HttpOnly' + (protocol === 'https:' ? '; Secure' : '') } },
       );
     }
     assert.equal(options.headers.Cookie, cookie);
@@ -254,7 +339,6 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
   try {
     const profile = { name: 'test', mode: 'share', modules: { nginx: true }, password: 'test-passphrase' };
     const [host] = await lan.hostRequest('save', { ...profile, address: origin });
-    const [, plain] = await lan.hostRequest('save', { ...profile, name: 'insecure', address: 'http://plain.invalid' });
     const localResult = await lan.request(local.manager, 'nginx', 'dist-targets', { id: local.id });
     assert.equal(localResult.owner, true);
     const throughGateway = (action, data = {}) =>
@@ -269,7 +353,6 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
         },
         atGateway,
       );
-    await assert.rejects(throughGateway('targets', { id: plain.id + ':' + remote.id }), /HTTPS/);
     atGateway.settings.services.nginx.deploy = false;
     await assert.rejects(throughGateway('targets', { scopeAccess: fullAccess }), { status: 403 });
     assert.equal(calls.length, 0);
@@ -288,6 +371,9 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
     const elevated = await throughGateway('targets');
     assert.equal(elevated.remoteAdmin, true);
     assert.equal(elevated.targets[0].directory, remote.directory);
+    assert.deepEqual(elevated.grants, []);
+    const preview = await throughGateway('plan', { files });
+    await throughGateway('cancel', { token: preview.token });
     await assert.rejects(throughGateway('grant'), { status: 403 });
     atTarget.settings.remoteAdmin = 'true';
     assert.deepEqual((await throughGateway('targets')).targets, []);
@@ -319,7 +405,7 @@ test('dist local and forwarded shared workspaces isolate targets, grants, receip
     target.close();
     await new Promise((resolve) => setImmediate(resolve));
   }
-});
+}
 
 test('dist directory revocation invalidates an open visitor upload and frees its reservation', async (t) => {
   const { call, home } = await fixture(t);

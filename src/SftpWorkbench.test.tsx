@@ -52,6 +52,11 @@ it('网页首次打开提示选择文件并提供两种来源，桌面端保留�
     expect(portal).toContain('尚未选择文件');
     expect(portal).toContain('选择文件夹');
     expect(portal).not.toContain('选择可写目录');
+    expect(portal).toContain('256 MiB');
+    vi.stubGlobal('window', { isSecureContext: false, showDirectoryPicker: vi.fn() });
+    vi.stubGlobal('HTMLInputElement', class {});
+    expect(markup(true)).not.toContain('选择可写目录');
+    expect(markup(true)).toContain('此浏览器不支持文件夹选择');
     vi.stubGlobal('window', { showDirectoryPicker: vi.fn() });
     expect(markup(true)).toContain('选择可写目录');
     const desktop = markup(false);
