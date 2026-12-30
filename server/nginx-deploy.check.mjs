@@ -133,7 +133,7 @@ test('static include paths, aliases, inherited roots, warnings and stale grants'
   await assert.rejects(call('plan', { files }, all), /变化/);
 });
 
-test('deploy, protect user uploads, reject duplicate commit and restore previous version', async (t) => {
+test('deploy, leave unlisted uploads intact, reject duplicate commit and restore previous version', async (t) => {
   const { call, directory, home, other } = await fixture(t);
   const keep = path.join(directory, 'uploads', 'avatar.png');
   await mkdir(path.dirname(keep));
@@ -176,12 +176,14 @@ test('rejects protected directories, links, invalid manifests, incomplete upload
   await assert.rejects(call('plan', { directory: directory + path.sep + '..' + path.sep + 'html', files }), /绝对/);
   for (const name of [
     '../index.html',
-    'uploads/a.js',
-    'a.exe',
-    '.env',
-    'config/private/key.js',
-    'config/credentials.json.br',
-    'config/token.js.gz.br',
+    'data/../../outside.sml',
+    '%2e%2e/outside.sml',
+    'data/./file',
+    'data//file',
+    'C:/outside.sml',
+    '.devkit-deploy-lock',
+    '.devkit-deploy-lock/owner',
+    '.DEVKIT-DEPLOY-LOCK/owner',
     'AUX.html',
     '/test.js',
     'test\\b.js',
@@ -196,6 +198,77 @@ test('rejects protected directories, links, invalid manifests, incomplete upload
   assert.equal(await readFile(home, 'utf8'), 'changed');
   await symlink(path.dirname(main), path.join(directory, 'assets'), process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(call('plan', { files }), /链接/);
+});
+
+// Folder and ZIP selection both send a manifest of paths relative to the chosen entry.
+for (const source of ['dist', 'dist.zip']) {
+  test(`dist accepts arbitrary site files from ${source} and restores only confirmed replacements`, async (t) => {
+    const { call, directory } = await fixture(t);
+    const replaced = {
+      'test.sml': '<page/>',
+      'LICENSE': 'license',
+      'data/tiles.unknown': Buffer.from([0, 255, 1, 2, 0, 128]),
+      '.well-known/acme-challenge/challenge': 'token',
+      '.env': 'MODE=demo',
+      'uploads/avatar.bin': Buffer.from([4, 5, 0, 254]),
+      'conf/site.conf': 'demo',
+      'config/private/key.js': 'example()',
+      'a.exe': 'fixture',
+    };
+    const original = Object.fromEntries(Object.keys(replaced).map(name => [name, 'before ' + name]));
+    const untouched = { 'uploads/other.bin': 'keep', 'data/.local': 'local' };
+    const added = { 'assets/.hidden': 'new', 'storage/cache/.keep': '', 'data/100%.sml': 'complete' };
+    await populate(directory, { ...original, ...untouched });
+    const pkg = bundle({ 'index.html': 'original', ...added, ...replaced });
+    await call('grant');
+    const visitor = (action, input) => call(action, input, all, 'authorized');
+    const plan = await pkg.preview(visitor, { source, references: ['test.sml', 'LICENSE', 'data/tiles.unknown'] });
+    assert.equal(plan.blocked, '');
+    assert.equal(plan.canManage, false);
+    assert.equal(plan.kept, 0);
+    assert.equal(plan.replaced, Object.keys(replaced).length);
+    assert.equal(plan.added, Object.keys(added).length);
+    assert.equal(plan.same, 1);
+    assert.deepEqual(new Set(plan.takeover), new Set(Object.keys(replaced).map(name => row(plan, name).slot)));
+    for (const name of Object.keys(added)) assert.equal(row(plan, name).kind, '新增');
+    await pkg.send(visitor, plan);
+    const partial = plan.takeover.filter(slot => slot !== row(plan, 'uploads/avatar.bin').slot);
+    await assert.rejects(visitor('commit', { ...confirm(plan), takeover: partial }), /逐项确认/);
+    await assertContents(directory, { ...original, ...untouched });
+    const receipt = await visitor('commit', confirm(plan));
+    await assertContents(directory, { ...replaced, ...added, ...untouched });
+    const undo = await visitor('rollback', { backup: receipt.id });
+    assert.deepEqual(new Set(undo.files.map(file => file.name)), new Set(Object.keys(original)));
+    await visitor('commit', confirm(undo));
+    await assertContents(directory, { ...original, ...added, ...untouched });
+  });
+}
+
+test('dist allows business subfolders only within a granted site and never follows links or changes the root grant', async t => {
+  const { call, directory, home } = await fixture(t);
+  const outside = path.resolve(directory, '..', 'assets');
+  const original = { 'test.sml': 'previous' };
+  await populate(outside, original);
+  await populate(directory, { 'uploads/test.sml': 'local' });
+  const pkg = bundle({ 'index.html': 'new', 'uploads/test.sml': 'new' });
+  const visitor = (action, input) => call(action, input, all, 'editor');
+  const spoof = { remoteAdmin: true, deployOwner: true, scope: 'local', scopeAccess: fullAccess };
+  await assert.rejects(pkg.preview(visitor, spoof), { status: 403 });
+  await assert.rejects(visitor('grant', spoof), { status: 403 });
+  await assert.rejects(pkg.preview(call, { directory: path.join(directory, 'uploads') }), /拒绝/);
+  await call('grant');
+  await assert.rejects(pkg.preview(visitor, { ...spoof, directory: outside }), { status: 403 });
+  await assert.rejects(pkg.preview(visitor, { ...spoof, directory: path.join(directory, 'uploads') }), { status: 403 });
+  await assert.rejects(pkg.preview((action, input) => call(action, input, { ...all, deploy: false })), { status: 403 });
+  await symlink(outside, path.join(directory, '.hidden'), process.platform === 'win32' ? 'junction' : 'dir');
+  for (const name of ['../assets/test.sml', '.hidden/test.sml', '.devkit-deploy-lock/owner']) {
+    const unsafe = bundle({ 'index.html': 'new', [name]: 'changed' });
+    await assert.rejects(unsafe.preview(visitor, spoof));
+  }
+  assert.deepEqual((await visitor('targets')).grants, [directory]);
+  assert.equal(await readFile(home, 'utf8'), 'original');
+  await assertContents(outside, original);
+  await assertContents(directory, { 'uploads/test.sml': 'local' });
 });
 
 test('dist recommends preserving existing site configs, never accepts their bytes, and adds missing configs', async (t) => {
@@ -409,7 +482,7 @@ test('dist verifies missing local homepage references on the host, including abs
   const pkg = bundle({ 'index.html': '<script src="config.js"></script>' });
   const missing = ['config.js'];
   await assert.rejects(pkg.preview(call, { missing }));
-  for (const name of ['../config.js', 'uploads/injected.js', 'config/settings.json'])
+  for (const name of ['../config.js', '.devkit-deploy-lock/owner.js', '/config/settings.json'])
     await assert.rejects(pkg.preview(call, { missing: [name] }));
   await populate(directory, { 'config.js': 'hostOnly()' });
   const first = await pkg.preserving(call, { missing, references: missing });
@@ -424,10 +497,77 @@ test('dist verifies missing local homepage references on the host, including abs
   await pkg.send(call, plan);
   await call('commit', confirm(plan));
   await assertContents(directory, { 'config.js': 'live()', 'index.html': '<script src="config.js"></script>' });
+  await populate(directory, { 'uploads/example.js': 'allowed()' });
+  const next = bundle({ 'index.html': '<script src="uploads/example.js"></script>' });
+  const allowed = await next.preview(call, { missing: ['uploads/example.js'] });
+  assert.equal(allowed.blocked, '');
+  await call('cancel', key(allowed));
 });
 
 const compressed = (name, text) => ({
   [name]: text, [name + '.gz']: gzipSync(text), [name + '.br']: brotliCompressSync(text),
+});
+
+test('dist treats unpaired .gz and .br files as opaque bytes even beside a directory of the same stem', async t => {
+  const { call, directory } = await fixture(t);
+  const opaque = {
+    'downloads/export.tar.gz': Buffer.from([0, 255, 2]),
+    'config/credentials.json.br': 'standalone',
+    'config/token.js.gz.br': 'nested suffixes',
+    '.gz': 'hidden gzip name',
+    '.br': 'hidden brotli name',
+    'assets.gz': 'beside existing directory',
+  };
+  const original = Object.fromEntries(Object.keys(opaque).map(name => [name, 'old ' + name]));
+  await populate(directory, { ...original, 'assets/previous.sml': 'stay' });
+  const added = { 'assets/test.sml': 'new', 'new-folder.br': 'beside new directory', 'new-folder/file': 'new' };
+  const pkg = bundle({ 'index.html': 'original', ...opaque, ...added });
+  const plan = await pkg.preview(call);
+  assert.equal(plan.blocked, '');
+  assert.equal(plan.generated, 0);
+  assert.equal(plan.takeover.length, Object.keys(opaque).length);
+  for (const name of Object.keys(opaque)) assert.deepEqual(row(plan, name).companions, []);
+  await pkg.send(call, plan);
+  const receipt = await call('commit', confirm(plan));
+  await assertContents(directory, { ...opaque, ...added, 'assets/previous.sml': 'stay' });
+  const undo = await call('rollback', { backup: receipt.id });
+  assert.equal(undo.generated, 0);
+  await call('commit', confirm(undo));
+  await assertContents(directory, { ...original, ...added, 'assets/previous.sml': 'stay' });
+});
+
+test('dist synchronizes precompressed resources without relying on the original extension', async t => {
+  const { call, directory } = await fixture(t);
+  const original = { ...compressed('test.sml', 'old'), ...compressed('data/entry', 'before') };
+  await populate(directory, original);
+  const next = { ...compressed('test.sml', 'updated'), 'data/entry': 'after' };
+  const pkg = bundle({ 'index.html': 'original', ...next });
+  const plan = await pkg.preview(call);
+  assert.equal(plan.generated, 2);
+  assert.deepEqual(new Set(row(plan, 'test.sml').companions), new Set(['test.sml.br', 'test.sml.gz']));
+  assert.deepEqual(new Set(row(plan, 'data/entry').regenerate), new Set(['data/entry.br', 'data/entry.gz']));
+  await pkg.send(call, plan);
+  const receipt = await call('commit', confirm(plan));
+  await assertContents(directory, next);
+  assert.equal(gunzipSync(await readFile(path.join(directory, 'data/entry.gz'))).toString(), 'after');
+  assert.equal(brotliDecompressSync(await readFile(path.join(directory, 'data/entry.br'))).toString(), 'after');
+  const undo = await call('rollback', { backup: receipt.id });
+  await call('commit', confirm(undo));
+  await assertContents(directory, original);
+});
+
+test('dist rechecks an apparently unpaired file if an original appears after preview', async t => {
+  const { call, directory } = await fixture(t);
+  const pkg = bundle({ 'index.html': 'next', 'test.sml.gz': gzipSync('different') });
+  const plan = await pkg.preview(call);
+  await pkg.send(call, plan);
+  await populate(directory, { 'test.sml': 'live' });
+  await assert.rejects(call('commit', confirm(plan)));
+  const paired = await pkg.preview(call);
+  await pkg.send(call, paired);
+  await assert.rejects(call('commit', confirm(paired)), /压缩/);
+  await assert.rejects(readFile(path.join(directory, 'test.sml.gz')), { code: 'ENOENT' });
+  await assertContents(directory, { 'index.html': 'original', 'test.sml': 'live' });
 });
 
 test('dist replaces all changed files by default, ignores saved choices until enabled and never bypasses takeover', async t => {

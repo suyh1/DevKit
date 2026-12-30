@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gzip, gunzip, brotliCompress, brotliDecompress, constants } from 'node:zlib';
-import { distLimits } from '../shared/nginx-dist.mjs';
+import { distBase, distLimits } from '../shared/nginx-dist.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const compressGzip = promisify(gzip), compressBr = promisify(brotliCompress);
@@ -17,6 +17,11 @@ export function compressVariant(name, bytes, maxOutputLength = distLimits.single
 
 export async function inspectVariants(job, inspect) {
   let slot = job.files.length;
+  // A differently cased suffix may already name the same destination.
+  // Never schedule an implicit write on top of an explicit package file.
+  const folded = process.platform === 'win32' || process.platform === 'darwin'
+    ? new Set(job.files.map(file => file.name.toLowerCase())) : null;
+  const supplied = name => folded ? folded.has(name.toLowerCase()) : job.byName.has(name);
   for (const group of job.groups.values()) {
     const source = job.byName.get(group.base);
     // With a compressed-only input, an existing plain version is authoritative.
@@ -29,7 +34,7 @@ export async function inspectVariants(job, inspect) {
       // Lock and compare it, even when it was omitted from the package.
       for (const suffix of ['.br', '.gz']) {
         const name = group.base + suffix;
-        if (job.byName.has(name)) continue;
+        if (supplied(name)) continue;
         const other = await inspect(name);
         job.dependencies.set(name, other);
         if (other) {
@@ -39,10 +44,13 @@ export async function inspectVariants(job, inspect) {
       }
       continue;
     }
-    if (source.same || group.base.length > 1021 || group.base.split('/').at(-1).length > 252) continue;
+    const filename = group.base.slice(group.base.lastIndexOf('/') + 1);
+    if (source.same || group.base.length > 1021 || filename.length > 252 ||
+        (process.platform !== 'win32' && Buffer.byteLength(filename) > 252) ||
+        distBase(group.base + '.gz') !== group.base) continue;
     for (const ext of ['.gz', '.br']) {
       const name = group.base + ext;
-      if (job.byName.has(name)) continue;
+      if (supplied(name)) continue;
       const before = await inspect(name);
       if (!before) {
         // Also detect a newly created sidecar between review and commit.
@@ -66,6 +74,9 @@ export async function prepareVariants(job, read, write) {
     if (group.keep || group.members.every(file => file.same)) continue;
     const source = job.byName.get(group.base);
     const expected = source || group.original;
+    // A standalone file named *.br or *.gz may be an arbitrary download.
+    // Only decode it when there is another representation to compare.
+    if (!expected && !group.peer && group.members.length === 1) continue;
     if (!job.rollback) {
       let hash = expected?.hash;
       const variants = group.peer ? [...group.members, group.peer] : group.members;

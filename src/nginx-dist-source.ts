@@ -35,7 +35,7 @@ export async function droppedFolder(entry: FileSystemEntry, signal: AbortSignal)
   async function walk(item: FileSystemEntry, prefix: string) {
     signal.throwIfAborted();
     if (++count > distLimits.entries) throw Error('目录条目超过 20,000 项。');
-    const name = distPath(prefix + item.name, false);
+    const name = distPath(prefix + item.name);
     if (item.isDirectory) {
       const reader = (item as FileSystemDirectoryEntry).createReader();
       for (;;) {
@@ -58,7 +58,7 @@ export function distSource(name: string, items: DistFile[]): DistSource {
     entries: string[] = [];
   let total = 0;
   const checked = items.map(({ name, blob }) => {
-    name = distPath(name, false);
+    name = distPath(name);
     if (seen.has(name.toLowerCase())) throw Error('文件重名：' + name);
     seen.add(name.toLowerCase());
     if (blob.size > distLimits.single || (total += blob.size) > distLimits.expanded)
@@ -82,7 +82,7 @@ export async function zipSource(file: File, signal: AbortSignal, progress: (text
     for await (const entry of reader.getEntriesGenerator()) {
       signal.throwIfAborted();
       if (++count > distLimits.entries) throw Error('压缩包条目过多。');
-      const name = distPath(entry.directory ? entry.filename.replace(/\/$/, '') : entry.filename, false);
+      const name = distPath(entry.directory ? entry.filename.replace(/\/$/, '') : entry.filename);
       const mode = (entry.unixMode || 0) & 0o170000;
       if (entry.encrypted || entry.symlink || (mode && mode !== (entry.directory ? 0o040000 : 0o100000)))
         throw Error('拒绝符号链接、加密或特殊条目：' + name);

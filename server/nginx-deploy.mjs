@@ -10,7 +10,7 @@ import {
   captureRules, changeSelection, checkReferences, comparison, comparisonLimit, groupFiles,
   initialSelection, pageOf, replan,
 } from './nginx-dist-plan.mjs';
-import { distBase, distLimits, distPath, validateDistFiles } from '../shared/nginx-dist.mjs';
+import { distBase, distLimits, distLockDirectory, distPath, validateDistFiles } from '../shared/nginx-dist.mjs';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const win = process.platform === 'win32';
@@ -156,6 +156,13 @@ async function siteEntry(site, name) {
   return { hash, size: info.size, identity: identity(info), mode: info.mode & 0o777, uid: info.uid, gid: info.gid };
 }
 
+// A directory named "assets" is unrelated to a file called "assets.gz".
+// Only use this check for a derived neighbour, never for a deployment target.
+async function companionEntry(site, name) {
+  const info = await infoOf(path.join(site, distPath(name)));
+  return !info || info.isDirectory() ? null : siteEntry(site, name);
+}
+
 async function checkSpace(directory, required, files) {
   const stats = await statfs(directory, { bigint: true });
   const free = stats.bavail * stats.bsize;
@@ -185,7 +192,7 @@ const backupRecord = async (vault, id) => {
 };
 const original = (folder, index) => path.join(folder, 'original-' + index);
 const staged = (job, index) => path.join(job.folder, 'stage-' + index);
-const lockDir = (site) => path.join(site, '.devkit-deploy-lock');
+const lockDir = (site) => path.join(site, distLockDirectory);
 async function releaseLock(site, id) {
   const dir = lockDir(site);
   await checkDirectory(dir);
@@ -357,8 +364,7 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
     }
     await inspectVariants(job, async name => {
       assertJob(job);
-      // Validate the path and every parent before reading a discovered file.
-      return (await infoOf(path.join(job.site, name))) ? siteEntry(job.site, name) : null;
+      return companionEntry(job.site, name);
     });
     if (!rollback) {
       if (!job.selection && (job.savedRules || job.files.some(f => f.config || f.base !== f.name)
@@ -537,12 +543,13 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
   async function verifyDependencies(job) {
     for (const [name, before] of job.dependencies) {
       assertJob(job);
-      if (!entryMatches(before, await siteEntry(job.site, name))) throw Error('站点依赖已变化：' + name);
+      const current = before ? await siteEntry(job.site, name) : await companionEntry(job.site, name);
+      if (!entryMatches(before, current)) throw Error('站点依赖已变化：' + name);
     }
     for (const group of job.groups.values()) {
       if (group.keep || !group.absent) continue;
       for (const name of group.absent)
-        if (await infoOf(path.join(job.site, name))) throw Error('预览后出现新的压缩副本：' + name);
+        if (await companionEntry(job.site, name)) throw Error('预览后出现新的压缩副本：' + name);
     }
   }
 

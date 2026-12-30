@@ -9,9 +9,25 @@ export const distLimits = {
   ratio: 100,
 };
 
-// Nginx serves these exact suffixes. Never recursively unwrap an archive.
+export const distLockDirectory = '.devkit-deploy-lock';
+
+// Apply only filesystem/containment checks. A filename never determines
+// whether a site's files may be deployed, including dotfiles and binary data.
+function invalidPart(part) {
+  return !part || part.length > 255 || /[. ]$/.test(part) ||
+    /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/i.test(part) ||
+    /^(?:%2e|\.){1,2}$/i.test(part);
+}
+
+// Only one layer can be a precompressed Nginx representation. A derived
+// name must itself be a valid file path before it can be probed on disk.
+const compressed = name => name.endsWith('.gz') || name.endsWith('.br');
 export function distBase(name) {
-  return name.endsWith('.gz') || name.endsWith('.br') ? name.slice(0, -3) : name;
+  if (!compressed(name)) return name;
+  const base = name.slice(0, -3);
+  if (compressed(base) || invalidPart(base.slice(base.lastIndexOf('/') + 1)) ||
+      base.toLowerCase() === distLockDirectory) return name;
+  return base;
 }
 
 // A suggestion for the deployment preview, not a substitute for distPath.
@@ -23,37 +39,20 @@ export function isDistConfig(name) {
     /(?:config(?:s)?|(?:^|[._-])(?:env|settings))(?:[._-]|$)/i.test(file);
 }
 
-export function distPath(value, resource = true) {
+export function distPath(value) {
   if (
     typeof value !== 'string' ||
     !value ||
     value.length > 1024 ||
     /[\ud800-\udfff]/u.test(value) ||
-    /[:\\*?"<>|%\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(value)
+    /[:\\*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(value)
   )
     throw Error('部署包包含无效路径。');
   const parts = value.normalize('NFC').split('/');
-  if (
-    parts.length > distLimits.depth ||
-    parts.some(
-      (part) =>
-        !part ||
-        part.length > 255 ||
-        /^[. ]|[. ]$/.test(part) ||
-        /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/i.test(part),
-    )
-  )
-    throw Error('拒绝绝对路径、隐藏文件或越界路径：' + value);
-  if (resource) {
-    const file = distBase(parts.at(-1));
-    if (
-      parts.some((part) => /^(uploads?|data|storage|logs?|conf|secrets?|backups?|certs?|private|credentials?|keys?)$/i.test(part)) ||
-      /^(?:appsettings|secrets?|credentials?|passwords?|private[-_]?key)(?:[._-]|$)/i.test(file) ||
-      (/^(?:runtime[-.]?config|env|config|settings)(?:[.-]|$)/i.test(file) && !/\.(?:[cm]?js|json)$/i.test(file)) ||
-      !/\.(?:html?|js|mjs|cjs|css|json|webmanifest|ico|svg|png|gif|webp|avif|jpe?g|bmp|woff2?|ttf|otf|eot|wasm|txt|xml|mp[34]|ogg|webm|wav|pdf|map)$/i.test(file)
-    )
-      throw Error('不能覆盖保留目录、敏感配置或非静态资源：' + value);
-  }
+  if (parts.length > distLimits.depth || parts.some(invalidPart))
+    throw Error('拒绝绝对路径、越界路径或无效的文件路径：' + value);
+  if (parts[0].toLowerCase() === distLockDirectory)
+    throw Error('部署路径与 DevKit 站点锁冲突：' + value);
   return parts.join('/');
 }
 

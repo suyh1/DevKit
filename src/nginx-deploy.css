@@ -181,6 +181,10 @@
 .ngd-drop .ngd-row {
   justify-content: center;
 }
+.ngd-drop > small {
+  text-align: center;
+  text-wrap: balance;
+}
 .ngd-drop strong {
   font-size: 14px;
 }

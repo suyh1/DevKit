@@ -15,7 +15,37 @@ async function zip(name: string, mode?: number) {
   return new File([await zip.close()], 'dist.zip');
 }
 
-async function buildSources(items: Record<string, string | Uint8Array<ArrayBuffer>>) {
+// Simulate a browser that returns directory entries in small pages. Each entry
+// has a single component as its name, even for nested dot directories.
+function droppedTree(files: File[]) {
+  function directory(name: string, prefix: string) {
+    return {
+      name, isDirectory: true,
+      createReader() {
+        const entries: unknown[] = [], seen = new Set<string>();
+        for (const file of files) {
+          if (!file.webkitRelativePath.startsWith(prefix)) continue;
+          const relative = file.webkitRelativePath.slice(prefix.length);
+          const [first] = relative.split('/');
+          if (relative === first) {
+            entries.push({ name: first, isFile: true, file: (accept: (file: File) => void) => accept(file) });
+          } else if (!seen.has(first)) {
+            seen.add(first);
+            entries.push(directory(first, prefix + first + '/'));
+          }
+        }
+        return { readEntries: (accept: (items: unknown[]) => void) => accept(entries.splice(0, 3)) };
+      },
+    };
+  }
+  return droppedSource({
+    items: [{ kind: 'file', webkitGetAsEntry: () => directory('dist', 'dist/') }], files: [],
+  } as unknown as DataTransfer, signal, noop);
+}
+
+type SourceValues = Record<string, string | Uint8Array<ArrayBuffer>>;
+
+async function sourceReaders(items: SourceValues) {
   const archive = new ZipWriter(new BlobWriter(), { useWebWorkers: false, level: 0 });
   const folder: File[] = [];
   for (const [name, content] of Object.entries(items)) {
@@ -24,10 +54,18 @@ async function buildSources(items: Record<string, string | Uint8Array<ArrayBuffe
     folder.push(file);
     await archive.add('release/dist/dist/' + name, typeof content === 'string' ? new TextReader(content) : new Uint8ArrayReader(content));
   }
+  const zipFile = new File([await archive.close()], 'dist.zip');
   return [
-    await pickedSource(folder, signal, noop),
-    await zipSource(new File([await archive.close()], 'dist.zip'), signal, noop),
+    () => pickedSource(folder, signal, noop),
+    () => pickedSource([zipFile], signal, noop),
+    () => droppedTree(folder),
+    () => droppedSource({ items: [{ kind: 'file' }], files: [zipFile] } as unknown as DataTransfer, signal, noop),
   ];
+}
+
+async function buildSources(items: SourceValues) {
+  const [folder, archive] = await sourceReaders(items);
+  return [await folder(), await archive()];
 }
 
 describe('Nginx frontend deployment sources', () => {
@@ -108,8 +146,10 @@ describe('Nginx frontend deployment sources', () => {
       }
     }
     expect(distBase('assets/地图.js.br')).toBe('assets/地图.js');
-    expect(distBase('a.js.gz.br')).toBe('a.js.gz');
-    expect(distBase('app.js.GZ')).toBe('app.js.GZ');
+    for (const name of ['a.js.gz.br', 'b.css.br.gz', 'app.js.GZ', 'd.svg.BR', 'a.js.gz.gz', '.gz', '.br', 'data/.gz']) {
+      expect(distPath(name)).toBe(name);
+      expect(distBase(name)).toBe(name);
+    }
     expect(isDistConfig('assets/preconfigured.js')).toBe(false);
     for (const ext of ['html', 'js', 'mjs', 'css', 'svg', 'webp', 'woff2', 'json', 'wasm', 'pdf', 'map']) {
       for (const suffix of ['', '.br', '.gz']) {
@@ -134,20 +174,80 @@ describe('Nginx frontend deployment sources', () => {
     }
   });
 
-  it('keeps reserved paths and server-side files blocked, also inside config directories and compressed variants', async () => {
-    for (const path of [
-      'uploads/a.js', 'config/SECRET/a.js', 'private/a.json', 'conf/a.js', 'assets/storage/a.js',
-      'appsettings.Production.json', 'config/credentials.json', '.env.js', 'env.txt',
-      'configs/ok/../error.js', 'config/keys/id.json', 'file.php', 'server.exe', 'config/nginx.conf',
-      'a.tar', 'config/.hidden.js', 'CON.js', 'C:/config/c.js', 'config\\a.js', '%2e%2e/config.js',
-    ]) {
-      for (const suffix of ['', '.gz', '.br']) expect(() => distPath(path + suffix)).toThrow();
+  it('preserves arbitrary names and binary bytes in picked and dropped directories and ZIPs', async () => {
+    const binary = Uint8Array.of(0, 255, 127, 10, 0, 215, 238);
+    const items: SourceValues = {
+      'index.html': '<script src="./uploads/app.js"></script><link href="conf/theme.css">' +
+        '<script src="config/.hidden.js"></script><script src="data/100%25ready.js"></script>',
+      'test.sml': 'fixture',
+      '90%.sml': 'plain percent',
+      '.gz': binary,
+      'data/.br': binary,
+      'a.js.gz.br': binary,
+      'no-extension': 'extensionless',
+      'assets/unknown.xb3': binary,
+      '.well-known/acme-challenge/token': 'example',
+      '.hidden': 'fixture',
+      '.env': 'fixture',
+      'data/100%ready.js': 'fixture',
+      'uploads/app.js': 'fixture',
+      'uploads/empty': '',
+      'config/.hidden.js': 'fixture',
+      'config/credentials.json': '{}',
+      'config/keys/id.json': '{}',
+      'config/nginx.conf': 'fixture',
+      'conf/theme.css': 'a{}',
+      'private/.cache/中文 50%.sml': binary,
+      'secrets/sample': 'fixture',
+      'storage/payload': binary,
+      'appsettings.Production.json': '{}',
+      'logs/example.log': 'fixture',
+      'env.txt': 'fixture',
+      'server.exe': binary,
+      'file.php': 'fixture',
+      'file.php.gz': new Uint8Array(gzipSync('fixture')),
+      'test.sml.br': new Uint8Array(brotliCompressSync('fixture')),
+    };
+    const expected = Object.entries(items).map(([name, value]) => ({
+      name, size: typeof value === 'string' ? new TextEncoder().encode(value).length : value.byteLength,
+      hash: createHash('sha256').update(value).digest('hex'),
+    }));
+    for (const read of await sourceReaders(items)) {
+      const source = await read();
+      expect(source.entries).toHaveLength(1);
+      const files = selectedFiles(source, source.entries[0]);
+      const missing: string[] = [], references: string[] = [];
+      const preview = await manifest(files, '/shop/', signal, noop, missing, references);
+      expect(preview).toHaveLength(expected.length);
+      expect(preview).toEqual(expect.arrayContaining(expected));
+      expect(missing).toEqual([]);
+      expect(references).toEqual(['uploads/app.js', 'conf/theme.css', 'config/.hidden.js', 'data/100%ready.js']);
     }
-    for (const name of ['a.js.gz.br', 'b.css.br.gz', 'c.js.GZ', 'd.svg.BR', 'a.gz', 'x.br', 'a.js.gz.gz'])
-      expect(() => distPath(name)).toThrow();
-    for (const source of await buildSources({ 'index.html': 'home', 'config/run.php.gz': 'invalid' }))
-      expect(() => selectedFiles(source, source.entries[0])).toThrow(/非静态资源/);
+  });
+
+  it('keeps structural and deployment lock protections independent of resource type', async () => {
+    for (const name of [
+      '.', '..', './test.sml', 'configs/ok/../error.js', 'uploads/./asset', 'folder//file', 'folder/',
+      'C:/config/c.js', '/abs/no-extension', 'config\\a.js', 'unsafe\0name', 'payload:stream',
+      'CON.js', 'private/NUL', 'COM1.sml', 'data/aux.jpg', 'lpt2', '.devkit-deploy-lock',
+      '.devkit-deploy-lock/owner', '.DEVKIT-DEPLOY-LOCK/marker', '%2e%2e/config.js', 'data/%2E%2E/test.sml',
+    ]) expect(() => distPath(name), name).toThrow();
+    for (const read of await sourceReaders({ 'index.html': 'home', '.devkit-deploy-lock/marker': 'invalid' }))
+      await expect(read().then(source => selectedFiles(source, source.entries[0]))).rejects.toThrow();
     await expect(zipSource(await zip('releases/dist/dist/config/mapConfig.js.br', 0o120777), signal, noop)).rejects.toThrow(/符号链接/);
+    await expect(zipSource(await zip('releases/dist/dist/test.sml', 0o010777), signal, noop)).rejects.toThrow(/特殊条目/);
+  });
+
+  it('still requires a nonempty index.html and rejects conflicting names in permissive folders', async () => {
+    for (const items of [
+      { 'uploads/test.sml': 'missing home' },
+      { 'index.html': '', 'test.sml': 'empty home' },
+      { 'index.html': 'home', 'data/file': 'one', 'Data/FILE': 'two' },
+      { 'index.html': 'home', 'config': 'file', 'config/sub.sml': 'child' },
+    ] as SourceValues[]) {
+      for (const read of await sourceReaders(items))
+        await expect(read().then(source => selectedFiles(source, source.entries[0]))).rejects.toThrow();
+    }
   });
 
   it('returns unique local references and only defers absence to the host when requested', async () => {
@@ -180,8 +280,8 @@ describe('Nginx frontend deployment sources', () => {
 
   it('never submits an unsafe or mismatched reference as a deferred host lookup', async () => {
     for (const path of ['/elsewhere/app.js', '/shopper/app.js', '../app.js', '/shop/%2e%2e/app.js',
-      'sub/../app.js', 'uploads/app.js', 'conf/private.css', './secrets/passwords.js',
-      'x%2Fy.js', 'assets\\app.js', '%ZZ.js', 'config/.private.js']) {
+      'sub/../app.js', '.devkit-deploy-lock/file.js', 'data/../app.js',
+      'x%2Fy.js', 'assets\\app.js', '%ZZ.js', 'uploads/NUL.js']) {
       const missing: string[] = [], references: string[] = [];
       const blob = new Blob(['<link href="valid.css"><script src="' + path + '"></script>']);
       await expect(manifest([{ name: 'index.html', blob }], '/shop/', signal, noop, missing, references)).rejects.toThrow();

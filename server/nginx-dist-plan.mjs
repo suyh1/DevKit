@@ -140,7 +140,7 @@ export function checkReferences(input) {
   const checked = (values = []) => {
     if (!Array.isArray(values) || values.length > distLimits.entries) throw Error('首页引用数量超出限制。');
     return values.map(name => {
-      if (distPath(name) !== name || !/\.(?:m?js|css)$/i.test(name)) throw Error('首页引用路径无效。');
+      if (distPath(name) !== name) throw Error('首页引用路径无效。');
       return name;
     });
   };

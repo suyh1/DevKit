@@ -238,7 +238,7 @@ export default function NginxDeploy({
         '\n' +
         (revoke
           ? '已保存的备份继续保留。'
-          : '仅限独立静态站点。已获编辑、运行管理及部署权限的访客可以覆盖这里的静态资源并回滚。请勿授权含上传文件、密钥、脚本或可执行内容的目录。'),
+          : '仅限独立静态站点。已获编辑、运行管理及部署权限的访客可以替换目录内的任意文件并回滚。请勿授权含私密数据或允许服务端执行脚本的站点。'),
       confirm: revoke ? '撤销授权' : '授权此目录',
     });
     if (yes)
@@ -867,6 +867,7 @@ export default function NginxDeploy({
                   <LocalFilePicker directory showSelection={false} label="选择文件夹" onFiles={select} />
                   <LocalFilePicker label="选择 ZIP" accept=".zip" onFiles={select} showSelection={false} />
                 </div>
+                <small>包内文件按原名部署，包括隐藏文件。请先移除不应公开的内容。</small>
                 <small>最多 20,000 项 · ZIP 512 MiB · 展开 1 GiB · 单文件 128 MiB</small>
               </div>
               {source && (
