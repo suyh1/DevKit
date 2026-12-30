@@ -158,6 +158,10 @@ esac
 '''
 
 
+def desktop_entry():
+    return '[Desktop Entry]\nType=Application\nName=DevKit\nName[zh_CN]=DevKit 开发工作台\nComment=Offline developer workbench\nExec=/opt/devkit/bin/devkit\nIcon=devkit\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=devkit\n'
+
+
 def desktop_launcher():
     return '''#!/bin/sh
 case "${1:-}" in
@@ -203,7 +207,7 @@ def build_package(runtime, version, arch, root):
         ' Includes Chromium. Does not require WebKitGTK or download software during installation.', '',
     ])
     launcher = desktop_launcher()
-    desktop = '[Desktop Entry]\nType=Application\nName=DevKit\nName[zh_CN]=DevKit 开发工作台\nComment=Offline developer workbench\nExec=/opt/devkit/bin/devkit\nIcon=devkit\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=devkit\n'
+    desktop = desktop_entry()
     preinst = f'#!/bin/sh\nset -eu\nif [ "$(dpkg --print-architecture)" != {deb_arch} ]; then\n  echo "DevKit requires {deb_arch}." >&2\n  exit 1\nfi\ncurrent=$(getconf GNU_LIBC_VERSION | cut -d " " -f 2)\nif ! dpkg --compare-versions "$current" ge "{report["minimumGlibc"]}"; then\n  echo "DevKit requires glibc >= {report["minimumGlibc"]}; OS libraries will not be changed." >&2\n  exit 1\nfi\n'
     with tempfile.TemporaryDirectory(prefix='devkit-deb-') as temporary:
         temporary = Path(temporary)

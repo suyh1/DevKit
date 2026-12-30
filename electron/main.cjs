@@ -814,7 +814,7 @@ app.whenReady().then(async () => {
         return { data: result.canceled ? [] : result.filePaths };
       }
       if (!nginxManager) throw new Error(nginxError || projectError || 'Nginx 管理器尚未准备好。');
-      if (!lan && action === 'browse') {
+      if (!lan && (action === 'browse' || typeof action === 'string' && action.startsWith('dist-'))) {
         if (value?.hostId) throw new Error('目标主机连接尚未准备好。');
         const { managedRequest } = await import('./server/managed-workspace.mjs');
         return { data: await managedRequest(nginxManager, 'nginx', action, value) };

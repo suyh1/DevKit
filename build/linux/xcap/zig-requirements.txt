@@ -1,0 +1,4 @@
+# Zig is a build-time linker only. Manylinux x86_64 and aarch64 wheels from PyPI.
+ziglang==0.13.0 \
+    --hash=sha256:3ce0c9f16547e5d61b32e0d226926e9a2552ef4b91fccf7ab5ea1a623a77824b \
+    --hash=sha256:5714a4d46f9246ba6180a0930e23df2bc8bc26e62b5fe0dc798b4afca1903308

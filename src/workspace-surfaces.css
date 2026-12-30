@@ -112,14 +112,11 @@
 
 .jar-center .jar-summary { font-variant-numeric: tabular-nums; }
 
-.lan-center .lan-terminal-tabs { background: var(--surface-raised); }
-
 .monitor-center .monitor-detail dd { font-variant-numeric: tabular-nums; }
 .monitor-center .monitor-status.up { color: var(--success); background: var(--success-tint); }
 
 .lan-center .lan-search { background: var(--soft); }
 .lan-center .lan-host-list .lan-group-label { margin-top: 8px; font-size: 12px; }
-.lan-center .lan-terminal-tabs > .selected { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, var(--line)); }
 
 .api-workspace .api-section h3 { font-size: 14px; font-weight: 600; }
 .api-workspace .api-project-select { padding-block-end: 12px; border-bottom: 1px solid var(--line); }

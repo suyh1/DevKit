@@ -5,7 +5,7 @@ import { parseNginx } from '../shared/nginx.mjs';
 import { pathKey } from './nginx-process.mjs';
 
 // Follow actual includes in their parent contexts. Registered attachments alone are not effective.
-export async function inspectNginx(instance, readDocument, patterns) {
+export async function inspectNginx(instance, readDocument, patterns, resolvedIncludes) {
   const configFiles = new Map(), references = [], logs = new Map(), warnings = [], cache = new Map(), parsed = new Map();
   let visits = 0, characters = 0;
   async function load(filename) {
@@ -42,6 +42,7 @@ export async function inspectNginx(instance, readDocument, patterns) {
               if (++matches > 100 || references.length >= 1000) { warnings.push('引用数量超过扫描上限，结果不完整。'); break; }
               let target;
               try { target = await load(match); } catch (error) { warnings.push(`${match}：${error.message}`); continue; }
+              resolvedIncludes?.set(doc.path + ':' + node.id, [...new Set([...(resolvedIncludes.get(doc.path + ':' + node.id) || []), target.path])]);
               references.push({ from: doc.path, to: target.path, line: node.line, context: context.join(' → ') || '主层级' });
               await visit(target.path, context, [...stack, key], depth + 1);
             }
@@ -67,7 +68,7 @@ export async function inspectNginx(instance, readDocument, patterns) {
     await walk(nodes, context);
   }
   await visit(instance.main);
-  return { configFiles: [...configFiles.values()], references, logs: [...logs.values()], warnings: [...new Set(warnings)].slice(0, 100) };
+  return { ...(resolvedIncludes && { incomplete: warnings.some(x => !x.startsWith('动态日志路径')) }), configFiles: [...configFiles.values()], references, logs: [...logs.values()], warnings: [...new Set(warnings)].slice(0, 100) };
 }
 
 // Cache only resolved log metadata, never authorization or document bodies.

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { userInfo } from 'node:os';
@@ -129,6 +129,74 @@ function planImport(current, values, web, profiles) {
   return { next, rows };
 }
 
+// Layout has its own revision. Reordering must not rotate a connection's
+// revision or its identity (live SSH, transfers and managed clients use both).
+const section = host => host.pinned ? 'pinned' : 'group:' + (host.group || '');
+const rank = host => Number.isSafeInteger(host.displayRank) && host.displayRank >= 0 ? host.displayRank : Infinity;
+function ordered(hosts) {
+  return [...hosts].sort((a, b) => rank(a) - rank(b));
+}
+function layoutRevision(hosts) {
+  const layout = hosts.map(h => [h.id, section(h), h.displayRank]);
+  return createHash('sha256').update(JSON.stringify(layout)).digest('hex');
+}
+
+// Re-index *after* applying the caller's visibility rules. Do not expose the
+// number, position or changes of desktop-only and unauthorized profiles.
+export function projectHostLayout(hosts, editable = true) {
+  const groups = new Map();
+  for (const host of hosts) {
+    const key = section(host);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(host);
+  }
+  const ranks = new Map();
+  for (const group of groups.values()) {
+    if (group.some(host => rank(host) !== Infinity))
+      ordered(group).forEach((host, index) => ranks.set(host.id, index));
+  }
+  const projected = hosts.map(({ displayRank, ...host }) => {
+    if (ranks.has(host.id)) host.displayRank = ranks.get(host.id);
+    return host;
+  });
+  if (editable) {
+    const revision = layoutRevision(projected);
+    for (const host of projected) host.layoutRevision = revision;
+  }
+  return projected;
+}
+
+function planHostMove(current, value, visible, desktop, layout) {
+  const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).some(k => !['id', 'anchor', 'after', 'pinned', 'layoutRevision'].includes(k)) ||
+      typeof value.id !== 'string' || typeof value.layoutRevision !== 'string' ||
+      value.pinned !== undefined && typeof value.pinned !== 'boolean' ||
+      (value.anchor !== undefined ? (typeof value.anchor !== 'string' || typeof value.after !== 'boolean' || value.id === value.anchor)
+        : (value.pinned === undefined || value.after !== undefined)))
+    fail('主机排序参数无效。');
+  const allowed = current.filter(visible);
+  const source = allowed.find(item => item.id === value.id);
+  const anchor = allowed.find(item => item.id === value.anchor);
+  if (!source || value.anchor !== undefined && !anchor) fail('该主机已移除或无操作权限。', 403);
+  if (projectHostLayout(desktop ? current : allowed)[0].layoutRevision !== value.layoutRevision)
+    fail('主机顺序已更新，请核对最新清单后重试。', 409);
+  const next = { ...source, pinned: value.pinned ?? !!source.pinned };
+  if (anchor && section(anchor) !== section(next)) fail('只能在同一分组内排序。');
+  const destination = ordered(current.filter(item => section(item) === section(next)));
+  if (section(source) !== section(next)) destination.push(source);
+  // Fill only the authorized slots. Hidden profiles keep their relative slots.
+  const visibleSet = new Set(allowed);
+  const items = destination.filter(item => visibleSet.has(item) && item !== source);
+  items.splice(anchor ? items.indexOf(anchor) + Number(value.after) : items.length, 0, source);
+  let cursor = 0;
+  destination.forEach((item, index) => {
+    const placed = visibleSet.has(item) ? items[cursor++] : item;
+    layout.set(placed, placed === source ? { displayRank: index, pinned: next.pinned } : { displayRank: index });
+  });
+  return current;
+}
+
 export async function createLanHostStore(directory, profiles = () => Object.create(null)) {
   const folder = path.join(directory, 'lan-hosts');
   const registry = path.join(folder, 'connections.json'), keyFile = path.join(folder, 'credentials.key');
@@ -147,10 +215,17 @@ export async function createLanHostStore(directory, profiles = () => Object.crea
   function update(change, ensureCurrent) {
     const pending = queue.then(async () => {
       ensureCurrent?.();
-      const next = await change(hosts);
+      const layout = new Map();
+      const next = await change(hosts, layout);
       ensureCurrent?.();
-      if (next !== hosts) { await atomicFile(registry, JSON.stringify(next, null, 2)); hosts = next; }
-      return hosts.map(publicHost);
+      if (next !== hosts || layout.size) {
+        const snapshot = layout.size ? next.map(host => layout.has(host) ? { ...host, ...layout.get(host) } : host) : next;
+        await atomicFile(registry, JSON.stringify(snapshot, null, 2));
+        // Keep live references stable, publishing staged metadata only after the write succeeds.
+        for (const [host, patch] of layout) Object.assign(host, patch);
+        hosts = next;
+      }
+      return projectHostLayout(hosts.map(publicHost));
     });
     queue = pending.catch(() => {});
     return pending;
@@ -205,6 +280,7 @@ export async function createLanHostStore(directory, profiles = () => Object.crea
   }
   return {
     list: () => hosts,
+    move: (value, visible, ensureCurrent, desktop) => update((current, layout) => planHostMove(current, value, visible, desktop, layout), ensureCurrent),
     sshEnrollmentDraft(value) {
       if (value.id) {
         const existing = hosts.find(item => item.id === value.id);
@@ -254,11 +330,21 @@ export async function createLanHostStore(directory, profiles = () => Object.crea
       return current.map(item => item === host ? next : item);
     }),
     privateKey: host => decrypt(host, 'encryptedKey'),
-    save: (value, web) => update(async current => {
+    save: (value, web) => update(async (current, layout) => {
       const existing = current.find(item => item.id === value?.id);
       if (value?.id && !existing) throw new Error('主机连接已不存在。');
       if (web && existing && (existing.revision || '') !== value.revision) throw Object.assign(new Error('主机档案已更新，请刷新后重试。'), { status: 409 });
       const next = await save(value, existing, web);
+      if (existing) {
+        if (value.pinned !== undefined && !!existing.pinned !== value.pinned)
+          throw Object.assign(new Error('置顶状态已更改，请刷新后通过主机菜单操作。'), { status: 409 });
+        if (existing.pinned) next.pinned = true;
+        if (section(existing) !== section(next)) {
+          const group = ordered(current.filter(host => section(host) === section(next)));
+          group.forEach((host, displayRank) => layout.set(host, { displayRank }));
+          next.displayRank = group.length;
+        } else if (rank(existing) !== Infinity) next.displayRank = existing.displayRank;
+      }
       next.revision = randomUUID();
       if (existing?.jumpHostId !== next.jumpHostId || next.id !== existing?.id && next.jumpHostId) {
         const find = id => current.find(item => item.id === id);

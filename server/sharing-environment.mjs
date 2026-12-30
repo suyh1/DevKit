@@ -22,6 +22,7 @@ export function sharingFromEnvironment(env, saved = {}, declarations) {
       enabled: "DEVKIT_SHARE_NGINX",
       edit: "DEVKIT_NGINX_EDIT",
       control: "DEVKIT_NGINX_CONTROL",
+      deploy: "DEVKIT_NGINX_DEPLOY",
     },
     http: {
       enabled: "DEVKIT_SHARE_HTTP",

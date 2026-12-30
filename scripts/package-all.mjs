@@ -11,23 +11,36 @@ const collectOnly = process.argv.includes('--collect-only');
 if (process.argv.slice(2).some(argument => argument !== '--collect-only')) throw new Error('Supported option: --collect-only (collect already-built current-version packages)');
 await updateReadme();
 const targets = releaseTargets(manifest.version);
+// RPM and DMG need different build hosts. Collect the non-native inputs
+// from matching builds; every package still goes through validateIdentity.
+const needsOtherHost = target => target.format === 'rpm' && (process.platform !== 'linux' || process.arch !== target.arch)
+  || target.format === 'dmg' && process.platform !== 'darwin';
+const output = path.join(root, 'artifacts', `release-${manifest.version}`);
+async function existingInput(target) {
+  for (const dir of [path.join(root, 'artifacts', target.folder), output]) {
+    const source = path.join(dir, target.name);
+    try {
+      await access(source);
+      await access(`${source}.build.json`);
+      return source;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  throw Error(`Missing ${target.name} and its .build.json. Build for ${target.platform}-${target.arch} from this same version and source, or collect matching CI artifacts with --collect-only.`);
+}
+if (!collectOnly) for (const target of targets.filter(needsOtherHost)) await existingInput(target);
 // Build sequentially: electron-builder and runtime staging use shared build caches.
 for (const target of collectOnly ? [] : targets) {
+  if (target.format === 'rpm' || needsOtherHost(target)) continue; // Both Linux formats share a single verified runtime.
   console.log(`Packaging ${target.folder} (${manifest.version})`);
-  execFileSync(process.execPath, [path.join(root, 'scripts/package-desktop.mjs'), `--platform=${target.platform}`, `--arch=${target.arch}`, `--format=${target.format}`, '--defer-cleanup'], { cwd: root, stdio: 'inherit', windowsHide: true });
+  execFileSync(process.execPath, [path.join(root, 'scripts/package-desktop.mjs'), `--platform=${target.platform}`, `--arch=${target.arch}`, `--format=${target.format === 'deb' && process.platform === 'linux' ? 'deb,rpm' : target.format}`, '--defer-cleanup'], { cwd: root, stdio: 'inherit', windowsHide: true });
 }
-const output = path.join(root, 'artifacts', `release-${manifest.version}`);
 const buildSha256 = await buildFingerprint(root);
 const checksums = [], files = [], sources = [];
 for (const target of targets) {
-  let source = path.join(root, 'artifacts', target.folder, target.name);
-  if (collectOnly) {
-    try { await access(source); }
-    catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      source = path.join(output, target.name);
-    }
-  }
+  const source = collectOnly || needsOtherHost(target) ? await existingInput(target)
+    : path.join(root, 'artifacts', target.folder, target.name);
   const bytes = await readFile(source);
   const identity = JSON.parse(await readFile(`${source}.build.json`, 'utf8'));
   const sha256 = validateIdentity(identity, target, manifest.version, bytes, buildSha256);

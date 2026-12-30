@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { stageXcap } from './xcap.mjs';
+import { stageXcap, checkRpmXcap } from './xcap.mjs';
 import { createPackage, createPackageWithOptions } from '@electron/asar';
 import { publishRelease } from './publish-release.mjs';
 import { buildFingerprint, desktopCommand, desktopSources, releaseAssets, releaseTargets, sha256, validateIdentity, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
@@ -281,6 +281,9 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     await put(privatePath + 'DevKit_1.10.0_x64-setup.exe', 'current binary');
     await put(privatePath + 'DevKit_1.10.0_x64-setup.exe.build.json', 'current receipt');
     const privateCopy = await put(privatePath + 'notes.txt');
+    const oldRpm = await put('linux-x64-rpm/DevKit-1.0.0-1.x86_64.rpm');
+    const oldProof = await put('linux-x64-rpm/DevKit-1.0.0-1.x86_64.rpm.build.json');
+    const otherRpm = await put('linux-x64-rpm/unrelated-1.0.0-1.x86_64.rpm');
     const previous = await put('linux-arm64/DevKit_1.9.0-1_arm64.deb');
     const oldMac = await put('macos-arm64/DevKit_1.9.0_arm64.dmg');
     const recentMac = await put('macos-arm64/DevKit_1.10.0_arm64.dmg', 'current dmg');
@@ -322,10 +325,10 @@ test('artifact cleanup keeps the two newest versions and removes only managed ou
     assert.deepEqual(result, preview);
     for (const item of [nsis7z, nsisZip]) await assert.rejects(readFile(item), { code: 'ENOENT' });
     await readFile(unrelatedZip);
-    for (const filename of [copied, previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, echoPackage, formatterPackage]) {
+    for (const filename of [oldRpm, oldProof, copied, previous, oldMac, old, oldBackup, duplicate, work, testData, superseded, oldPlugin, fixturePackage, searchPackage, echoPackage, formatterPackage]) {
       await assert.rejects(readFile(filename), { code: 'ENOENT' });
     }
-    for (const filename of [altered, missingProof, privateCopy, recent, recentMac, prerelease, unrelated, unknownReleaseFile, installedData, portableData, unrecognizedVersion, currentPlugin, currentCatalog, changedPlugin, userPackage, userFile, editedFixture, historical, offlineCopy, offlineHistory]) await readFile(filename);
+    for (const filename of [otherRpm, altered, missingProof, privateCopy, recent, recentMac, prerelease, unrelated, unknownReleaseFile, installedData, portableData, unrecognizedVersion, currentPlugin, currentCatalog, changedPlugin, userPackage, userFile, editedFixture, historical, offlineCopy, offlineHistory]) await readFile(filename);
     assert.deepEqual((await cleanArtifacts(options)).removed, []);
 
     const linked = path.join(fixture, 'linked-project');
@@ -361,8 +364,8 @@ test('only verified installers, standalone ZIP and their five proofs enter the p
   await put('unrelated.zip', 'must never be uploaded');
   await put('scratch.exe', 'scratch');
   const assets = await releaseAssets(directory, version);
-  assert.equal(assets.length, 10);
-  assert.deepEqual(assets.slice(0,5).map(file => file.name), [...files.map(file => file.name), zip]);
+  assert.equal(assets.length, 12);
+  assert.deepEqual(assets.slice(0,7).map(file => file.name), [...files.map(file => file.name), zip]);
   assert.ok(assets.every(item => item.size > 0 && /^sha256:[0-9a-f]{64}$/.test(item.digest)));
   await put('project-server-verification.json', { ...proof, sha256:sha256('other build') });
   await assert.rejects(releaseAssets(directory, version), /Standalone server/);
@@ -423,4 +426,14 @@ test('draft recovery uploads only missing or changed assets and never edits a pu
   remote.assets.push({ name:'user.zip' });
   assert.throws(run, /Unexpected or duplicate/);
   assert.deepEqual(writes, []);
+});
+
+test('RPM XCap build receipts bind the target and the exact staged bytes', () => {
+  const bytes = Buffer.from('built module');
+  const receipt = {arch: 'arm64', sha256: sha256(bytes)};
+  checkRpmXcap(bytes, 'linux-arm64', receipt);
+  for (const target of ['win32-x64', 'darwin-arm64', 'linux-x64'])
+    assert.throws(() => checkRpmXcap(bytes, target, receipt), /RPM XCap/);
+  assert.throws(() => checkRpmXcap(bytes.subarray(1), 'linux-arm64', receipt), /RPM XCap/);
+  assert.throws(() => checkRpmXcap(bytes, 'linux-arm64'), /RPM XCap/);
 });

@@ -1,8 +1,9 @@
 import { officialPlugins } from './official-plugins.mjs';
 import { entryKey } from '../shared/plugin-contract-v2.mjs';
+import { batchActions, guardedActions } from './jar-batches.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { createLanHostStore, jumpRoute, publicHost } from './lan-host-store.mjs';
+import { createLanHostStore, jumpRoute, publicHost, projectHostLayout } from './lan-host-store.mjs';
 import { authorizeWorkspace, fullAccess, managedRequest, workspaceRights } from './managed-workspace.mjs';
 import { connectSsh, openSshShell, runSshCommand, sshCall } from './lan-ssh.mjs';
 import { requestSsh } from './ssh-management.mjs';
@@ -169,19 +170,48 @@ export async function createLanWorkspaces(directory, transports = { share: share
     const transport = await connection(host, session);
     return transport.request(module, action, payload, access, session);
   }
-  async function request(manager, module, action, payload = {}, caller = fullAccess, session = desktopSession) {
+  async function request(manager, module, action, payload = {}, caller = fullAccess, session = desktopSession, ensureCurrent) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('请求参数无效。');
     const { scope, scopeAccess, hostId: explicit, ...value } = payload;
     const access = workspaceRights(caller, scope === 'local' ? scopeAccess : undefined);
     authorizeWorkspace(module, action, access);
-    const local = (name, data) => managedRequest(manager, module, name, data, access, session === desktopSession ? undefined : session);
+    const owner = session === desktopSession ? undefined : session;
+    const local = (name, data) => managedRequest(manager, module, name, data, access, owner, ensureCurrent);
+    if (module === 'jar' && guardedActions.includes(action)) {
+      if (explicit || value.id?.includes?.(':')) throw new Error('启动核对仅接受本机实例。');
+      return local(action, value);
+    }
+    if (module === 'jar' && batchActions.includes(action)) {
+      if (scope || explicit || !manager?.batches) throw new Error('请从管理端发起批量启动。');
+      return manager.batches.request(action, value, {
+        owner, control: access.control, ensureCurrent,
+        resolve(id) {
+          if (!id) return { profile: '', current: () => !closed, request: local };
+          const host = find(id);
+          if (!host?.modules.jar) return null;
+          const route = jumpRoute(host, find);
+          const current = () => !closed && find(id) === host && routeCurrent(route);
+          return {
+            profile: host.revision || '', current,
+            async request(name, data) {
+              ensureCurrent?.();
+              if (!current()) throw new Error('目标主机已变化。');
+              const transport = await connection(host, session);
+              ensureCurrent?.();
+              if (!current()) throw new Error('目标主机已变化。');
+              return transport.request('jar', name, data, access, session);
+            },
+          };
+        },
+      });
+    }
     if (['inventory', 'inventory-local', 'inventory-host', 'inventory-progress'].includes(scope) && ['get', 'statuses'].includes(action)) {
       const hosts = store.list().filter(host => host.modules[module]);
       const { edit, control, backend } = access;
       const cacheKey = host => `${host.id}:${module}:${session}:${edit}:${control}:${backend}`;
       const phaseFor = host => connections.get(host.mode === 'share' ? `${host.id}:${session}` : host.id)?.phase || 'connecting';
       const pendingGroup = host => ({ id: host.id, name: host.name, platform: host.platform || '', revision: 0, edit: false, control: false, phase: phaseFor(host), checkedAt: cache.get(cacheKey(host))?.group.checkedAt });
-      const localGroup = base => ({ id: '', name: session === desktopSession ? '本机' : '共享主机', platform: base.platform, revision: base.revision, backendTypes: base.backendTypes, backendChecks: base.backendChecks, supportsScripts: base.supportsScripts, supportsNodePath: base.supportsNodePath, runtimeDiscovery: base.runtimeDiscovery, fileReplacement: base.fileReplacement, stagedReplacement: base.stagedReplacement, backupRestore: base.backupRestore, edit, control });
+      const localGroup = base => ({ id: '', name: session === desktopSession ? '本机' : '共享主机', platform: base.platform, revision: base.revision, ...(module === 'jar' && { guardedStart: base.guardedStart }), backendTypes: base.backendTypes, backendChecks: base.backendChecks, supportsScripts: base.supportsScripts, supportsNodePath: base.supportsNodePath, runtimeDiscovery: base.runtimeDiscovery, fileReplacement: base.fileReplacement, stagedReplacement: base.stagedReplacement, backupRestore: base.backupRestore, edit, control });
       if (scope === 'inventory-progress') return hosts.map(pendingGroup);
       if (scope === 'inventory-local') {
         const base = await local(action, value);
@@ -200,7 +230,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
           const { edit, control } = workspaceRights(access, limits);
           const permissions = { edit, control };
           const state = stateFor(module, result, host.id, permissions);
-          const group = { id: host.id, name: host.name, platform: state.platform, revision: state.revision, backendTypes: state.backendTypes === true && backend, backendChecks: state.backendChecks === true && backend, supportsScripts: state.supportsScripts === true && backend, supportsNodePath: state.supportsNodePath === true && backend, runtimeDiscovery: state.runtimeDiscovery === true, fileReplacement: state.fileReplacement === true, stagedReplacement: state.stagedReplacement === true, backupRestore: state.backupRestore === true, ...permissions, phase: 'ready', checkedAt: new Date().toISOString() };
+          const group = { id: host.id, name: host.name, platform: state.platform, revision: state.revision, ...(module === 'jar' && { guardedStart: state.guardedStart === true, hostRevision: host.revision || '' }), backendTypes: state.backendTypes === true && backend, backendChecks: state.backendChecks === true && backend, supportsScripts: state.supportsScripts === true && backend, supportsNodePath: state.supportsNodePath === true && backend, runtimeDiscovery: state.runtimeDiscovery === true, fileReplacement: state.fileReplacement === true, stagedReplacement: state.stagedReplacement === true, backupRestore: state.backupRestore === true, ...permissions, phase: 'ready', checkedAt: new Date().toISOString() };
           if (task.cancelled || find(host.id) !== host) throw new Error('连接档案已更新。');
           cache.set(key, { host, session, state: stateFor(module, result, host.id, { edit: false }), group });
           return { state, group };
@@ -237,6 +267,16 @@ export async function createLanWorkspaces(directory, transports = { share: share
     if (!hostId) return local(action, value);
     const host = scope !== 'local' && find(hostId);
     if (!host?.modules?.[module]) throw new Error('目标主机已移除或未开放此栏目。');
+    if (module === 'nginx' && action.startsWith('dist-') && host.mode === 'share' && !host.address.startsWith('https://'))
+      throw Error('前端部署仅支持 HTTPS 共享或已确认指纹的 SSH 连接。');
+    if (module === 'nginx' && action.startsWith('dist-')) {
+      ensureCurrent?.();
+      const route = jumpRoute(host, find);
+      const transport = await connection(host, session);
+      ensureCurrent?.();
+      if (find(hostId) !== host || !routeCurrent(route)) throw Error('目标主机档案已变化，请重新预览。');
+      return transport.request(module, action, value, access, session);
+    }
     const result = await remote(host, module, action, value, access, session);
     if (['get', 'upsert', 'remove', 'create'].includes(action)) return stateFor(module, result, host.id, access);
     if (action === 'command' && result.status) return { ...result, status: tag(result.status, host.id) };
@@ -268,6 +308,9 @@ export async function createLanWorkspaces(directory, transports = { share: share
     return sameSshHost(host) && routeCurrent(route);
   }
   const dimensions = value => ({ cols: Math.max(2, Math.min(500, Math.trunc(Number(value?.cols)) || 80)), rows: Math.max(2, Math.min(300, Math.trunc(Number(value?.rows)) || 24)) });
+  function visibleProfile(host, access) {
+    return !host.localDevice && (!host.provider || protocolVisible(host.mode, access));
+  }
   function protocolVisible(mode,access) {
     const registry=protocolServices?.registry?.();
     return registry?.portalAccess?.some(rule=>rule.group==='protocols' && rule.slot===mode && rule.section==='lan-hosts' &&
@@ -309,7 +352,12 @@ export async function createLanWorkspaces(directory, transports = { share: share
       return protocolServices.protocol(profile.slot,'local',value.action,value.payload);
     }
     if (action === 'protocol-devices' && !web) return protocolDevices(value?.mode, plugins);
-    if (action === 'list') return store.list().map(publicHost);
+    if (action === 'list') return projectHostLayout(store.list().map(publicHost));
+    if (action === 'move-host') {
+      if (web && !web.access?.edit) throw Object.assign(new Error('未授予主机编辑权限。'), { status: 403 });
+      return store.move(value, host => web ? visibleProfile(host, web.access) : !host.provider || !!profiles()[host.mode]?.active,
+        web?.ensureCurrent, !web);
+    }
     if (action === 'ssh-ipv4-fingerprint' || action === 'ssh-ipv4-enroll') {
       if (web) throw Object.assign(new Error('请在 DevKit 桌面端补录管理档案。'), { status:403 });
       const host = store.sshEnrollmentDraft(value), route = jumpRoute(host, find);
@@ -547,10 +595,10 @@ export async function createLanWorkspaces(directory, transports = { share: share
       const { edit, diagnose, terminal, wake } = access;
       const displays=Object.values(protocolServices?.registry?.()?.sessions ?? {})
         .filter(s=>s.kind==='display' && protocolVisible(s.slot,access));
-      return store.list().filter(host => !host.localDevice && (!host.provider || protocolVisible(host.mode,access))).map(host => {
+      return projectHostLayout(store.list().filter(host => visibleProfile(host, access)).map(host => {
       const { id, name, address, mode, port, group, tags, pinned, modules, platform, auth, user, jumpHostId, visitor, mac, displayPort, fingerprint, explicitKeyOnly } = host;
       return {
-        id, name, address, mode, port, group, tags, pinned,
+        id, name, address, mode, port, group, tags, pinned, displayRank: host.displayRank,
         hasLogs: logAccess.enabled && (logAccess.jar && modules.jar || logAccess.nginx && modules.nginx),
         ...(edit ? {
           options:host.options, modules, platform, auth, user, jumpHostId, visitor, mac, displayPort, explicitKeyOnly, revision: host.revision || '', hasStoredKey: !!(host.keyPath || host.encryptedKey), hasPassword: !!host.secret } : {}),
@@ -559,7 +607,7 @@ export async function createLanWorkspaces(directory, transports = { share: share
         ...(displays.length ? {canDisplay:displays.some(s=>host.display ? s.slot===mode :
           !!s.secondary && (!!displayPort || mode==='ssh' && platform===s.secondary.platform))} : {}),
       };
-      });
+      }), !!edit);
     },
     async monitorJarSources(session = desktopSession, backend = true) {
       const hosts = store.list().filter(host => host.modules.jar);

@@ -1,0 +1,97 @@
+%global _build_id_links none
+%global __os_install_post %{nil}
+%global debug_package %{nil}
+%global _binary_payload w3.gzdio
+%global __provides_exclude ^(libffmpeg[.]so|libvulkan[.]so[.]1|libvk_swiftshader[.]so)[(]
+%global __requires_exclude ^(libffmpeg[.]so|libvulkan[.]so[.]1|libvk_swiftshader[.]so)[(]
+Name: devkit
+Version: @VERSION@
+Release: 1
+Summary: Offline developer workbench with bundled Chromium
+License: PolyForm-Noncommercial-1.0.0
+URL: https://github.com/suyh1/DevKit
+ExclusiveArch: x86_64 aarch64
+Requires: /usr/bin/id
+Requires(pre): /usr/bin/getconf /usr/bin/rpm /usr/bin/stat /usr/bin/readlink /usr/bin/awk
+Requires(post): /usr/bin/mkdir /usr/bin/stat /usr/bin/chown /usr/bin/getent
+@REQUIRES@
+
+%description
+DevKit desktop workbench. User configuration and installed plugins are kept
+outside the RPM payload. Run as the designated desktop user.
+
+%prep
+%build
+%install
+mkdir -p "%{buildroot}"
+cp -a "%{_sourcedir}/payload/." "%{buildroot}/"
+
+%pre
+set -eu
+fail() { echo "DevKit: $*" >&2; exit 1; }
+# The running library and the native-architecture package must agree. A
+# second database entry can make a missing capability appear to be present.
+native=$(rpm --eval '%%{_arch}') || fail "cannot determine native RPM architecture"
+records=$(rpm -q glibc --qf '%%{ARCH} %%{VERSION}\n') || fail "cannot read glibc ownership"
+version=$(printf '%%s\n' "$records" | awk -v cpu="$native" '$1==cpu { print $2 }')
+[ -n "$version" ] && [ "$(getconf GNU_LIBC_VERSION)" = "glibc $version" ] ||
+  fail "ambiguous glibc records or runtime mismatch. Ask your administrator to audit the system."
+if [ -e /var/lib/dpkg/status ]; then
+  test -r /var/lib/dpkg/status || fail "cannot verify dpkg state"
+  awk '
+    /^Package: / { devkit=($2=="devkit") }
+    devkit && /^Status: / && $4=="not-installed" { devkit=0 }
+    devkit && (/^Status: / || /^$/) { conflict=1 }
+    END { if (devkit || conflict) exit 1 }
+  ' /var/lib/dpkg/status ||
+    fail "Debian devkit record found. Back up data and resolve the dpkg transaction first."
+fi
+# Protect both ancestors of the privileged sandbox helper against renames.
+for dir in /opt /opt/devkit; do
+  [ ! -L "$dir" ] || fail "unsafe link $dir"
+  [ -e "$dir" ] || continue
+  [ -d "$dir" ] && [ "$(stat -c %%u "$dir")" = 0 ] || fail "unmanaged $dir"
+  mode=$(stat -c %%a "$dir") || fail "cannot verify $dir"
+  [ "$((0$mode & 0022))" -eq 0 ] || fail "writable $dir"
+done
+for entry in /opt/devkit/* /opt/devkit/.[!.]* /opt/devkit/..?* /usr/bin/devkit /usr/share/applications/devkit.desktop /usr/share/icons/hicolor/128x128/apps/devkit.png /usr/share/doc/devkit; do
+  if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi
+  case "$entry" in
+    /opt/devkit/configs|/opt/devkit/official-plugins)
+      [ ! -L "$entry" ] && [ -d "$entry" ] || fail "unsafe data path $entry"
+      continue ;;
+    /usr/bin/devkit)
+      [ -L "$entry" ] && [ "$(readlink "$entry")" = /opt/devkit/bin/devkit ] || fail "conflicting command $entry" ;;
+    *) [ ! -L "$entry" ] || fail "unexpected link $entry" ;;
+  esac
+  [ "$(rpm -qf --qf '%%{NAME}' "$entry")" = devkit ] || fail "unmanaged path $entry"
+done
+for exe in /proc/[0-9]*/exe; do
+  case "$(readlink "$exe" 2>/dev/null || :)" in /opt/devkit/*) fail "quit DevKit before updating" ;; esac
+done
+
+%post
+set -eu
+for data in /opt/devkit/configs /opt/devkit/official-plugins; do
+  if [ ! -e "$data" ] && [ ! -L "$data" ]; then
+    mkdir -m 700 "$data"
+    candidate=${SUDO_UID:-${PKEXEC_UID:-}}
+    case "$candidate" in ''|*[!0-9]*) candidate=0 ;; esac
+    if [ "$candidate" -ge 1000 ] && getent passwd "$candidate" >/dev/null; then
+      chown -h "$candidate" "$data"
+    fi
+  fi
+  if [ "$(stat -c %%u "$data")" = 0 ]; then
+    echo "DevKit: ask the administrator to assign $data to the designated user (non-recursive chown)."
+  fi
+done
+
+%files
+%defattr(-,root,root,-)
+%dir /opt/devkit
+%attr(4755,root,root) /opt/devkit/chrome-sandbox
+@FILES@
+/usr/bin/devkit
+/usr/share/doc/devkit
+/usr/share/applications/devkit.desktop
+/usr/share/icons/hicolor/128x128/apps/devkit.png

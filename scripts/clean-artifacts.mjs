@@ -10,7 +10,9 @@ const versionPattern = '(\\d+\\.\\d+\\.\\d+(?:-[\\da-zA-Z.-]+)?)';
 const releasePattern = new RegExp(`^release-${versionPattern}$`);
 const backupPattern = new RegExp(`^previous-release-${versionPattern}-\\d{8}-\\d{6}$`);
 const packagePattern = new RegExp(`^DevKit_${versionPattern}(?:_(x64|arm64)-setup\\.exe|-1_(amd64|arm64)\\.deb|_(x64|arm64)\\.dmg)$`);
-const targetPattern = /^(windows|linux|macos)-(x64|arm64)$/;
+const rpmPattern = new RegExp(`^DevKit-(\\d+\\.\\d+\\.\\d+)-1\\.(x86_64|aarch64)\\.rpm$`);
+const installer = name => name.match(packagePattern) || name.match(rpmPattern);
+const targetPattern = /^(?:(?:windows|linux|macos)-(?:x64|arm64)|linux-(?:x64|arm64)-rpm)$/;
 // The offline command is generated inside desktop staging / desktop-package-* only.
 // Never remove a user's standalone scripts or inputs by extension.
 const workDirectories = new Set(['desktop-runtime', 'desktop-staging', 'electron-smoke', 'generated-java', 'portal-regression', 'sharing-smoke']);
@@ -43,6 +45,8 @@ function compareVersions(left, right) {
 }
 
 function packageVersion(folder, name) {
+  const rpm = name.match(rpmPattern);
+  if (rpm) return folder === `linux-${rpm[2] === 'x86_64' ? 'x64' : 'arm64'}-rpm` ? rpm[1] : undefined;
   const match = name.match(packagePattern);
   if (!match) return undefined;
   const [, version, windowsArch, debArch, macosArch] = match;
@@ -51,14 +55,14 @@ function packageVersion(folder, name) {
 }
 
 function isReleaseOutput(entry, version) {
-  return entry.isFile() && (entry.name.match(packagePattern)?.[1] === version
+  return entry.isFile() && (installer(entry.name)?.[1] === version
     || entry.name === `DevKit_ProjectCenter_${version}_node24.zip`)
     || entry.isDirectory() && /^DevKit-(win32|linux|darwin)-(x64|arm64)$/.test(entry.name);
 }
 
 function isReleaseMetadata(entry, version) {
   if (releaseMetadata.has(entry.name)) return entry.name === 'docs' ? entry.isDirectory() : entry.isFile();
-  return entry.isFile() && entry.name.replace(/\.(build\.json|blockmap)$/, '').match(packagePattern)?.[1] === version;
+  return entry.isFile() && installer(entry.name.replace(/\.(build\.json|blockmap)$/, ''))?.[1] === version;
 }
 
 async function maybeRead(filename) {

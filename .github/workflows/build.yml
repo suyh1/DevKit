@@ -55,6 +55,8 @@ jobs:
         run: |
           npm run test:release
           python scripts/test-deb-packaging.py
+          python scripts/test-rpm-packaging.py
+          node --test server/jar-batches.check.mjs server/nginx-deploy.check.mjs
   frontend:
     runs-on: ubuntu-22.04
     permissions:
@@ -109,12 +111,12 @@ jobs:
           - os: ubuntu-22.04
             platform: linux
             arch: x64
-            format: deb
+            format: deb,rpm
             artifact: linux-x64
           - os: ubuntu-22.04-arm
             platform: linux
             arch: arm64
-            format: deb
+            format: deb,rpm
             artifact: linux-arm64
           - os: ${{ inputs.macos_packaging_on_intel && !inputs.full_regression && 'macos-15-intel' || 'macos-15' }}
             platform: darwin
@@ -264,6 +266,16 @@ jobs:
       - name: Logs and responsive workspace navigation
         if: runner.os == 'Windows' && inputs.full_regression
         run: node scripts/smoke-desktop.mjs --logs-only
+      - name: Prepare native Linux package tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends rpm cpio binutils
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev libxcb1-dev libxcb-randr0-dev pkg-config
+          rustup toolchain install 1.94.0 --profile minimal
+          python3 -m pip install --no-deps --require-hashes --target "$RUNNER_TEMP/rpm-linker" -r build/linux/xcap/zig-requirements.txt
+          echo "$RUNNER_TEMP/rpm-linker/ziglang" >> "$GITHUB_PATH"
+          npm run test:rpm
       - name: Verify native screenshot ABI without reading the desktop
         run: node --test electron/xcap.check.cjs
       - run: node scripts/package-desktop.mjs --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} --format=${{ matrix.format }}
@@ -288,6 +300,15 @@ jobs:
       - name: Remove packaging work directories
         if: runner.os == 'Windows'
         run: npm run clean:artifacts
+      - name: Verify RPM and test an offline transaction in a disposable RPM system
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          rpm_file=(artifacts/${{ matrix.artifact }}-rpm/*.rpm)
+          test "${#rpm_file[@]}" = 1
+          python3 scripts/verify-rpm.py "${rpm_file[0]}"
+          bash scripts/test-rpm-install.sh "${rpm_file[0]}" 8
+          bash scripts/test-rpm-install.sh "${rpm_file[0]}" 9
       - name: Verify Debian package
         if: runner.os == 'Linux'
         shell: bash
@@ -338,6 +359,15 @@ jobs:
             artifacts/${{ matrix.artifact }}/app-icon.svg
             artifacts/${{ matrix.artifact }}/docs/
             artifacts/${{ matrix.artifact }}/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.ref_type == 'tag' && 3 || 14 }}
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: ${{ matrix.artifact }}-rpm
+          path: artifacts/${{ matrix.artifact }}-rpm/
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ github.ref_type == 'tag' && 3 || 14 }}
@@ -424,7 +454,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.frontend.outputs.prepared-run || github.run_id }}
           artifact-ids: ${{ needs.frontend.outputs.artifact-ids }}
-          pattern: '{frontend,windows-x64,linux-x64,linux-arm64,macos-arm64,project-center-node24}'
+          pattern: '{frontend,windows-x64,linux-x64,linux-arm64,linux-x64-rpm,linux-arm64-rpm,macos-arm64,project-center-node24}'
       - name: Collect and verify release assets
         env:
           VERSION: ${{ steps.version.outputs.value }}
@@ -436,11 +466,21 @@ jobs:
           cp artifacts/project-center-node24/{DevKit_ProjectCenter_"$VERSION"_node24.zip,PROJECT-SERVER-SHA256SUMS,project-server.json,project-server-verification.json} "$release/"
           cd "$release"
           sha256sum --strict --check PROJECT-SERVER-SHA256SUMS
+      - name: Verify RPM compatibility before publishing
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends rpm cpio binutils
+          for arch in x86_64 aarch64; do
+            package="artifacts/release-$VERSION/DevKit-$VERSION-1.$arch.rpm"
+            python3 scripts/verify-rpm.py "$package" 2.28
+          done
       - name: Generate release notes
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/generate-release-notes.mjs "$GITHUB_REF_NAME" --github > "$RUNNER_TEMP/release-notes.md"
-      - name: Verify all ten draft assets, publish and read back the release
+      - name: Verify all twelve draft assets, publish and read back the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/publish-release.mjs "$RUNNER_TEMP/release-notes.md"

@@ -38,11 +38,11 @@ function Readings({ status }: { status?: JarStatus }) {
 }
 
 export default function JarServiceCard({
-  item, status, host, active, linked, cardRef, canStop, canStart, command, output, children,
+  item, status, host, active, linked, cardRef, canStop, canStart, command, output, selection, outcome, children,
 }: {
   item: JarInstance; status?: JarStatus; host: string; active: boolean; linked: boolean;
   cardRef?: Ref<HTMLElement>; canStop: boolean; canStart: boolean;
-  command: (action: JarCommand) => void; output?: () => void; children: ReactNode;
+  command: (action: JarCommand) => void; output?: () => void; selection?: ReactNode; outcome?: ReactNode; children: ReactNode;
 }) {
   const kind = item.kind || 'jar', Icon = serviceIcons[kind];
   const stop = status?.state === 'running' || status?.supervision?.active || status?.canStopGroup;
@@ -52,13 +52,14 @@ export default function JarServiceCard({
   return <article className="jar-instance" ref={cardRef} data-linked={linked || undefined} tabIndex={-1}
     data-service-id={item.id} aria-label={host + ' · ' + item.name}>
     <header className="jar-instance-title">
+      {selection}
       <span className="jar-symbol" data-kind={kind}><Icon size={18} aria-hidden/></span>
       <h2 title={item.name}>{item.name}</h2>
       <span className={'jar-status ' + (warning ? 'unknown' : status?.state ?? '')} title={status?.detail}>
         {status ? serviceStates[status.state] : '待检测'}{warning && ' · ' + warning}
       </span>
     </header>
-    <Readings status={status}/>
+    {outcome || <Readings status={status}/>}
     <footer>
       <span className="jar-runtime-label">
         {runtimeLabels[kind]}<span aria-hidden> · </span>

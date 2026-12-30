@@ -14,6 +14,7 @@ import { discoverRuntimes } from './runtime-discovery.mjs';
 import { groupMembers, hasGroupWitness, launchedThisBoot } from './backend-group.mjs';
 import { jarConfigs } from './jar-configs.mjs';
 import { createReplacements, replacementActions } from './jar-replacement.mjs';
+import { batchActions, guardedActions, createJarBatches, createStartGuard } from './jar-batches.mjs';
 
 import { isJar, serviceEntry, serviceDirectory, projectScripts, validScript, resolveNode, detectNpm, checkProgram, launchSpec, matchesService, launchIdentity, jobRunner } from './backend-launch.mjs';
 
@@ -111,7 +112,7 @@ export async function createJarManager(directory, dependencies = {}) {
   try {
     try {
       state = JSON.parse(await readFile(filename, 'utf8'));
-      if (state.schemaVersion !== 1 || !Number.isSafeInteger(state.revision) || state.revision < 0 || !Array.isArray(state.instances) || state.instances.length > 100) throw new Error('服务注册表格式无效。');
+      if (state.schemaVersion !== 1 || !Number.isSafeInteger(state.revision) || state.revision < 0 || !Array.isArray(state.instances)) throw new Error('服务注册表格式无效。');
       const ids = new Set();
       for (const item of state.instances) {
         if (!/^[a-f0-9-]{36}$/.test(item.id) || ids.has(item.id)) throw new Error('服务标识无效或重复。');
@@ -139,6 +140,12 @@ export async function createJarManager(directory, dependencies = {}) {
     return target;
   } });
   const children = new Map(), samples = new Map();
+  let registry = new Map(state.instances.map(item => [item.id, item]));
+  const batches = createJarBatches();
+  const guard = createStartGuard({
+    revision: () => state.revision, busy: id => replacements.busy(id), find, status, start,
+    statuses: rows => statusInventory(rows, 4, runtime, prepareStatus, finishStatus),
+  });
   // Persist only an observed event for the exact launch. A delayed exit must
   // never overwrite a later start, a re-registration or a reused PID.
   function watchExit(item, child, runId, paths) {
@@ -166,10 +173,14 @@ export async function createJarManager(directory, dependencies = {}) {
   }
   const discoveries = new Map();
   const snapshot = () => ({ ...structuredClone(state), backendTypes: true, platform: process.platform, directory: folder });
-  function find(id) { const item = state.instances.find(item => item.id === id); if (!item) throw new Error('服务记录不存在，请刷新列表。'); return item; }
+  function find(id) { const item = registry.get(id); if (!item) throw new Error('服务记录不存在，请刷新列表。'); return item; }
   async function commit(instances, options) {
     const next = { ...state, revision: state.revision + 1, instances };
-    await atomic(filename, next); state = next; return request('get', {}, options);
+    await atomic(filename, next);
+    state = next;
+    guard.edited();
+    registry = new Map(instances.map(item => [item.id, item]));
+    return request('get', {}, options);
   }
   async function prepareStatus(item) {
     const paths = jarPaths(item), base = { id: item.id, ...paths, checkedAt: new Date().toISOString() };
@@ -245,11 +256,12 @@ export async function createJarManager(directory, dependencies = {}) {
       throw error;
     } finally { await handle?.close(); }
   }
-  async function start(item) {
+  async function start(item, ensureCurrent) {
     const current = await status(item);
     if (!['stopped', 'exited'].includes(current.state)) throw new Error(current.state === 'running' ? '此服务已在运行。' : current.detail);
     if (runtime.supervised) {
       if (!isJar(item)) await launchSpec(item, runtime.detect);
+      ensureCurrent?.();
       const result = await launchSupervisor(filename, item, runtime.launchDetached);
       return { output: result.output, status: await status(item) };
     }
@@ -259,6 +271,7 @@ export async function createJarManager(directory, dependencies = {}) {
     const identityFields = { ...launchIdentity(item, spec), serviceId: item.id, runId: randomUUID() };
     const paths = jarPaths(item);
     for (const target of [paths.pidPath, paths.identityPath, ...(item.logMode === 'file' ? [paths.logPath] : [])]) await regular(target);
+    ensureCurrent?.();
     // Only a PID proven absent may be cleared. Reserve with wx across managers.
     if (await optional(paths.pidPath) !== null) await unlink(paths.pidPath);
     const reservation = await open(paths.pidPath, 'wx', 0o600);
@@ -408,18 +421,25 @@ export async function createJarManager(directory, dependencies = {}) {
   const sessionKey = value => createHash('sha256').update(value || 'desktop').digest('hex');
   async function releaseConsoleSession(session) {
     if (!runtime.supervised) return;
-    await Promise.all(state.instances.filter(item => item.logMode === 'console').map(item => supervisorRequest(item, 'console-revoke', 3000, { session: sessionKey(session) }).catch(() => {})));
+    const items = state.instances.filter(item => item.logMode === 'console');
+    const payload = { session: sessionKey(session) };
+    let index = 0;
+    await Promise.all(Array.from({ length: Math.min(items.length, 4) }, async () => {
+      while (index < items.length) await supervisorRequest(items[index++], 'console-revoke', 3000, payload).catch(() => {});
+    }));
   }
   async function request(action, value = {}, options = {}) {
     if (['command', 'detect', 'list-runtimes', 'detect-npm', 'health-check', 'monitor-probe', 'startup-install', 'startup-remove', 'console-claim', 'console-input', 'console-eof', 'console-release'].includes(action) && options.allowControl === false) throw new Error('未授予服务运行管理权限。');
     if (['upsert', 'remove', 'list-runtimes', 'detect-npm', 'check-program'].includes(action) && options.allowEdit === false) throw new Error('未授予服务编辑权限。');
-    const selected = state.instances.find(item => item.id === (action === 'upsert' ? value.instance?.id : value.id));
+    const selected = registry.get(action === 'upsert' ? value.instance?.id : value.id);
     if (options.allowBackend === false && (action === 'list-runtimes' && value.kind === 'node' || ['npm-scripts', 'detect-npm', 'check-program'].includes(action) || action === 'upsert' && !isJar(value.instance || {}) ||
         selected && !isJar(selected) && !['log-tail', 'console-read', 'startup-get', 'monitor-probe'].includes(action))) {
       throw Object.assign(new Error('未授予 npm 与可执行程序管理权限。'), { status: 403 });
     }
+    if (guardedActions.includes(action)) return guard.request(action, value, options);
     if (replacementActions.includes(action)) {
       if (options.allowControl === false || options.allowEdit === false) throw Object.assign(new Error('替换文件需要编辑和运行管理权限。'), { status: 403 });
+      if (['replace-begin', 'replace-restore', 'replace-finish', 'replace-start'].includes(action)) guard.invalidate(value.id);
       return replacements.request(action, find(value.id), value, options.session);
     }
     if (selected && replacements.busy(selected.id) && ['upsert', 'remove', 'command'].includes(action))
@@ -451,6 +471,7 @@ export async function createJarManager(directory, dependencies = {}) {
       result.fileReplacement = true;
       result.stagedReplacement = true;
       result.backupRestore = true;
+      result.guardedStart = true;
       if (!result.backendTypes) result.instances = result.instances.filter(isJar);
       for (const item of result.instances) if (options.allowEdit === false) { item.env = {}; item.profiles = item.profiles.map(profile => ({ ...profile, env: {} })); item.jvmArgs = []; item.appArgs = []; }
       return result;
@@ -476,6 +497,7 @@ export async function createJarManager(directory, dependencies = {}) {
     if (action === 'log-tail') return log(find(value.id));
     if (['config-list', 'config-read', 'config-save', 'config-backup'].includes(action)) {
       if (options.allowEdit === false) throw new Error('未授予服务编辑权限。');
+      if (action === 'config-save') guard.invalidate(value.id);
       return jarConfigs(folder, find(value.id), action, value);
     }
     if (action === 'upsert' || action === 'remove') {
@@ -489,7 +511,11 @@ export async function createJarManager(directory, dependencies = {}) {
           await supervisorRequest(item, 'retire', 15000);
           await clearSupervisorResult(item);
         }
-        return commit(state.instances.filter(item => item.id !== value.id), options);
+        const updated = await commit(state.instances.filter(item => item.id !== value.id), options);
+        // Only discard the stopped service's cached readings after a successful removal.
+        samples.delete(item.id);
+        children.delete(item.id);
+        return updated;
       }
       const item = normalize(value.instance), existing = state.instances.find(old => old.id === item.id);
       if (!/^[a-f0-9-]{36}$/.test(item.id)) throw new Error('服务标识无效。');
@@ -500,7 +526,6 @@ export async function createJarManager(directory, dependencies = {}) {
         const { name: a, ...before } = existing, { name: b, ...after } = item;
         if (!isDeepStrictEqual(before, after)) throw new Error('运行中或状态未确认时仅可修改显示名称，请先停止。');
       }
-      if (!existing && state.instances.length >= 100) throw new Error('最多登记 100 个服务。');
       if (isJar(item)) item.jar = await realpath(item.jar);
       else {
         item.workDir = await realpath(item.workDir);
@@ -522,6 +547,7 @@ export async function createJarManager(directory, dependencies = {}) {
     }
     if (action === 'command') {
       const item = find(value.id);
+      guard.invalidate(item.id);
       if (value.command === 'start') return start(item);
       if (value.command === 'stop') return stop(item, false);
       if (value.command === 'force-stop') return stop(item, true);
@@ -552,9 +578,16 @@ export async function createJarManager(directory, dependencies = {}) {
     if (action === 'startup-remove') return autostart.remove(find(value.id));
     throw new Error('未知服务操作。');
   }
-  return {
+  const manager = {
+    batches,
     request(action, value, options) {
       if (closed) return Promise.reject(new Error('服务管理器已关闭。'));
+      if (batchActions.includes(action)) {
+        return batches.request(action, value || {}, {
+          owner: options?.session, control: options?.allowControl !== false, ensureCurrent: options?.ensureCurrent,
+          resolve: host => !host && { profile: '', current: () => !closed, request: (name, data) => manager.request(name, data, options) },
+        });
+      }
       if (action === 'list-runtimes' || action.startsWith('console-')) return request(action, value, options);
       if (action === 'statuses' && !value?.id) {
         const backend = options?.allowBackend !== false;
@@ -570,9 +603,12 @@ export async function createJarManager(directory, dependencies = {}) {
     },
     releaseConsoleSession,
     async releaseSession(session) {
+      batches.release(session);
+      guard.release(session);
       await enqueue(() => replacements.release(session));
       await releaseConsoleSession(session);
     },
-    async close() { closed = true; await queue; await replacements.close(); await releaseConsoleSession(); await unlock(); },
+    async close() { closed = true; batches.close(); await queue; guard.close(); await replacements.close(); await releaseConsoleSession(); await unlock(); },
   };
+  return manager;
 }

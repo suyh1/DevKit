@@ -132,9 +132,9 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
   jar: {
     id: 'jar',
     tagline: '跨主机管理 Java JAR、npm 项目、可执行程序与脚本的启停、文件替换、日志与自启',
-    summary: '按本机与远程主机分组管理各类业务进程服务：统一配置启动参数、环境变量档案、健康检查、崩溃重启、日志轮转与系统自启，支持安全替换 JAR/程序包并自动备份，以及多人实时控制台（独占输入租约）。',
+    summary: '按主机批量启动服务，管理环境变量、健康检查、自启和日志，备份及替换程序包。多人可查看控制台，同一时刻仅一人输入。',
     scenarios: [
-      '开发测试机同时跑着十几个 Spring Boot JAR 和 Node.js 服务，一页查看全部状态并一键启停/重启。',
+      '同时启动多台主机的 Spring Boot 和 Node.js 服务。',
       '发版时预先上传并核对新 JAR。确认后先备份旧文件，再停止服务并替换，必要时核对恢复方案。',
       '集中管理远程 Windows/Linux 服务器上的应用进程，在共享网页按授权给同事开放日志或重启能力。',
     ],
@@ -143,7 +143,8 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
       '管理远程主机需先在「远程主机与终端」保存 DevKit 共享或 SSH 连接并勾选「服务管理」。',
     ],
     steps: [
-      { title: '添加应用服务', detail: '点击「添加服务」，选择目标主机（本机或已保存的远程主机），选择类型（Java JAR / npm 项目 / 可执行程序 / 解释器脚本）并填写程序路径、工作目录、JVM/应用参数。' },
+      { title: '批量启动服务', detail: '按页、筛选结果或全部勾选。最多 3 台主机并行，每台逐项启动。跳过运行项，失败可重试。' },
+      { title: '添加应用服务', detail: '点「添加服务」，选择主机和类型，填写程序路径、工作目录与启动参数。' },
       { title: '配置健康检查与自启', detail: '在设置表单按需展开「健康检查」「日志轮转与崩溃重启」和「系统自启」（自动适配 Windows 任务计划 / Linux systemd / macOS LaunchAgent）。' },
       { title: '替换服务文件', detail: '先选择文件并点「上传并核对」，取消准备不会停止服务。确认后先备份，再按运行状态停止和替换。启动选项默认沿用原状态。主机不支持停机前核对时，先升级目标主机的 DevKit。' },
       { title: '核对启动和恢复结果', detail: '启动与业务健康分别显示。没有收到回执时先「核对状态」。启动失败时可查看日志、直接启动已替换版本或「核对恢复方案」。恢复需另行确认，启动后再次检查已配置的业务健康。' },
@@ -171,7 +172,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
       '控制台输入权同一时间仅一人持有，关闭窗口或断线 20 秒后自动释放，不影响应用继续运行。',
     ],
     related: ['lan-hosts', 'logs', 'monitor', 'projects', 'nginx'],
-    keywords: ['jar', 'java', 'npm', '服务管理', '进程', '热替换', '自启', '控制台'],
+    keywords: ['jar', 'java', 'npm', '服务管理', '批量启动', '进程', '热替换', '自启', '控制台'],
   },
 
   nginx: {
@@ -187,7 +188,8 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
       '目标主机需已安装对应系统与架构的 `nginx` 可执行程序；管理远程实例需先在「远程主机与终端」登记连接并勾选「Nginx 配置」。',
     ],
     steps: [
-      { title: '添加 Nginx 实例', detail: '点击「添加实例」，选择本机或远程主机，指定 nginx 可执行程序与主配置文件路径（或新建一套配置目录）。' },
+      { title: '部署静态资源', detail: '点「部署前端」，核对域名和授权目录，预览 dist 或 ZIP。确认后备份并替换，可从历史回滚。' },
+      { title: '添加 Nginx 实例', detail: '点「添加实例」，选择主机，指定程序与主配置路径或新建配置目录。' },
       { title: '编辑配置与语法预检', detail: '支持源码直接编辑和结构化字段查看；保存前点击「检查配置」执行 `nginx -t` 验证语法与引用路径。' },
       { title: '分享审阅结果', detail: '从「查看引用」或「预览差异」打开「导出审阅报告」。默认「影响摘要」不含配置正文与完整路径。「变更差异」仅附变更行。「完整配置」还包括未修改文件的正文，需核对范围后确认。' },
       { title: '备份、应用与重载', detail: '确认影响后点击「应用并重载」，系统先自动备份原文件再写入并执行平滑 reload；若重载失败可立即恢复备份。' },
@@ -214,7 +216,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
       '展开实例顶部的「实例路径」可随时核对完整主配置路径、nginx 程序路径与 PID 文件位置。',
     ],
     related: ['lan-hosts', 'logs', 'projects', 'jar'],
-    keywords: ['nginx', '反向代理', 'upstream', 'reload', '配置管理'],
+    keywords: ['nginx', 'dist', '前端部署', '反向代理', 'upstream', 'reload', '配置管理'],
   },
 
 
@@ -311,7 +313,7 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
     tagline: '管理 SSH、SFTP 与 DevKit 共享会话',
     summary: '保存主机和连接凭据，打开终端或双栏文件传输。勾选关联后，可在服务管理、Nginx 配置和监控中心管理远程主机。',
     scenarios: [
-      '在一处保存开发与测试服务器的连接，双击打开多标签会话。',
+      '在一处保存开发与测试服务器的连接，在左侧切换多个会话。',
       '通过 SFTP 双栏视图拖拽上传/下载整个文件夹，实时查看传输速度、进度条与失败重试队列。',
       '直连网段主机发现、CSV / OpenSSH config 批量导入与局域网网络唤醒（WOL）。',
     ],
@@ -320,8 +322,9 @@ export const sharedWorkspaceGuides: Partial<Record<WorkspaceModuleId, SharedWork
 
     ],
     steps: [
+      { title: '整理主机与会话', detail: '在左侧搜索、置顶或拖动主机。展开可切换、重命名和关闭会话。' },
       { title: '添加或批量导入主机', detail: '点击「添加主机」选择协议、地址、认证方式（密码 / SSH Agent / 私钥 / 跳板机）与分组标签；也可点「发现主机」扫描直连网段，或从 OpenSSH config / CSV 预览导入。' },
-      { title: '打开会话与多标签全屏', detail: '双击已保存主机（或选中按 Enter）打开会话；多会话时可点「展开工作区」或「会话全屏」，全屏下鼠标停靠屏幕上沿中央（或按 Alt+Shift+M）唤出切换栏与工具菜单。' },
+      { title: '全屏切换会话', detail: '双击主机或按 Enter 打开会话。全屏时按 Alt+Shift+M，在「主机与会话」中切换。' },
       { title: 'SFTP 双栏文件传输', detail: '左栏选择文件来源，右栏浏览远端。网页可在「我的设备」选择文件夹，或切换到「共享主机」从已发布的只读共享上传。后者需本机文件共享权限，下载由浏览器保存。右键可加入队列，在底部查看进度与重试。' },
       { title: '暂停与单项重试', detail: '暂停会等待当前文件完成。「仅重试此项」不会启动暂停中的其他任务。继续队列时，暂存项需另行开始，或选择包含暂存项的「全部开始」。保留会话可继续处理队列，关闭会话会移除本会话队列。' },
       { title: '启用多机协同能力', detail: '在主机档案中勾选「服务管理」「Nginx 配置」或点「启用端口监控」，即可把该主机纳入集中管理。' },

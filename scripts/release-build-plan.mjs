@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const artifactNames = ['frontend', 'windows-x64', 'linux-x64', 'linux-arm64', 'macos-arm64', 'project-center-node24'];
+const artifactNames = ['frontend', 'windows-x64', 'linux-x64', 'linux-arm64', 'linux-x64-rpm', 'linux-arm64-rpm', 'macos-arm64', 'project-center-node24'];
 
 export function preparedArtifactIds(artifacts, runId, sha) {
   const ids = [];
@@ -56,7 +56,7 @@ function plan() {
     }
   }
   console.log(prepared ? `Reusing verified artifacts from run ${prepared.run}` :
-    build ? 'Building all four desktop packages and the standalone service' : 'Checking the frontend');
+    build ? 'Building all six desktop packages and the standalone service' : 'Checking the frontend');
   appendFileSync(env.GITHUB_OUTPUT, `build=${build}\nrun=${prepared?.run || ''}\nids=${prepared?.ids.join(',') || ''}\n`);
 }
 

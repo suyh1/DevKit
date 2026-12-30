@@ -4,20 +4,31 @@ import path from 'node:path';
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { root, prepareDesktop } from './desktop-files.mjs';
 import { desktopLocales } from './desktop-locales.mjs';
-import { sha256, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
+import { releaseTargets, sha256, verifyDesktopResources, verifyReleaseSearch, verifyRuntime } from './release-integrity.mjs';
 import { copyReadme, updateReadme } from './update-readme.mjs';
 import { cleanArtifacts, containsPortableData } from './clean-artifacts.mjs';
 
 const argument = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) || fallback;
 const platform = argument('platform', process.platform), arch = argument('arch', process.arch), format = argument('format', 'dir');
-if (!['dir', 'deb', 'nsis', 'dmg'].includes(format) || format === 'deb' && platform !== 'linux' || format === 'nsis' && platform !== 'win32' || format === 'dmg' && platform !== 'darwin') throw new Error('Unsupported package format');
+if (!['dir', 'deb', 'rpm', 'deb,rpm', 'nsis', 'dmg'].includes(format) || ['rpm', 'deb,rpm', 'deb'].includes(format) && platform !== 'linux' || format === 'nsis' && platform !== 'win32' || format === 'dmg' && platform !== 'darwin') throw new Error('Unsupported package format');
+if (format.includes('rpm') && process.platform !== 'linux') throw Error('RPM packaging requires Linux and rpmbuild');
+// The RPM carries a source-built addon. Keep DEB staging, ASAR metadata
+// and npm binary verification independent, including on the same CI runner.
+if (format === 'deb,rpm') {
+  for (const kind of ['deb', 'rpm']) {
+    execFileSync(process.execPath, [process.argv[1], '--platform=linux', '--arch=' + arch,
+      '--format=' + kind, '--defer-cleanup'], { cwd: root, stdio: 'inherit' });
+  }
+  if (!process.argv.includes('--defer-cleanup')) await cleanArtifacts();
+  process.exit(0);
+}
 await updateReadme();
 const artifacts = path.join(await realpath(root), 'artifacts');
 await mkdir(artifacts, { recursive: true });
 if (!(await lstat(artifacts)).isDirectory() || path.relative(artifacts, await realpath(artifacts))) throw new Error('Unsafe artifacts directory');
 const scratch = await mkdtemp(path.join(artifacts, 'desktop-package-'));
 try {
-  const { manifest, staging } = await prepareDesktop(platform, arch, scratch);
+  const { manifest, staging, rpmXcap } = await prepareDesktop(platform, arch, scratch, format);
   const localZips = process.env.DEVKIT_ELECTRON_ZIP_DIR;
   if (localZips) {
     const name = `electron-v${manifest.devDependencies.electron}-${platform}-${arch}.zip`;
@@ -56,12 +67,12 @@ try {
     if (platform === 'darwin') await chmod(command, 0o755);
   }
   await verifyReleaseSearch(root, path.join(root, 'dist'));
-  const buildSha256 = await verifyRuntime(root, asarPath, manifest.version, platform + '-' + arch);
+  const buildSha256 = await verifyRuntime(root, asarPath, manifest.version, platform + '-' + arch, rpmXcap);
   await copyReadme(destination, 'LICENSE-DevKit');
   await verifyDesktopResources(destination, platform);
-  if (format === 'deb') {
+  if (platform === 'linux' && format !== 'dir') {
     const python = process.env.DEVKIT_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-    execFileSync(python, [path.join(root, 'scripts', 'make-deb.py'), destination, manifest.version, arch, '--defer-cleanup'], { stdio: 'inherit', cwd: root });
+    for (const kind of format.split(',')) execFileSync(python, [path.join(root, 'scripts', `make-${kind}.py`), destination, manifest.version, arch, '--defer-cleanup'], { stdio: 'inherit', cwd: root });
   } else if (format === 'nsis') {
     process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= '5';
     const { build, Platform, Arch } = await import('electron-builder');
@@ -120,13 +131,15 @@ try {
     const checksum = sha256(await readFile(dmgPath));
     await writeFile(path.join(folder, 'SHA256SUMS'), `${checksum}  ${name}\n`);
   } else console.log(`Desktop app: ${destination}`);
-  if (format !== 'dir') {
-    const folder = path.join(root, 'artifacts', `${platform === 'win32' ? 'windows' : platform === 'darwin' ? 'macos' : 'linux'}-${arch}`);
+  for (const kind of format === 'dir' ? [] : format.split(',')) {
+    const target = releaseTargets(manifest.version).find(item => item.format === kind && item.arch === arch);
+    if (!target) throw Error(`Unsupported installer: ${kind} ${arch}`);
+    const { name } = target;
+    const folder = path.join(artifacts, target.folder);
     await copyReadme(folder);
-    const name = format === 'nsis' ? `DevKit_${manifest.version}_${arch}-setup.exe` : format === 'dmg' ? `DevKit_${manifest.version}_${arch}.dmg` : `DevKit_${manifest.version}-1_${arch === 'x64' ? 'amd64' : 'arm64'}.deb`;
     const bytes = await readFile(path.join(folder, name));
     console.log('Installer:', name, bytes.length, 'bytes');
-    await writeFile(path.join(folder, `${name}.build.json`), JSON.stringify({ version: manifest.version, electron: manifest.devDependencies.electron, platform, arch, format, name, bytes: bytes.length, sha256: sha256(bytes), buildSha256 }, null, 2) + '\n');
+    await writeFile(path.join(folder, `${name}.build.json`), JSON.stringify({ version: manifest.version, electron: manifest.devDependencies.electron, platform, arch, format: kind, name, bytes: bytes.length, sha256: sha256(bytes), buildSha256 }, null, 2) + '\n');
   }
 } finally {
   const resolved = await realpath(scratch);

@@ -50,7 +50,7 @@ export function SessionDock({ full, children }: { full: boolean; children: React
     function returnToSurface() {
       if (element?.contains(document.activeElement)) {
         surface?.querySelector<HTMLElement>(
-          '[role=tabpanel]:not([hidden]) .xterm-helper-textarea, [data-session-focus]:not([hidden]):not([hidden] *) :is(canvas,[tabindex])'
+          '[data-session-panel]:not([hidden]) .xterm-helper-textarea, [data-session-focus]:not([hidden]):not([hidden] *) :is(canvas,[tabindex])'
         )?.focus({ preventScroll: true });
       }
       hide();
@@ -59,7 +59,8 @@ export function SessionDock({ full, children }: { full: boolean; children: React
     function move(event: PointerEvent) {
       if (event.pointerType !== 'mouse') return;
       if (element?.dataset.open === 'true') {
-        if (!element.contains(event.target as Node)) returnToSurface();
+        if (!element.contains(event.target as Node) && !(event.target as Element)?.closest?.('.lan-connections'))
+          returnToSurface();
         return;
       }
       const edge = handle.current?.getBoundingClientRect();

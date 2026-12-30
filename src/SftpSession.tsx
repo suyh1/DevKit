@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import type { ConnectionState } from './host-tree';
 import { SessionTools, SessionToolGroup } from './SessionDock';
 import { useContext, useEffect, useState } from 'react';
 import { useConfirmation } from './Confirmation';
@@ -9,13 +11,15 @@ import SftpPanel from './SftpPanel';
 export default function SftpSession({
   id,
   tab,
+  navigation,
   sessionState,
   name,
   portal,
   label = 'SFTP',
 }: {
   tab: number;
-  sessionState: (id: number, connected: boolean) => void;
+  navigation?: ReactNode;
+  sessionState: (id: number, state: ConnectionState) => void;
   name: string;
   label?: string;
   id: string;
@@ -23,13 +27,12 @@ export default function SftpSession({
 }) {
   const [session, setSession] = useState(''),
     [running, setRunning] = useState(true);
-  useEffect(() => {
-    sessionState(tab, !!session);
-  }, [sessionState, tab, session]);
   const [workbench, setWorkbench] = useState<{ preview: boolean }>();
   const transfers = useContext(SessionTransfers);
   const confirm = useConfirmation();
   const [status, setStatus] = useState('');
+  const [state, setState] = useState<ConnectionState>('connecting');
+  useEffect(() => { sessionState(tab, state); }, [state, tab, sessionState]);
   useEffect(() => {
     if (!running) return;
     let disposed = false,
@@ -38,8 +41,9 @@ export default function SftpSession({
     const close = () => {
       if (connection) void lanRequest('terminal-close', { id: connection }).catch(() => {});
     };
-    function failed(error: Error) {
+    function failed(error: Error, state: ConnectionState = 'failed') {
       if (!disposed) {
+        setState(state);
         setStatus(error.message);
         setSession('');
         setRunning(false);
@@ -49,13 +53,14 @@ export default function SftpSession({
       try {
         const state = await lanRequest<{ closed: boolean }>('file-status', { id: connection });
         if (disposed) return;
-        if (state.closed) throw new Error(label + ' 已断开');
+        if (state.closed) return failed(new Error(label + ' 已断开'), 'disconnected');
         timer = setTimeout(check, 10000);
       } catch (error) {
         failed(error as Error);
       }
     }
     setSession('');
+    setState('connecting');
     setStatus('正在连接 ' + label + '…');
     async function connect() {
       // A mount can be cleaned up in the same commit (e.g. StrictMode).
@@ -67,6 +72,7 @@ export default function SftpSession({
         close();
         return;
       }
+      setState('connected');
       setSession(connection);
       setWorkbench(result.workbench);
       setStatus(label + ' 已连接');
@@ -83,6 +89,7 @@ export default function SftpSession({
     <div className="lan-file-session">
       <SessionTools>
         <div className="lan-terminal-message">
+          {navigation}
           <span role="status">{status}</span>
           <SessionToolGroup label="连接">
             <button
@@ -96,6 +103,7 @@ export default function SftpSession({
                     confirm: '取消传输并断开',
                     cancel: '保留连接',
                   }))) return;
+                  setState('disconnected');
                   setStatus('已断开连接');
                   setSession('');
                 }

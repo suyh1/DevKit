@@ -39,15 +39,26 @@ export default function NavigationSheet({ open, close, children }: { open: boole
     setFull(false);
     const measure = () => {
       const viewport = window.visualViewport?.height ?? window.innerHeight;
-      anchors.current = { low: viewport * .52, high: viewport * .89 };
+      // Keep at least the first row reachable below the header, filter and grouping controls.
+      const pinned = panel.querySelector<HTMLElement>('.portal-pinned-section');
+      const row = pinned?.querySelector<HTMLElement>('.portal-pinned-btn');
+      const heading = pinned?.querySelector<HTMLElement>('.portal-pin-heading');
+      const tools = panel.querySelector<HTMLElement>('.portal-nav-tools');
+      const controls = (tools?.offsetHeight ?? 0) + (panel.querySelector('header')?.offsetHeight ?? 0)
+        + (panel.querySelector<HTMLElement>('.sheet-handle')?.offsetHeight ?? 0);
+      const visible = controls + (heading?.offsetHeight ?? 0) + (row?.offsetHeight ?? 44) * (viewport < 480 ? 1 : 2) + 58;
+      anchors.current = { low: Math.min(viewport * .80, Math.max(viewport * .52, visible)), high: viewport * .94 };
       height.set(expanded.current ? anchors.current.high : anchors.current.low, { hard: true });
       drag.current = null;
     };
     measure();
+    const observer = new ResizeObserver(() => { if (!drag.current) measure(); });
+    panel.querySelectorAll('.portal-nav-tools, .portal-pin-heading').forEach(node => observer.observe(node));
     height.subscribe(value => panel.style.height = `${value}px`);
     window.addEventListener('resize', measure);
     window.visualViewport?.addEventListener('resize', measure);
     return () => {
+      observer.disconnect();
       window.removeEventListener('resize', measure);
       window.visualViewport?.removeEventListener('resize', measure);
       height.stop();
@@ -91,7 +102,7 @@ export default function NavigationSheet({ open, close, children }: { open: boole
       const bounds = event.currentTarget.getBoundingClientRect();
       if (event.clientY < bounds.top || event.clientY > bounds.bottom || event.clientX < bounds.left || event.clientX > bounds.right) close();
     }}>
-    <button type="button" className="sheet-handle" aria-label={full ? '收至半屏' : '展开导航面板'} aria-expanded={full}
+    <button type="button" className="sheet-handle" aria-label={full ? '收起导航面板' : '展开导航面板'} aria-expanded={full}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0 || !spring.current) return;
         suppressClick.current = false;

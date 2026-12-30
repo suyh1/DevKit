@@ -1,6 +1,7 @@
 import { opendir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { batchActions, guardedActions } from './jar-batches.mjs';
 import { replacementActions } from './jar-replacement.mjs';
 
 // Keep the Nginx wire names and the reader's allowlist in one place.
@@ -12,7 +13,7 @@ const actions = {
   jar: {
     read: ['get', 'statuses', 'log-tail', 'console-read', 'startup-get'],
     edit: ['npm-scripts', 'check-program', 'browse', 'upsert', 'remove', 'config-list', 'config-read', 'config-save', 'config-backup'],
-    control: ['command', 'detect', 'health-check', 'monitor-probe', 'console-claim', 'console-input', 'console-eof', 'console-release', 'startup-install', 'startup-remove'],
+    control: [...batchActions, ...guardedActions, 'command', 'detect', 'health-check', 'monitor-probe', 'console-claim', 'console-input', 'console-eof', 'console-release', 'startup-install', 'startup-remove'],
   },
   nginx: {
     read: Object.values(nginxReadActions),
@@ -20,19 +21,26 @@ const actions = {
     control: ['command', 'detect', 'reload-restored'],
   },
 };
-export const fullAccess = Object.freeze({ edit: true, control: true, backend: true });
+export const fullAccess = Object.freeze({ edit: true, control: true, backend: true, deploy: true, deployOwner: true });
 
-// Project only the three managed-workspace rights. Forwarded limits can only
+// Project only known managed-workspace rights. Forwarded limits can only
 // restrict the caller, and missing or non-boolean fields never confer a right.
-export function workspaceRights({ edit, control, backend }, limit = fullAccess) {
+export function workspaceRights({ edit, control, backend, deploy, deployOwner }, limit = fullAccess) {
   return {
     edit: edit === true && limit?.edit === true,
     control: control === true && limit?.control === true,
     backend: backend === true && limit?.backend === true,
+    ...(deploy === true && limit?.deploy === true && { deploy: true }),
+    ...(deployOwner === true && limit?.deployOwner === true && { deployOwner: true }),
   };
 }
 
-export function authorizeWorkspace(module, action, { edit, control }) {
+export function authorizeWorkspace(module, action, { edit, control, deploy, deployOwner }) {
+  if (module === 'nginx' && typeof action === 'string' && action.startsWith('dist-')) {
+    const admin = ['dist-grant','dist-revoke','dist-protect','dist-delete','dist-recover'].includes(action);
+    if (deploy === true && edit === true && control === true && (!admin || deployOwner === true)) return;
+    throw Object.assign(Error(admin ? '仅目标机所有者可管理部署授权与备份。' : '部署前端需要编辑、运行管理和前端部署权限。'), { status: 403 });
+  }
   if (module === 'jar' && ['detect-npm', 'list-runtimes', ...replacementActions].includes(action) || module === 'nginx' && ['apply-draft', 'restore-backup', 'restore-disk'].includes(action)) {
     if (edit === true && control === true) return;
     throw Object.assign(new Error('此操作需要编辑和运行管理权限。'), { status: 403 });
@@ -63,10 +71,12 @@ async function browse({ directory = '', kind }) {
   return { directory: current, parent: parent === current ? '' : parent, entries, truncated: scanned > 2000 || entries.length >= 400 };
 }
 
-export async function managedRequest(manager, module, action, payload, access = fullAccess, session) {
+export async function managedRequest(manager, module, action, payload, access = fullAccess, session, ensureCurrent) {
   const rights = workspaceRights(access, payload?.scope === 'local' ? payload.scopeAccess : undefined);
   authorizeWorkspace(module, action, rights);
   if (action === 'browse') return browse(payload);
+  if (module === 'nginx' && action.startsWith('dist-'))
+    return manager.request(action, payload, { session, ensureCurrent, allowDeploy: true, deployOwner: rights.deployOwner === true });
   const { edit, control, backend } = rights;
-  return manager.request(action, payload, { session, allowBackend: backend, allowEdit: edit, allowControl: control, allowExecution: control });
+  return manager.request(action, payload, { session, ...(ensureCurrent && { ensureCurrent }), allowBackend: backend, allowEdit: edit, allowControl: control, allowExecution: control });
 }

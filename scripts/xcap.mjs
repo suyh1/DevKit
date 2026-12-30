@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,9 +17,33 @@ export function checkXcap(bytes, target) {
     throw Error('Unexpected XCap native module for ' + target);
 }
 
-export async function stageXcap(root, staging, platform, arch) {
+export function checkRpmXcap(bytes, target, receipt) {
+  if (!['linux-x64', 'linux-arm64'].includes(target) || target !== 'linux-' + receipt?.arch ||
+      createHash('sha256').update(bytes).digest('hex') !== receipt.sha256) {
+    throw Error('RPM XCap differs from the source build for ' + target);
+  }
+}
+
+export async function stageXcap(root, staging, platform, arch, format = 'dir') {
   const key = platform + '-' + arch;
   if (!targets[key]) throw Error('Unsupported XCap target ' + key);
+  const output = path.join(staging, 'xcap.node');
+  let receipt;
+  if (format === 'rpm') {
+    if (platform !== 'linux') throw Error('Only Linux RPMs use the glibc 2.28 build');
+    receipt = JSON.parse(execFileSync(process.env.DEVKIT_PYTHON || 'python3',
+      [path.join(root, 'scripts/build-rpm-xcap.py'), arch, output],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }));
+    checkRpmXcap(await readFile(output), key, receipt);
+    console.log('Verified RPM XCap build', receipt);
+  } else {
+    await stageNpmXcap(root, key, output);
+  }
+  await licenseXcap(root, staging);
+  return receipt;
+}
+
+async function stageNpmXcap(root, key, output) {
   const [suffix] = targets[key],
     pkg = 'node-screenshots-' + suffix,
     file = 'node-screenshots.' + suffix + '.node';
@@ -40,7 +65,10 @@ export async function stageXcap(root, staging, platform, arch) {
     bytes = entries.find((item) => item.header.name === 'package/' + file)?.data;
   }
   checkXcap(bytes, key);
-  await writeFile(path.join(staging, 'xcap.node'), bytes);
+  await writeFile(output, bytes);
+}
+
+async function licenseXcap(root, staging) {
   // The npm metadata declares Apache-2.0 while the bundled LICENSE also carries an MIT notice.
   const notice = await readFile(path.join(root, 'node_modules', 'node-screenshots', 'LICENSE'), 'utf8');
   const apache = await readFile(path.join(root, 'node_modules', 'typescript', 'LICENSE.txt'), 'utf8');

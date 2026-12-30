@@ -94,6 +94,11 @@ async function main() {
         // before authentication commits can cancel the in-flight login.
         const jarActions = page.locator('.portal-authenticated .jar-instance .jar-advanced > summary');
         await jarActions.waitFor({ state: 'visible' });
+        await page.getByRole('button', { name: '打开共享导航' }).click();
+        const nav = page.locator('.portal-drawer[open] .portal-nav-scroll');
+        await nav.locator('.portal-pinned-btn[aria-current="page"]').waitFor();
+        assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth));
+        await page.getByRole('button', { name: '关闭共享导航' }).click();
         await styles.waitFor({ state: 'attached' });
         assert.deepEqual(await styles.locator('option').evaluateAll(options => options.map(o => o.value)), ['default']);
         assert.equal(await styles.inputValue(), 'default');

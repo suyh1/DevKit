@@ -54,12 +54,13 @@ export function renderReadme(template, { manifest, tools, categories, workspaceM
   if (seen.size !== tools.length) throw new Error(`README 分类未收录工具：${tools.filter(tool => !seen.has(tool.id)).map(tool => tool.id).join(', ')}`);
 
   const labels = english
-    ? ['Windows x64', 'Linux amd64', 'Linux ARM64 / Kylin', 'macOS Apple Silicon']
-    : ['Windows x64 安装包', 'Linux amd64 安装包', 'Linux ARM64 / 麒麟安装包', 'macOS Apple Silicon (ARM64) 安装包'];
-  const commands = ['bundle:windows', 'bundle:linux', 'bundle:linux:arm64', 'bundle:macos:arm64'];
+    ? ['Windows x64', 'Linux amd64 DEB', 'Linux ARM64 DEB', 'macOS Apple Silicon', 'Linux x86_64 RPM', 'Linux aarch64 RPM']
+    : ['Windows x64 安装包', 'Linux amd64 DEB 安装包', 'Linux ARM64 DEB 安装包', 'macOS Apple Silicon (ARM64) 安装包', 'Linux x86_64 RPM 安装包', 'Linux aarch64 RPM 安装包'];
+  const commands = ['bundle:windows', 'bundle:linux', 'bundle:linux:arm64', 'bundle:macos:arm64', 'bundle:linux:rpm:x64', 'bundle:linux:rpm:arm64'];
   const packageRows = releaseTargets(manifest.version).map((target, index) => [labels[index], commands[index], `artifacts/${target.folder}/${target.name}`]);
   packageRows.push(
-    [english ? 'Kylin ARM64 (alias)' : '麒麟 ARM64（命令别名）', 'bundle:kylin', english ? 'Same as Linux ARM64' : '同 Linux ARM64'],
+    [english ? 'Kylin Desktop ARM64 (DEB)' : '麒麟桌面 ARM64（DEB）', 'bundle:kylin', english ? 'Same as Linux ARM64' : '同 Linux ARM64'],
+    [english ? 'Kylin Advanced Server ARM64 (RPM)' : '麒麟高级服务器 ARM64（RPM）', 'bundle:kylin:server:arm64', english ? 'Same as Linux aarch64 RPM' : '同 Linux aarch64 RPM'],
     [english ? 'Unpacked desktop app' : '当前系统解压版', 'bundle:host', `artifacts/release-${manifest.version}/DevKit-<platform>-<arch>/`],
     [english ? 'Desktop release bundle' : '多平台安装包合集', 'bundle:all', `artifacts/release-${manifest.version}/`],
     [english ? 'Standalone project server' : '独立项目中心服务', 'bundle:project-server', `artifacts/release-${manifest.version}/DevKit_ProjectCenter_${manifest.version}_node24.zip`],

@@ -7,7 +7,23 @@
 - 点击“添加服务”，先选目标主机与启动方式。路径选择器显示当前主机。登记本机服务时，还可用“系统选择…”打开对应的文件或目录对话框。取消后回到原路径字段。npm 项目换目录后重新读取启动脚本，需再次核对。
 - 选择“Java JAR”后，可在 Java 程序路径下点击“检测 Java”，结果显示在路径附近。编辑已有 JAR 时也可检测。有运行权限但无编辑权限的访客，可在已有 JAR 的“更多操作与运行详情”中点击“检测 Java”。
 
-在 Windows / Linux 桌面端侧栏选择与“Nginx 配置”平级的“服务管理”。也可通过“局域网共享”开放“服务管理”，在浏览器或独立共享服务中使用。程序、工作目录与进程均属于实例所在的主机。桌面和共享网页使用相同的实例分组、表单和操作。
+在 Windows、Linux 或 macOS 桌面端侧栏选择与“Nginx 配置”平级的“服务管理”。也可通过“局域网共享”开放“服务管理”，在浏览器或独立共享服务中使用。程序、工作目录与进程均属于实例所在的主机。桌面和共享网页使用相同的实例分组、表单和操作。
+
+## 批量启动
+
+1. 在网格或列表中勾选服务。“本页”只勾选或取消本页可操作项，包含折叠的主机组。“选择范围”可以加选跨页的当前筛选结果，也可以忽略筛选选择全部已读取主机。切换页面和筛选保留已选项。“清空选择”取消所有页面的选择。加载中、连接失败、无运行权限、进程身份待核实或不支持批量操作的目标不会加入。旧版 DevKit 目标仍可单项操作。
+2. 点“批量启动”，按页核对服务名、主机、启动方式、筛选范围外的服务和预计跳过项。核对完成后 2 分钟内确认，过期请重新核对启动范围。预览与启动分别核实进程状态，已在运行的服务原样保留。目标档案、登记或启动状态发生变化时请先刷新。
+3. 工具栏显示进度、成功、失败、跳过和待核对数量。点“明细”独立翻页查看每个服务。进程经核实已运行才算成功，业务可用性请另看健康检查。每台主机逐项启动，一个管理端同时最多向 3 台主机下发批量启动。同一主机上的其他客户端共用原有服务管理器队列。
+4. “取消排队”会将尚未下发的服务计入跳过。已下发的操作会继续，已经运行的进程不受影响。单项启动失败时，其余独立服务继续。通过“只看失败”逐项排障，有服务日志权限可打开“输出”。点“重试失败项”再次预览，成功、跳过和未核对的项目不会再次提交。
+5. 回执中断时，先点“核对状态”。同一目标未下发的项目会跳过，其他主机继续。此操作只读取原请求的回执，不再次启动。主机重启、会话失效或回执过期后可能无法确认本次结果，请刷新并结合目标主机的进程和日志核对，避免重复启动。
+
+选择只在当前页面会话中保留。已确认的批次由管理端在内存中执行，切换页面、收起明细不会停止。原登录会话有效时重新打开服务管理可读取最近批次。关闭批次结果结束查看，不停止服务。回执短期保留，通常为 15 分钟。共享会话被撤销时不再派发排队项，管理端重启不会自动重放命令。各已启动服务仍遵循自身的守护与重试策略。
+
+登记和单次批量启动均不设固定的服务个数上限。大清单分段核对、按需调度，受可用内存、系统资源、网络消息大小和超时约束。注册表、PID、日志和系统自启格式沿用旧版。
+
+**降级前请逐台主机核对登记数量。DevKit 4.1.1 会拒绝载入超过 100 项的整份服务注册表。** 请先取消尚未下发的批次，等在途操作结束并核对未决结果。为每台主机单独备份完整配置目录（含 `jar/instances.json`），记录进程、守护和系统自启状态，妥善保管含敏感环境变量的新版副本。若登记超过 100 项，请在新版中按需逐项关闭自启、停止并移除多余登记，或在确认不会丢失在管服务后恢复兼容备份，再核对实例清单。无法满足时请保留新版。不要截断注册表、直接修改 PID 文件或用旧配置覆盖唯一副本。
+
+批量操作需要服务管理的运行权限，远程 DevKit 目标还需授予相同权限。非 Java 服务仍需开放相应类型。日志、编辑、控制台输入和 SSH 主机信任按原规则单独核对。检测到守护正在执行或等待重试的服务不会被重复启动。
 
 ## 替换服务文件
 
@@ -208,7 +224,7 @@ Windows 的 Java 启动器还受其版本和系统原生字符集影响：旧版
 
 调研比较了 [Jpom](https://github.com/dromara/Jpom)（Java 服务端 / Agent，MulanPSL2，约 1.9k GitHub stars）与 [PM2](https://github.com/Unitech/pm2)（Node 守护进程，AGPL-3.0，约 43.3k stars；均为调研时页面值）。参考显式应用注册、独立启动参数和进程 / 业务状态分离的设计；没有复制其代码或新增依赖。Jpom 的 Windows 脚本说明强调通过日志判断启动结果；[PM2 环境变量问题](https://github.com/Unitech/pm2/issues/3672)提示重启时需要明确环境继承规则。本工具每次启动继承当前 DevKit 进程的环境，修改系统环境后需重开 DevKit。
 
-扩展参考 [Uptime Kuma](https://github.com/louislam/uptime-kuma)（MIT，独立 HTTP/TCP 监视）、[pm2-logrotate](https://github.com/keymetrics/pm2-logrotate)（MIT，大小与保留策略）及 [PM2 重启策略](https://pm2.keymetrics.io/docs/usage/restart-strategies/)（指数退避）。系统集成依据 [Windows 任务身份](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtaskprincipal)与 [systemd linger](https://www.freedesktop.org/software/systemd/man/257/loginctl.html) 文档自行实现，无新增依赖或外部代码复制。后续可按需增加批量操作、历史健康趋势、应用专用优雅关闭接口。
+扩展参考 [Uptime Kuma](https://github.com/louislam/uptime-kuma)（MIT，独立 HTTP/TCP 监视）、[pm2-logrotate](https://github.com/keymetrics/pm2-logrotate)（MIT，大小与保留策略）及 [PM2 重启策略](https://pm2.keymetrics.io/docs/usage/restart-strategies/)（指数退避）。系统集成依据 [Windows 任务身份](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtaskprincipal)与 [systemd linger](https://www.freedesktop.org/software/systemd/man/257/loginctl.html) 文档自行实现，无新增依赖或外部代码复制。后续可按需增加历史健康趋势、应用专用优雅关闭接口。
 
 验证：`npm run test:jar` 覆盖生命周期、PID 复用、环境覆盖、真实 HTTP/TCP、日志字节完整性与保留、退避策略及系统自启命令生成。完整 JDK 可额外编译并运行真实 JAR，验证独立守护、在线轮转、健康失败、重连、重试上限和停止取消；`DEVKIT_TEST_JAVA` 可指定 Java，或用 `JAVA_HOME` / `PATH`。`node scripts/smoke-desktop.mjs --jar-only` 覆盖桌面设置与 Electron Node 模式守护。`DEVKIT_TEST_STARTUP=1` 时可运行临时 Windows 任务注册/移除测试，测试结束清理自身创建的任务，不触发系统重启。
 

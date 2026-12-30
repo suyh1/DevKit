@@ -49,7 +49,10 @@ async function handle({ id, module, action, payload, access, session }) {
     }
     if (action === 'release') {
       await (await managers.get('jar'))?.releaseSession(session);
+      (await managers.get('nginx'))?.releaseSession(session);
     } else {
+      if (module === 'nginx' && typeof action === 'string' && action.startsWith('dist-') && !access)
+        throw Error('缺少部署授权。');
       send({ id, result: await managedRequest(await manager(module), module, action, payload, access, session) });
       return;
     }

@@ -82,6 +82,9 @@ test('README follows added/removed/renamed tools, categories, descriptions and v
   const current = await readFile(filename, 'utf8');
   assert.match(current, /DevKit_9\.8\.7_x64-setup\.exe/);
   assert.match(current, /DevKit_9\.8\.7-1_arm64\.deb/);
+  assert.match(current, /DevKit-9\.8\.7-1\.x86_64\.rpm/);
+  assert.match(current, /DevKit-9\.8\.7-1\.aarch64\.rpm/);
+  assert.match(current, /bundle:kylin:server:arm64/);
   assert.match(current, /DevKit_9\.8\.7_arm64\.dmg/);
   assert.match(current, /release-9\.8\.7/);
   assert.match(current, /Electron 99\.0\.0/);
@@ -184,7 +187,7 @@ test('direct desktop and collect-only entrypoints refresh README and block on in
     await writeFile(filename, 'stale');
     // Deliberately stop after the documentation hook: no runtime downloads or builds.
     await assert.rejects(execute(process.execPath, args, { cwd: directory, windowsHide: true }), error => {
-      assert.match(error.stderr, args[0].includes('desktop') ? /Unsupported desktop target/ : /ENOENT/);
+      assert.match(error.stderr, args[0].includes('desktop') ? /Unsupported desktop target/ : /ENOENT: .*scandir .*dist/);
       return true;
     });
     assert.match(await readFile(filename, 'utf8'), /2 offline tools/);

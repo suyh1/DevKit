@@ -7,6 +7,7 @@ import { acquireProjectLock } from './project-lock.mjs';
 import { inspectWindowsProcesses, statusInventory } from './jar-process.mjs';
 import { atomicFile as atomic } from './atomic-file.mjs';
 import { createNginxConfigSet } from './nginx-create.mjs';
+import { createNginxDeploy } from './nginx-deploy.mjs';
 import { createLogInspector, inspectNginx, tailNginxLog } from './nginx-inspection.mjs';
 import { nginxReadActions } from './managed-workspace.mjs';
 import { prepareNginxDirectories, withDirectoryReport } from './nginx-directories.mjs';
@@ -87,6 +88,7 @@ export async function createNginxManager(directory, dependencies = {}) {
       await atomic(filename, JSON.stringify(state, null, 2));
     }
   } catch (error) { await unlock(); throw error; }
+  const deployments = createNginxDeploy(directory, readDocument, dependencies.beforeDeployPublish, () => state.instances);
   const inspectLogs = createLogInspector(readDocument);
   const versions = new Map();
   let allowExecution = true;
@@ -398,6 +400,7 @@ export async function createNginxManager(directory, dependencies = {}) {
     checkRevision(revision);
     if (!input || typeof input.name !== 'string' || !input.name.trim() || input.name.length > 100 || !['win32', 'linux', 'darwin', 'any'].includes(input.platform)) throw new Error('实例名称或目标系统无效。');
     const old = input.id ? find(input.id) : null;
+    if (old) await deployments.assertEditable(old.id);
     if (!old && state.instances.length >= 100) throw new Error('最多管理 100 个实例。');
     const main = await configFile(input.main);
     let prefix = absolute(input.prefix, '运行目录');
@@ -420,7 +423,9 @@ export async function createNginxManager(directory, dependencies = {}) {
   }
   async function request(action, payload = {}, options = {}) {
     if (closed) throw new Error('Nginx 管理器已关闭。');
+    if (action === 'dist-status') return deployments.request(find(payload.id), action, payload, options);
     const promise = queue.then(async () => {
+      if (typeof action === 'string' && action.startsWith('dist-')) return deployments.request(find(payload.id), action, payload, options);
       allowExecution = options.allowExecution !== false;
       if (!allowExecution && ['detect', 'command', 'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored'].includes(action)) throw new Error('未授予运行管理权限。');
       switch (action) {
@@ -475,6 +480,7 @@ export async function createNginxManager(directory, dependencies = {}) {
         case 'upsert': return upsertInstance(payload.instance, payload.revision);
         case 'remove': {
           checkRevision(payload.revision); const instance = find(payload.id);
+          await deployments.assertEditable(instance.id);
           const current = await status(instance);
           if (!['stopped', 'platform'].includes(current.state) && !payload.forgetOnly) throw new Error('实例仍在运行或状态不明，请停止后移除，或明确选择仅取消登记。');
           return commit(state.instances.filter(item => item.id !== instance.id));
@@ -537,5 +543,5 @@ export async function createNginxManager(directory, dependencies = {}) {
     });
     queue = promise.catch(() => {}); return promise;
   }
-  return { request, close: async () => { closed = true; await queue; await unlock(); } };
+  return { request, releaseSession: deployments.release, close: async () => { closed = true; await queue; try { await deployments.close(); } finally { await unlock(); } } };
 }

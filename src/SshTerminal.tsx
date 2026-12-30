@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import type { ConnectionState } from './host-tree';
 import { Ellipsis } from 'lucide-react';
 import ActionPopover from './ActionPopover';
 import { SessionTools, SessionToolGroup, SessionToolTarget } from './SessionDock';
@@ -45,6 +47,7 @@ export default function SshTerminal({
   endpoint,
   protocol,
   parameters,
+  navigation,
   sessionState,
   active,
   allowFiles,
@@ -56,7 +59,8 @@ export default function SshTerminal({
   endpoint: string;
   protocol?: string;
   parameters?: string;
-  sessionState: (id: number, connected: boolean) => void;
+  navigation?: ReactNode;
+  sessionState: (id: number, state: ConnectionState) => void;
   active: boolean;
   allowFiles: boolean;
   portal: boolean;
@@ -67,17 +71,16 @@ export default function SshTerminal({
   shown.current = active;
   const container = useRef<HTMLDivElement>(null);
   const controls = useRef<Terminal | null>(null);
-  const fitAddon = useRef<FitAddon | null>(null);
+  const fitView = useRef<(() => void) | null>(null);
   const [message, setMessage] = useState('正在连接…');
   const [connectionId, setConnectionId] = useState('');
   const [page, setPage] = useState<'terminal' | 'files' | 'queue'>('terminal');
   const [unread, setUnread] = useState(false);
   const filesOpen = page !== 'terminal' && allowFiles;
   const full = !!useContext(SessionToolTarget);
-  useEffect(() => {
-    sessionState(tab, !!connectionId);
-  }, [connectionId, tab, sessionState]);
   const [running, setRunning] = useState(true);
+  const [state, setState] = useState<ConnectionState>('connecting');
+  useEffect(() => { sessionState(tab, state); }, [state, tab, sessionState]);
   const [generation, setGeneration] = useState(0);
   const [selection, setSelection] = useState(false),
     [feedback, setFeedback] = useState('');
@@ -112,12 +115,26 @@ export default function SshTerminal({
     terminal.loadAddon(fit);
     terminal.open(node);
     controls.current = terminal;
-    fitAddon.current = fit;
+    // Reflow can change physical line numbers. A marker follows the logical
+    // line rather than forcing a user reading history back to the prompt.
+    function fitVisible() {
+      if (!node.offsetWidth || !node.offsetHeight) return;
+      const buffer = terminal.buffer.active;
+      const mark = buffer.type === 'normal' && buffer.viewportY < buffer.baseY ?
+        terminal.registerMarker(buffer.viewportY - buffer.baseY - buffer.cursorY) : undefined;
+      fit.fit();
+      if (mark) {
+        if (!mark.isDisposed) terminal.scrollToLine(mark.line);
+        else { terminal.scrollToTop(); setFeedback('较早记录已超出回滚范围。'); }
+        mark.dispose();
+      }
+    }
+    fitView.current = fitVisible;
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (node.offsetWidth) fit.fit();
+        fitVisible();
       });
     });
     observer.observe(node);
@@ -135,13 +152,13 @@ export default function SshTerminal({
       )
         return;
       terminal.options = appearance();
-      if (node.offsetWidth) fit.fit();
+      fitVisible();
     });
     themeObserver.observe(document.head, { childList: true });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-theme-style'] });
     const app = node.closest('.app');
     if (app) themeObserver.observe(app, { attributes: true, attributeFilter: ['style'] });
-    if (node.offsetWidth) fit.fit();
+    fitVisible();
     let disposed = false,
       session = '',
       timer: ReturnType<typeof setTimeout> | undefined;
@@ -207,6 +224,7 @@ export default function SshTerminal({
         if (result.data && above && terminal.buffer.active.viewportY < terminal.buffer.active.baseY) setUnread(true);
         if (result.closed) {
           setConnectionId('');
+          setState('disconnected');
           setMessage('会话已断开');
           await close();
         } else {
@@ -216,6 +234,7 @@ export default function SshTerminal({
       } catch (error) {
         if (!disposed) {
           setConnectionId('');
+          setState('failed');
           setMessage((error as Error).message);
           await close();
         }
@@ -231,11 +250,12 @@ export default function SshTerminal({
         await close();
         return;
       }
-      setMessage('');
       await lanRequest('terminal-resize', { id: session, cols: terminal.cols, rows: terminal.rows });
       // A late connection must not pull focus back from a control, another
       // session, or the host directory. Focus is handed off at mount below.
       if (!disposed) {
+        setMessage('');
+        setState('connected');
         setConnectionId(session);
         void poll();
       }
@@ -243,6 +263,7 @@ export default function SshTerminal({
     void connect().catch((error) => {
       if (!disposed) {
         setConnectionId('');
+        setState('failed');
         setMessage(error.message);
       }
       void close();
@@ -254,7 +275,7 @@ export default function SshTerminal({
       clearTimeout(timer);
       void close();
       controls.current = null;
-      fitAddon.current = null;
+      fitView.current = null;
       observer.disconnect();
       cancelAnimationFrame(frame);
       themeObserver.disconnect();
@@ -269,8 +290,8 @@ export default function SshTerminal({
   useEffect(() => {
     if (active) {
       resume.current?.();
-      if (!filesOpen && container.current?.offsetWidth) fitAddon.current?.fit();
-      const panel = container.current?.closest('[role=tabpanel]');
+      if (!filesOpen) fitView.current?.();
+      const panel = container.current?.closest('[data-session-panel]');
       if (document.activeElement === panel || document.activeElement === document.body) controls.current?.focus();
     }
   }, [active, generation, filesOpen]);
@@ -287,7 +308,7 @@ export default function SshTerminal({
   }
   const disconnect = (
     <>
-      {message && message !== '正在连接…' && (
+      {(state === 'failed' || state === 'disconnected') && (
         <button
           type="button"
           className="text-button"
@@ -295,6 +316,7 @@ export default function SshTerminal({
             setFeedback('');
             setSelection(false);
             setUnread(false);
+            setState('connecting');
             setMessage('正在连接…');
             setGeneration((value) => value + 1);
             setRunning(true);
@@ -303,7 +325,7 @@ export default function SshTerminal({
           重新连接
         </button>
       )}
-      {running && (connectionId || message === '正在连接…') && (
+      {running && (connectionId || state === 'connecting') && (
         <button
           type="button"
           className="text-button"
@@ -311,6 +333,7 @@ export default function SshTerminal({
             setRunning(false);
             setConnectionId('');
             setSelection(false);
+            setState('disconnected');
             setMessage('会话已断开');
           }}
         >
@@ -374,6 +397,7 @@ export default function SshTerminal({
     <div className="lan-ssh-session" data-view={filesOpen ? page : 'terminal'}>
       <SessionTools>
         <div className="lan-terminal-message">
+          {!full && navigation}
           {allowFiles && (
             <div className="lan-protocol-pages" role="group" aria-label="会话视图">
               <button className="text-button" aria-pressed={page === 'terminal'} onClick={() => openPage('terminal')}>

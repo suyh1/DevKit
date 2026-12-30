@@ -314,7 +314,7 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
     projects: { enabled: true, edit: true, probe: true, configBackup: false },
     'file-shares': { enabled: false },
     transfer: { enabled: false, edit: false },
-    nginx: { enabled: true, edit: true, control: true },
+    nginx: { enabled: true, edit: true, control: true, deploy: false },
     http: { enabled: false, edit: false, send: false },
     jar: { enabled: false, edit: false, control: false, backend: false },
     monitor: { enabled: false, edit: false, control: false },
@@ -329,6 +329,7 @@ test("fresh defaults, migration and environment overrides never grant hidden ser
   disabled.nginx = { enabled: false, edit: true, control: true };
   assert.deepEqual(sharingServices({ services: disabled }).nginx, {
     enabled: false,
+    deploy: false,
     edit: false,
     control: false,
   });

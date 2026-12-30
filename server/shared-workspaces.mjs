@@ -6,7 +6,7 @@ import { apiSummary } from './api-workspace.mjs';
 import { apiSharingView } from './api-sharing-view.mjs';
 
 const lanActions = new Map([
-  ['save', 'edit'], ['remove', 'edit'], ['import-preview', 'edit'], ['import-connections', 'edit'],
+  ['move-host', 'edit'], ['save', 'edit'], ['remove', 'edit'], ['import-preview', 'edit'], ['import-connections', 'edit'],
   ['diagnose', 'diagnose'], ['test', 'diagnose'], ['reset-trust', 'diagnose'],
   ['terminal-open', 'terminal'], ['terminal-read', 'terminal'], ['terminal-input', 'terminal'], ['terminal-resize', 'terminal'], ['terminal-close', 'terminal'],
   ['file-mkdir', 'files'], ['file-rename', 'files'], ['file-remove', 'files'], ['file-cancel', 'files'],
@@ -14,7 +14,7 @@ const lanActions = new Map([
   ['scan-interfaces', 'discover'], ['scan-start', 'discover'], ['scan-cancel', 'discover'], ['wake', 'wake'],
 ]);
 export const reservedSessionAction = action => action==='list' || lanActions.has(action);
-const lanChanges = new Set(['save', 'remove', 'import-connections', 'reset-trust']);
+const lanChanges = new Set(['move-host', 'save', 'remove', 'import-connections', 'reset-trust']);
 
 // Reuse the desktop's managers rather than acquiring a second directory lock.
 export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan, pluginServices }) {
@@ -22,6 +22,7 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
   const managedSessions = new Map();
   function releaseManaged(token) {
     logs?.()?.releaseHistory?.(token);
+    nginx?.()?.releaseSession?.(token);
     lan?.()?.release(token);
     void jar?.()?.releaseSession?.(token)?.catch(() => {});
   }
@@ -144,7 +145,14 @@ export function createSharedWorkspaces({ nginx, library, jar, monitor, logs, lan
         const maskedSearch = !raw && module === 'nginx' && action === 'log-tail' && payload?.query;
         if (maskedSearch && (typeof maskedSearch !== 'string' || maskedSearch.length > 200)) fail(400, '日志筛选参数无效。');
         const query = maskedSearch ? { ...payload, query: '', lines: 2000 } : payload;
-        const result = await manage(token, () => coordinator ? coordinator.request(manager, module, action, query, access, token) : managedRequest(manager, module, action, query, access, token));
+        const result = await manage(token, session => {
+          const check = module !== 'jar' && !action.startsWith('dist-') ? undefined : () => {
+            if (session.closed) fail(401, '服务共享会话已结束。');
+            ensureCurrentSession();
+          };
+          return coordinator ? coordinator.request(manager, module, action, query, access, token, check)
+            : managedRequest(manager, module, action, query, access, token, check);
+        });
         if (readsLogs) {
           if (!raw) {
             const masked = redactLogResult(result, { assumePartial: action === 'console-read' && Number(payload?.cursor) > 0, tail: module === 'jar' && action === 'log-tail' });

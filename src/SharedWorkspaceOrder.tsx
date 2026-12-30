@@ -21,11 +21,11 @@ function OrderRow({ item, index, count, pinned, filtering, onTogglePin, onMove }
   onTogglePin: (id: WorkspaceModuleId) => void;
   onMove: (from: number, to: number, control: OrderControl) => void;
 }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: filtering });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging, isOver } = useSortable({ id: item.id, disabled: filtering });
   const { Icon } = workspaceModuleNav[item.id];
   const group = sharedGroupFor(item.id);
 
-  return <li ref={setNodeRef} data-dragging={isDragging || undefined} data-pinned={pinned || undefined} style={{
+  return <li ref={setNodeRef} data-insert={isOver && !isDragging || undefined} data-dragging={isDragging || undefined} data-pinned={pinned || undefined} style={{
     transform: transform ? `translateY(${transform.y}px)` : undefined,
     transition,
   }}>
@@ -63,8 +63,10 @@ function OrderRow({ item, index, count, pinned, filtering, onTogglePin, onMove }
   </li>;
 }
 
-export default function SharedWorkspaceOrder({ modules, defaultModules = workspaceModules, pinned = defaultPinnedSharedModules, onClose, onSave }: {
+export default function SharedWorkspaceOrder({ modules, defaultModules = workspaceModules, pinned = defaultPinnedSharedModules, pinLimit = 10, pinsOnly = false, onClose, onSave }: {
   modules: WorkspaceModule[];
+  pinLimit?: number;
+  pinsOnly?: boolean;
   defaultModules?: readonly WorkspaceModule[];
   pinned?: readonly WorkspaceModuleId[];
   onClose: (id?: string) => void;
@@ -117,8 +119,8 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
         setAnnouncement('已取消置顶');
         return old.filter(x => x !== id);
       }
-      if (old.length >= 10) {
-        setAnnouncement('最多置顶 10 个常用共享栏目');
+      if (old.length >= pinLimit) {
+        setAnnouncement(`最多置顶 ${pinLimit} 个常用共享栏目`);
         return old;
       }
       setAnnouncement('已置顶到常用栏目');
@@ -154,11 +156,11 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => !query || `${item.name} ${item.id} ${sharedGroupFor(item.id).name} ${workspaceModuleNav[item.id].hint}`.toLowerCase().includes(query));
 
-  return <dialog ref={dialog} className="shared-order-dialog motion-native" aria-labelledby="shared-order-title" aria-describedby="shared-order-description" onClose={event => onClose(event.currentTarget.returnValue === "saved" ? changedId.current : undefined)}>
+  return <dialog ref={dialog} className="shared-order-dialog motion-native" aria-labelledby="shared-order-title" aria-describedby="shared-order-description" onCancel={event => { if (draggedId !== null) event.preventDefault(); }} onClose={event => onClose(event.currentTarget.returnValue === "saved" ? changedId.current : undefined)}>
     <header className="shared-order-heading">
       <div>
-        <h2 id="shared-order-title">管理共享栏目顺序与置顶</h2>
-        <p id="shared-order-description">共 {draft.length} 个栏目 · 已置顶 {draftPinned.length}/10 个常用栏目。置顶只影响常用区。{filter.trim() ? '筛选时可选位，清空筛选后可拖动。' : '调整全部顺序请拖动、选位或按分组整理。'}</p>
+        <h2 id="shared-order-title">{pinsOnly ? '管理固定栏目' : '管理共享栏目顺序与置顶'}</h2>
+        <p id="shared-order-description">{pinsOnly ? `保留 ${draftPinned.length} 个固定栏目。取消图钉后保存将移出固定区。` : `共 ${draft.length} 个栏目 · 已置顶 ${draftPinned.length}${Number.isFinite(pinLimit) ? "/" + pinLimit : ""} 个常用栏目。`}{filter.trim() ? '筛选时可选位，清空筛选后可拖动。' : pinsOnly ? '拖动或选位可调整固定顺序。' : '调整全部顺序请拖动、选位或按分组整理。'}</p>
       </div>
       <button className="icon-button" aria-label="关闭栏目排序" onClick={() => dialog.current?.close()}><X size={16} /></button>
     </header>
@@ -167,10 +169,10 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
         <Search size={14} aria-hidden="true" />
         <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="快速定位栏目名称或分组…" aria-label="筛选待排序栏目" />
       </div>
-      <div className="shared-order-presets">
+      {!pinsOnly && <div className="shared-order-presets">
         <button type="button" className="secondary-button" onClick={sortByPinnedFirst}><Pin size={13} />置顶排前</button>
         <button type="button" className="secondary-button" onClick={sortByGroups}><Layers size={13} />按分组归类</button>
-      </div>
+      </div>}
     </div>
     <DndContext sensors={sensors} collisionDetection={detectCollision}
       onDragStart={({ active }) => setDraggedId(active.id)}
@@ -207,15 +209,16 @@ export default function SharedWorkspaceOrder({ modules, defaultModules = workspa
     </DndContext>
     <p className="sr-only" role="status">{announcement}</p>
     <footer className="shared-order-footer">
-      <button className="text-button" disabled={isDefault} onClick={() => {
-        setDraft([...defaultModules]);
-        setDraftPinned(defaultPins);
-        setAnnouncement('已恢复默认顺序与置顶');
+      <button className="text-button" disabled={pinsOnly ? !changed : isDefault} onClick={() => {
+        setDraft(pinsOnly ? modules : [...defaultModules]);
+        setDraftPinned(pinsOnly ? initialPinned : defaultPins);
+        setAnnouncement(pinsOnly ? '已恢复原固定顺序' : '已恢复默认顺序与置顶');
         list.current?.scrollTo({ top: 0 });
-      }}>恢复默认</button>
+      }}>{pinsOnly ? '撤销修改' : '恢复默认'}</button>
       <button className="secondary-button" onClick={() => dialog.current?.close()}>取消</button>
       <button className="run-button" disabled={!changed} onClick={() => {
-        onSave(draft.map(item => item.id), draftPinned);
+        const sorted = draft.map(item => item.id);
+        onSave(sorted, pinsOnly ? sorted.filter(id => draftPinned.includes(id)) : draftPinned);
         dialog.current?.close("saved");
       }}>保存设置</button>
     </footer>

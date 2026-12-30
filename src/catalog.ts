@@ -11,9 +11,9 @@ const baseModules = [
   { id: 'projects', name: '项目中心', description: '管理项目入口与环境档案，关联 API、应用服务、Nginx 和监控，查看项目运维总览。', category: '工作台', badge: '共享' },
   { id: 'file-shares', name: '本机文件共享管理', description: '通过共享清单和详情查看状态、端口和文件范围，管理多项只读共享并在网页下载文件或文件夹 ZIP。', category: '工作台', badge: '共享' },
   { id: 'transfer', name: '局域网快传', description: '电脑和手机之间互传文件、文字与链接。默认在主机暂存 24 小时，密码可选，支持续传和单文件重试。在线直传仅传文件，需设置密码并保持双方在线。可通过局域网 IP 和端口直接打开快传页。', category: '工作台', badge: '共享' },
-  { id: 'nginx', name: 'Nginx 配置', description: '按主机分组管理本机和远程 Nginx 实例，检查草稿、审阅影响、备份、应用及恢复配置。导出默认只含影响摘要，也可单独选择变更差异或完整配置。', category: '工作台', badge: '共享' },
-  { id: 'jar', name: '服务管理', description: '按主机管理 Java JAR、npm 项目、可执行程序和解释器脚本，关联项目中心入口，替换服务文件并管理启停、日志、健康检查和系统自启。', category: '工作台', badge: '共享', group: 'ops' },
-  { id: 'lan-hosts', name: '远程主机与终端', description: '创建 SSH、SFTP 与 DevKit 共享会话，按已启用的插件扩展连接方式。双栏文件传输支持队列暂停与单项重试，另有主机发现、端口监控与网络唤醒。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'nginx', name: 'Nginx 配置', description: '按主机分组管理本机和远程 Nginx 实例，检查草稿、审阅影响、备份、应用及恢复配置，预览和回滚 dist 前端部署。导出默认只含影响摘要，也可单独选择变更差异或完整配置。', category: '工作台', badge: '共享' },
+  { id: 'jar', name: '服务管理', description: '按主机管理 Java JAR、npm 项目、可执行程序和解释器脚本，关联项目中心入口，替换服务文件并管理批量启动、单项启停、日志、健康检查和系统自启。', category: '工作台', badge: '共享', group: 'ops' },
+  { id: 'lan-hosts', name: '远程主机与终端', description: '置顶和排序主机，在左侧切换 SSH、SFTP 与 DevKit 共享会话，按已启用的插件扩展连接方式。双栏文件传输支持队列暂停与单项重试，另有主机发现、端口监控与网络唤醒。', category: '工作台', badge: '共享', group: 'ops' },
   { id: 'net-diag', name: 'Hosts 与端口进程管理', description: '维护可切换的多套 Hosts 方案并自动备份系统 hosts，实时查看 Windows / Linux / macOS 监听端口与占用进程并支持授权终止。', category: '工作台', badge: '共享', group: 'ops' },
 ] as const;
 

@@ -3,7 +3,7 @@ import { downloadBlob } from './files';
 import type { LanMonitorStatus } from './monitor-api';
 
 export type ManagedModule = 'jar' | 'nginx';
-export type HostGroup = { id: string; name: string; platform: string; revision: number; edit: boolean; control: boolean; backendTypes?: boolean; backendChecks?: boolean; supportsScripts?: boolean; supportsNodePath?: boolean; runtimeDiscovery?: boolean; fileReplacement?: boolean; stagedReplacement?: boolean; backupRestore?: boolean; error?: string; phase?: 'connecting' | 'deploying' | 'reading' | 'ready' | 'failed'; checkedAt?: string };
+export type HostGroup = { guardedStart?: boolean; hostRevision?: string; id: string; name: string; platform: string; revision: number; edit: boolean; control: boolean; backendTypes?: boolean; backendChecks?: boolean; supportsScripts?: boolean; supportsNodePath?: boolean; runtimeDiscovery?: boolean; fileReplacement?: boolean; stagedReplacement?: boolean; backupRestore?: boolean; error?: string; phase?: 'connecting' | 'deploying' | 'reading' | 'ready' | 'failed'; checkedAt?: string };
 export type HostDraft = {
   name: string; address: string; mode: string; user: string; port: number; platform: 'linux' | 'win32' | 'darwin'; auth: 'key' | 'password';
   modules: Record<ManagedModule, boolean>; password?: string; clearPassword?: boolean;
@@ -11,7 +11,7 @@ export type HostDraft = {
   visitor?: string; privateKey?: string; clearKey?: boolean;
   group?: string; tags?: string[]; pinned?: boolean; mac?: string; keyPath?: string; jumpHostId?: string; displayPort?: number;
 };
-export type LanHost = HostDraft & { id: string; revision?: string; fingerprint?: string; hasPassword: boolean; hasStoredKey?: boolean; explicitKeyOnly?: boolean; canWake?: boolean; canDisplay?: boolean; hasLogs?: boolean };
+export type LanHost = HostDraft & { id: string; displayRank?: number; layoutRevision?: string; revision?: string; fingerprint?: string; hasPassword: boolean; hasStoredKey?: boolean; explicitKeyOnly?: boolean; canWake?: boolean; canDisplay?: boolean; hasLogs?: boolean };
 export type SharedLanHost = Partial<LanHost> & Pick<LanHost, 'id' | 'mode' | 'name' | 'address'>;
 export type SharedLanInventory = { hosts: SharedLanHost[]; statuses: LanMonitorStatus[] };
 export type HostDiagnostic = { preparation?: {id:string;target:string}; checkedAt: string; fingerprint?: string; checks: { name: string; state: 'pass' | 'fail' | 'skip'; detail: string }[] };
@@ -38,7 +38,7 @@ export async function downloadSftp(id: string, path: string, fallback: string, s
 }
 export const lanMonitorLabels: Record<string, string> = { up: '端口可达', down: '端口不可达', pending: '待确认', unknown: '待检测 / 已过期', paused: '已暂停', maintenance: '维护中' };
 
-export function groupLanHosts<T extends Pick<LanHost, 'name' | 'group' | 'tags' | 'pinned'>>(hosts: T[], query: string, endpoint: (host: T) => string) {
+export function groupLanHosts<T extends Pick<LanHost, 'name' | 'group' | 'tags' | 'pinned' | 'displayRank'>>(hosts: T[], query: string, endpoint: (host: T) => string) {
   const search = query.trim().toLowerCase();
   const groups = new Map<string, T[]>();
   for (const host of hosts) {
@@ -48,6 +48,7 @@ export function groupLanHosts<T extends Pick<LanHost, 'name' | 'group' | 'tags' 
     group.push(host);
     groups.set(key, group);
   }
+  for (const rows of groups.values()) rows.sort((a, b) => (a.displayRank ?? Infinity) - (b.displayRank ?? Infinity));
   return [...groups].sort(([a], [b]) => Number(a !== 'pinned') - Number(b !== 'pinned') || a.localeCompare(b, 'zh-CN'));
 }
 

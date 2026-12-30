@@ -948,3 +948,119 @@ test('combined inventory and individual host requests share four remote slots', 
   assert.equal(all.groups.length, 9);
   assert.ok(individual.every(value => value.groups[0].phase === 'ready'));
 });
+
+test('host layout updates are atomic, independent of connections and stable across restart', async t => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'devkit-host-order-'));
+  let lan = await createLanWorkspaces(folder);
+  t.after(async () => { lan.close(); await rm(folder, { recursive: true, force: true }); });
+  const hosts = await lan.hostRequest('import-connections', [0, 1, 2, 3].map(i => ({
+    mode: 'ssh', name: 'host ' + i, address: '192.0.2.' + (10 + i), user: 'ops', port: 22,
+    platform: 'linux', group: i < 3 ? 'A' : 'B',
+  })));
+  const [a, b, c, d] = hosts;
+  const move = { id: c.id, anchor: a.id, after: false, layoutRevision: a.layoutRevision };
+  const moved = await lan.hostRequest('move-host', move);
+  assert.deepEqual(moved.map(h => h.id), hosts.map(h => h.id), 'managed groups stay in original order');
+  assert.deepEqual(moved.map(h => h.displayRank), [1, 2, 0, undefined]);
+  assert.equal(moved[2].revision, c.revision);
+  await assert.rejects(lan.hostRequest('move-host', move), { status: 409 });
+  await assert.rejects(lan.hostRequest('move-host', { ...move, layoutRevision: moved[0].layoutRevision, anchor: d.id }), { status: 400 });
+  await assert.rejects(lan.hostRequest('move-host', { ...move, address: 'elsewhere' }), { status: 400 });
+  const edit = await lan.hostRequest('save', { ...b, name: 'renamed' });
+  assert.equal(edit[1].displayRank, 2);
+  const pin = await lan.hostRequest('move-host', { id: d.id, pinned: true, layoutRevision: edit[0].layoutRevision });
+  const second = await lan.hostRequest('move-host', { id: b.id, pinned: true, layoutRevision: pin[0].layoutRevision });
+  const final = await lan.hostRequest('move-host', { id: b.id, anchor: d.id, after: false, layoutRevision: second[0].layoutRevision });
+  assert.deepEqual(final.filter(h => h.pinned).map(h => h.displayRank), [0, 1]);
+  await assert.rejects(lan.hostRequest('save', { ...final[1], pinned: false }), { status: 409 });
+  lan.close();
+  lan = await createLanWorkspaces(folder);
+  assert.deepEqual(await lan.hostRequest('list'), final);
+  const previous = await readFile(path.join(folder, 'lan-hosts', 'connections.json'), 'utf8');
+  assert.ok(!previous.includes('layoutRevision'));
+  const web = { token: 'test', access: { edit: false }, ensureCurrent() {} };
+  await assert.rejects(lan.hostRequest('move-host', move, null, web), { status: 403 });
+  assert.equal(lan.sharedHosts({}, web.access)[0].layoutRevision, undefined);
+  web.access.edit = true;
+  const changes = { id: b.id, pinned: false, layoutRevision: final[0].layoutRevision };
+  let calls = 0;
+  await assert.rejects(lan.hostRequest('move-host', changes, null, { ...web, ensureCurrent() {
+    if (++calls === 3) throw Error('session expired');
+  }}), /session expired/);
+  assert.equal(await readFile(path.join(folder, 'lan-hosts', 'connections.json'), 'utf8'), previous);
+  const racers = await Promise.allSettled([lan.hostRequest('move-host', changes), lan.hostRequest('move-host', changes)]);
+  assert.deepEqual(racers.map(r => r.status), ['fulfilled', 'rejected']);
+  assert.equal(racers[1].reason.status, 409);
+});
+
+test('host layout projects only visible profiles and keeps hidden slots, credentials and identity', async t => {
+  const { createLanHostStore, projectHostLayout } = await import('./lan-host-store.mjs');
+  const folder = await mkdtemp(path.join(tmpdir(), 'devkit-host-visibility-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const store = await createLanHostStore(folder);
+  for (const name of ['a','hidden','b']) await store.save({
+    mode: 'ssh', name, address: name + '.invalid', user: 'ops', auth: 'password', password: 'fixture', port: 22, platform: 'linux',
+  });
+  const [a, hidden, b] = store.list();
+  const visible = h => h.id !== hidden.id;
+  const layout = () => projectHostLayout(store.list().filter(visible));
+  const move = { id: b.id, anchor: a.id, after: false, layoutRevision: layout()[0].layoutRevision };
+  await assert.rejects(store.move({ ...move, anchor: hidden.id }, visible), { status: 403 });
+  await store.move(move, visible);
+  assert.deepEqual(layout().map(h => h.displayRank), [1, 0]);
+  assert.deepEqual(store.list().map(h => h.displayRank), [2, 1, 0]);
+  assert.equal(store.list()[2], b);
+  assert.equal(await store.password(b), 'fixture');
+  const filename = path.join(folder, 'lan-hosts', 'connections.json');
+  await rename(filename, filename + '.backup');
+  await mkdir(filename);
+  await assert.rejects(store.move({ ...move, after: true, layoutRevision: layout()[0].layoutRevision }, visible));
+  assert.deepEqual(layout().map(h => h.displayRank), [1, 0]);
+});
+
+test('host layout appends a moved profile after unranked group members without replacing them', async t => {
+  const { createLanHostStore } = await import('./lan-host-store.mjs');
+  const folder = await mkdtemp(path.join(tmpdir(), 'devkit-host-group-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const store = await createLanHostStore(folder);
+  for (const name of ['first', 'second', 'third']) await store.save({
+    mode: 'ssh', name, address: name + '.invalid', user: 'ops', port: 22, platform: 'linux',
+    group: name === 'first' ? 'old' : 'new',
+  });
+  const [first, second] = store.list();
+  const changed = await store.save({ ...first, group: 'new' });
+  assert.deepEqual(changed.map(host => host.displayRank), [2, 0, 1]);
+  assert.equal(store.list()[1], second);
+});
+
+test('host layout edits through the shared endpoint enforce editor rights and return only projected rows', async t => {
+  const { createSharedWorkspaces, reservedSessionAction } = await import('./shared-workspaces.mjs');
+  const { emptySharingServices } = await import('../shared/sharing.mjs');
+  const folder = await mkdtemp(path.join(tmpdir(), 'devkit-shared-host-order-'));
+  const filename = path.join(folder, 'lan-hosts', 'connections.json');
+  await mkdir(path.dirname(filename));
+  await writeFile(filename, JSON.stringify(['first', 'local', 'last'].map(id => ({
+    id, name: id, address: id + '.invalid', user: 'test', mode: 'ssh', modules: {}, localDevice: id === 'local',
+  }))));
+  const lan = await createLanWorkspaces(folder);
+  const shared = createSharedWorkspaces({ lan: () => lan });
+  t.after(async () => { shared.close(); lan.close(); await rm(folder, { recursive: true, force: true }); });
+  const services = emptySharingServices();
+  const call = (action, payload) => shared.request('lan-hosts', action, payload, { token: 'fixture', settings: { services } });
+  assert.ok(reservedSessionAction('move-host'));
+  await assert.rejects(call('move-host', {}), { status: 404 });
+  services['lan-hosts'].enabled = true;
+  await assert.rejects(call('move-host', {}), { status: 403 });
+  services['lan-hosts'].edit = true;
+  const { hosts } = await call('list');
+  assert.deepEqual(hosts.map(h => h.id), ['first', 'last']);
+  const move = { id: 'last', anchor: 'first', after: false, layoutRevision: hosts[0].layoutRevision };
+  await assert.rejects(call('move-host', { ...move, anchor: 'local' }), { status: 403 });
+  const changed = await call('move-host', move);
+  assert.deepEqual(changed.map(h => [h.id, h.displayRank]), [['first', 1], ['last', 0]]);
+  assert.deepEqual((await call('list')).hosts, changed);
+  services['lan-hosts'].edit = false;
+  const viewer = (await call('list')).hosts;
+  assert.deepEqual(viewer.map(h => h.displayRank), [1, 0]);
+  assert.ok(viewer.every(h => !('user' in h) && !('layoutRevision' in h)));
+});

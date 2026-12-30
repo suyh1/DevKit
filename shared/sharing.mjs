@@ -3,7 +3,7 @@ const builtins = {
   projects: ["edit", "probe", "configBackup"],
   'file-shares': [],
   transfer: ['edit'],
-  nginx: ["edit", "control"],
+  nginx: ["edit", "control", "deploy"],
   http: ["edit", "send"],
   jar: ["edit", "control", "backend"],
   monitor: ["edit", "control"],
@@ -144,6 +144,7 @@ export function sharingServices(value = {}, declarations) {
   result.nginx = {
     enabled: value.shareNginx === true,
     edit: value.shareNginx === true && edit,
+    deploy: false,
     control: value.shareNginx === true && edit && value.nginxControl === true,
   };
   result.http = {

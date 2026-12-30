@@ -23,9 +23,10 @@ import { usePerformanceMode } from './DisplayMode';
 import { remoteAccess, canWriteWorkspace, canOperateNginx, canReadWorkspaceLogs } from './workspace-remote';
 import { MotionButton, MotionGroup, MotionPresence } from './Motion';
 import { buttonFeedback } from './motion-primitives';
-import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   FileCode2,
+  CloudUpload,
   FolderOpen,
   Plus,
   RefreshCw,
@@ -72,6 +73,7 @@ import { canReadReview, requireReviewAccess, type Review } from './nginx-review'
 import type { NginxReview } from './nginx-api';
 import './features.css';
 
+const NginxDeploy = lazy(() => import('./NginxDeploy'));
 const statusNames = { running: '运行中', stopped: '已停止', unknown: '待确认', platform: '其他系统' };
 
 type Confirmation = { title: string; detail: React.ReactNode; confirm: string; cancel?: string; action: () => void };
@@ -275,6 +277,7 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
   const [output, setOutput] = useState<NginxOutput | null>(null);
   const [rollback, setRollback] = useState<{ id: string; backupId: string } | null>(null);
   const [recovery, setRecovery] = useState<{ id: string; backupId: string } | null>(null);
+  const [deployment, setDeployment] = useState<{ instance: NginxInstance; title: string }>();
   const [logsOpen, setLogsOpen] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const [statusTime, setStatusTime] = useState(0),
@@ -1030,6 +1033,16 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
                   查看日志
                 </button>
               )}
+              <button className="secondary-button ng-deploy-enter" disabled={busy || !!deployment}
+                onClick={() => {
+                  const problem = dirty ? '请先保存或放弃配置草稿，再核对磁盘上的部署目标。'
+                    : !currentEdit || !currentControl || (remoteAccess() && !remoteAccess()?.services?.nginx.deploy)
+                      ? '部署前端需要编辑、运行管理和前端部署权限。' : '';
+                  if (problem) void requestConfirmation({ title:'无法部署前端',detail:problem,confirm:'知道了',dismissOnly:true });
+                  else setDeployment({ instance:current, title:hostHeading });
+                }}>
+                <CloudUpload size={15}/>部署前端
+              </button>
               <ActionPopover
                 className="ng-control"
                 label="运行控制"
@@ -1141,6 +1154,11 @@ export default function NginxCenter({ active, scrollRoot }: { active: boolean; s
           )}
         </div>
       </header>
+      {deployment && (
+        <Suspense fallback={<Skeleton kind="list" label="正在载入部署工具…" />}>
+          <NginxDeploy instance={deployment.instance} title={deployment.title} active={active} close={() => setDeployment(undefined)} />
+        </Suspense>
+      )}
       {narrow && browseInstances && (
         <WorkspaceDialog
           title="Nginx 实例"

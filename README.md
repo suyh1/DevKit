@@ -16,7 +16,7 @@
 
 Install the tools and workspaces you need from [Official plugins](#official-plugins). On a shared host, review visitor permissions and saved settings before enabling background services. For offline use, download the package and its matching signed catalog together.
 
-1. Download the `.exe` installer for Windows, the `.deb` for your Linux architecture, or the `arm64.dmg` for an Apple Silicon Mac. The desktop app includes Electron 45.0.0 and Chromium. The interface is in Simplified Chinese.
+1. Download the `.exe` installer for Windows, the [DEB or RPM for your Linux distribution and architecture](docs/kylin-offline-install.en.md), or the `arm64.dmg` for an Apple Silicon Mac. The desktop app includes Electron 45.0.0 and Chromium. The interface is in Simplified Chinese.
 2. Paste text in **总览** (Overview), select a compatible tool and choose **新建并带入** (Start a new task with this input). If multiple drafts already exist, opening a tool by name lets you resume one or start fresh. Enable content recognition for matching suggestions. A URL can open as a quick HTTP request. Drop two ZIP or JAR files to compare them.
 3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try `JSON` or `CSV`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
 
@@ -187,6 +187,11 @@ When sending decoded QR content to the generator, you can keep the existing text
 
 ## Project workspaces
 
+- Pin a workspace from the shared web page. The navigation drawer wraps pins across rows. Expand the remaining items or choose **管理** to reorder pins without changing permissions or the full directory order.
+- In Service Management select a page, all filtered results or the full list. Batch start runs on up to three hosts concurrently, one service at a time on each. There is no fixed service count per host or batch. Running services are skipped. Inspect failures and retry them separately.
+- The left directory groups sessions under each host. Pin or drag a host within its section. Expand it to rename, switch or close sessions. The directory remains accessible on narrow screens and in full screen.
+- For static Nginx deployment, authorize the destination from the trusted desktop. Select a dist folder or ZIP and review every target and change before applying. Backups support rollback. Replacing static assets does not reload Nginx.
+
 Check which selected projects match the current filters before a batch action. HTTP regression previews list the actual environment, destinations, write steps and request count. A failed step leaves later steps marked as skipped. Review previously successful writes before retrying.
 
 For service file changes, upload and verify the replacement or select a backup while the service is still running. The host backs up the current file before stopping the process. Confirm the intended startup state and check application health separately. After a disconnect, check the operation receipt before repeating the upload. Older hosts need an update for preflight checks.
@@ -276,9 +281,9 @@ If you revoke the last visitor’s access in visitor-only mode or close every wo
 | Group project endpoints by environment and link related services | 项目中心 |
 | Publish read-only folders for browser downloads | 本机文件共享管理 |
 | Transfer files over a LAN using host storage or a direct connection and retry files individually | 局域网快传 |
-| Review the impact, validate, back up and apply Nginx configuration changes | Nginx 配置 |
-| Run applications and scripts and inspect service health | 服务管理 |
-| Open remote terminals, file transfers and desktop sessions | 远程主机与终端 |
+| Review the impact, validate, back up and apply Nginx configuration changes, deploy static dist assets and roll back | Nginx 配置 |
+| Start selected applications and scripts in batches and inspect service health | 服务管理 |
+| Pin and reorder hosts, switch between terminal, file transfer and desktop sessions | 远程主机与终端 |
 | Switch hosts files and identify processes listening on a port | Hosts 与端口进程管理 |
 
 </details>
@@ -367,7 +372,7 @@ Press Ctrl + Shift + F12 (Command + Shift + F12 on macOS) to pause the active ap
 
 **HTTP monitoring** checks status codes by default. For a custom endpoint or project URL, add a case-sensitive keyword or match a JSON Pointer such as `/data/ok` against a typed scalar such as `true`. The offline sample preview lets you inspect the extracted field and type on demand. Enabled rules inspect at most 256 KiB of uncompressed UTF-8. Invalid, incomplete or oversized bodies cannot pass. History and notifications omit the response body. Keep secrets out of saved conditions.
 
-**Remote hosts and terminal** shows the available actions in an empty directory. Add a host, import connections or discover hosts according to your permissions. Search saved connections and open a session directly from a row. Narrow workspaces give the session the full width. Return to the directory without closing your sessions, then use the session count to resume.
+**Remote hosts and terminal** shows the available actions in an empty directory. Add a host, import connections or discover hosts according to your permissions. Search saved connections and open a session directly from a row. Narrow workspaces give the session the full width. Return to the directory without closing your sessions, then use the host and session tree to resume.
 
 After importing connections, choose **Show this import only** to inspect new entries, then **Restore filters** to return to the previous list. Press Enter or double-click to resume an existing session. Choose **Start another session** from the row menu to work in parallel.
 
@@ -410,6 +415,8 @@ The desktop app includes the command runtime. Plugin builds and releases run in 
 
 ## Develop from source
 
+Build each RPM on its matching Linux CPU architecture and the DMG on macOS. Before running `bundle:all`, supply packages from the other host and their `.build.json` receipts from the same source. Use `node scripts/package-all.mjs --collect-only` to verify all six installers without rebuilding. RPM builds require Linux, Python 3.10+, rpm, rpmbuild, rpm2cpio, cpio and binutils. Use DEB on dpkg-managed Kylin Desktop and RPM on RPM-managed Kylin Advanced Server. RPM builds also need the pinned Rust and Zig build tools to target glibc 2.28. This ABI target does not certify a specific OS or desktop environment. The DEBs retain the npm screenshot addon requiring GLIBC_2.30. See the [offline installation guide](docs/kylin-offline-install.en.md).
+
 Run `devkit offline list` with the desktop installation to see the Schema, translation and OpenAPI checks. Use `devkit offline example schema` for sample JSON and `devkit offline check schema "input data.json"` to check a file. The command opens no windows and loads no plugins or personal profile. Exit codes 0, 1, 2 and 3 indicate pass, findings, invalid input and runtime failure. See [launcher paths and CI examples](docs/check-offline.md). The standalone project server ZIP excludes the command.
 
 The desktop and standalone server share `scripts/runtime-assets.json` and `scripts/server-runtime.json`. Update these lists when adding core runtime files or dependencies. The frontend build records lazy chunks and workers so packaging can reject unexpected assets. Install plugins separately.
@@ -434,10 +441,13 @@ After `npm run build`, run `node scripts/smoke-desktop.mjs --interaction-only` t
 | Target | Command | Output |
 | --- | --- | --- |
 | Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_4.1.1_x64-setup.exe` |
-| Linux amd64 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.1.1-1_amd64.deb` |
-| Linux ARM64 / Kylin | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.1.1-1_arm64.deb` |
+| Linux amd64 DEB | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.1.1-1_amd64.deb` |
+| Linux ARM64 DEB | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.1.1-1_arm64.deb` |
 | macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_4.1.1_arm64.dmg` |
-| Kylin ARM64 (alias) | `npm run bundle:kylin` | `Same as Linux ARM64` |
+| Linux x86_64 RPM | `npm run bundle:linux:rpm:x64` | `artifacts/linux-x64-rpm/DevKit-4.1.1-1.x86_64.rpm` |
+| Linux aarch64 RPM | `npm run bundle:linux:rpm:arm64` | `artifacts/linux-arm64-rpm/DevKit-4.1.1-1.aarch64.rpm` |
+| Kylin Desktop ARM64 (DEB) | `npm run bundle:kylin` | `Same as Linux ARM64` |
+| Kylin Advanced Server ARM64 (RPM) | `npm run bundle:kylin:server:arm64` | `Same as Linux aarch64 RPM` |
 | Unpacked desktop app | `npm run bundle:host` | `artifacts/release-4.1.1/DevKit-<platform>-<arch>/` |
 | Desktop release bundle | `npm run bundle:all` | `artifacts/release-4.1.1/` |
 | Standalone project server | `npm run bundle:project-server` | `artifacts/release-4.1.1/DevKit_ProjectCenter_4.1.1_node24.zip` |
@@ -446,7 +456,7 @@ After `npm run build`, run `node scripts/smoke-desktop.mjs --interaction-only` t
 
 ### Release retention and rollback
 
-Published installers, standalone servers and verification files remain on their version pages. All ten files are checked in the draft and again after publication. Main builds last 14 days, tag rebuilds three days and screenshots seven days. Expired builds can be rebuilt from the same commit. See the [release checks](docs/developer-tools.md).
+Published installers, standalone servers and verification files remain on their version pages. All twelve files are checked in the draft and again after publication. Main builds last 14 days, tag rebuilds three days and screenshots seven days. Expired builds can be rebuilt from the same commit. See the [release checks](docs/developer-tools.md).
 
 Keep offline plugin packages with their matching signature file. Managed downloads reclaim verified superseded files in batches and preserve files present before the first managed sync. The installed version and its rollback copy are independent of that folder. See [plugin retention](docs/plugin-development.md).
 
@@ -469,7 +479,7 @@ The detailed guides are in Simplified Chinese.
 - [Tool workflows](docs/tool-workflows.md) and [file and data processing](docs/data-workbench.md)
 - [Project Center](docs/project-center.md) and [API design and debugging](docs/http-workbench.md)
 - [LAN sharing and permissions](docs/workspace-sharing.md) and [plugin guides](https://github.com/suyh1/DevKit-Plugins/blob/main/docs/guides/README.md)
-- [Offline installation on Kylin Linux](docs/kylin-offline-install.md)
+- [Offline installation on Kylin Linux](docs/kylin-offline-install.en.md)
 
 ## License and contact
 

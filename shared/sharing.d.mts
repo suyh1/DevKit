@@ -3,7 +3,7 @@ export type SharingServices = {
   projects: { enabled: boolean; edit: boolean; probe: boolean; configBackup?: boolean };
   'file-shares': { enabled: boolean };
   transfer: { enabled: boolean; edit: boolean };
-  nginx: { enabled: boolean; edit: boolean; control: boolean };
+  nginx: { enabled: boolean; edit: boolean; control: boolean; deploy?: boolean };
   http: { enabled: boolean; edit: boolean; send: boolean };
   jar: { enabled: boolean; edit: boolean; control: boolean; backend: boolean };
   monitor: { enabled: boolean; edit: boolean; control: boolean };

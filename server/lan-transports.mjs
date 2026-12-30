@@ -69,7 +69,11 @@ export function shareTransport(host, password) {
       const timeout = module === 'logs' && action !== 'export' || ['get', 'browse'].includes(action) ? 12000 : 160000;
       const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeout)]);
       const response = await call(`${module}/${action}`, { ...payload, scope: 'local', scopeAccess: access && workspaceRights(access) }, cookie, timeout, signal);
-      if (response.status === 401 && attempt === 0) { if (authentication === pending) authentication = undefined; continue; }
+      if (response.status === 401 && attempt === 0 && action !== 'guarded-start') { if (authentication === pending) authentication = undefined; continue; }
+      if (response.status === 401 && action === 'guarded-start') {
+        if (authentication === pending) authentication = undefined;
+        throw new Error('启动回执无效，请先核对执行状态。');
+      }
       const result = await response.json();
       if (!response.ok) throw Object.assign(new Error(result.error || `目标 DevKit 请求失败（${response.status}）。`), { status: response.status === 403 ? 403 : 502 });
       return result;

@@ -7,7 +7,7 @@ export default function LanHostMenu({ position, label, close, children, anchorEl
   anchorElement?: HTMLElement; position: HostMenuPosition; label: string; close: () => void; children: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const row = () => anchorElement || panel.current?.closest('li')?.querySelector<HTMLButtonElement>('.lan-connection-select');
+  const row = () => anchorElement || panel.current?.closest('li')?.querySelector<HTMLButtonElement>('.lan-connection-select,.lan-child-select');
   const items = () => Array.from(panel.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') || []);
   useLayoutEffect(() => {
     const menu = panel.current!, anchor = row()!;

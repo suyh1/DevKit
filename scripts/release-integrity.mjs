@@ -3,7 +3,7 @@ import { lstat, readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { extractFile, listPackage } from '@electron/asar';
-import { checkXcap } from './xcap.mjs';
+import { checkXcap, checkRpmXcap } from './xcap.mjs';
 import { desktopLocales } from './desktop-locales.mjs';
 import policy from './runtime-assets.json' with { type: 'json' };
 
@@ -85,6 +85,8 @@ export function releaseTargets(version) {
     { platform: 'linux', arch: 'x64', format: 'deb', folder: 'linux-x64', name: `DevKit_${version}-1_amd64.deb` },
     { platform: 'linux', arch: 'arm64', format: 'deb', folder: 'linux-arm64', name: `DevKit_${version}-1_arm64.deb` },
     { platform: 'darwin', arch: 'arm64', format: 'dmg', folder: 'macos-arm64', name: `DevKit_${version}_arm64.dmg` },
+    { platform: 'linux', arch: 'x64', format: 'rpm', folder: 'linux-x64-rpm', name: `DevKit-${version}-1.x86_64.rpm` },
+    { platform: 'linux', arch: 'arm64', format: 'rpm', folder: 'linux-arm64-rpm', name: `DevKit-${version}-1.aarch64.rpm` },
   ];
 }
 
@@ -143,6 +145,8 @@ export async function buildFingerprint(root, archive) {
   // A previous installer can have the same app sources but different packaging inputs.
   const hashes = [];
   for (const script of ['desktop-locales.mjs', 'xcap.mjs', 'desktop-files.mjs', 'package-desktop.mjs', 'make-deb.py',
+    'make-rpm.py', 'build-rpm-xcap.py', '../build/linux/xcap/Cargo.toml', '../build/linux/xcap/Cargo.lock',
+    '../build/linux/xcap/zig-requirements.txt', 'linux_runtime_report.py', 'verify-rpm.py', '../build/linux/devkit.spec.in',
     'runtime-assets.json', 'server-runtime.json', 'server-runtime-files.json', 'update-readme.mjs']) {
     const source = await readFile(new URL(script, import.meta.url), 'utf8');
     hashes.push(`${script}\0${sha256(source.replaceAll('\r\n', '\n'))}`);
@@ -154,14 +158,16 @@ export async function buildFingerprint(root, archive) {
   }
   return sha256(hashes.join('\n'));
 }
-export async function verifyRuntime(root, archive, version, target) {
+export async function verifyRuntime(root, archive, version, target, rpmXcap) {
   const packaged = JSON.parse(extractFile(archive, 'package.json').toString('utf8'));
   if (packaged.version !== version) throw new Error(`Stale runtime version: ${archive}`);
   const allowed = new Set([...desktopSources, (await runtimeAssets(root)).desktopCommand, 'tray-icon.png', 'package.json', 'LICENSE',
     ...(await runtimeAssets(root)).sources]);
   for (const name of await readdir(path.join(root, 'dist'), { recursive: true })) allowed.add('dist/' + name.split(path.sep).join('/'));
   if(target){
-    checkXcap(await readFile(archive+'.unpacked/xcap.node'),target);
+    const addon = await readFile(archive+'.unpacked/xcap.node');
+    if (rpmXcap) checkRpmXcap(addon, target, rpmXcap);
+    else checkXcap(addon, target);
     if(!extractFile(archive,'LICENSE-node-screenshots').length) throw Error('Missing XCap license');
     allowed.add('xcap.node'); allowed.add('LICENSE-node-screenshots');
   }

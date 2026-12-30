@@ -442,3 +442,93 @@
 @media (max-height: 650px) {
   .jar-config-dialog .jar-config-source { position: static; }
 }
+
+/* The scope selector shares space with the host summary. Batch progress is
+   outside the scrolling directory, so a status filter cannot hide the result. */
+.jar-batch-strip, .jar-batch-scope, .jar-batch-bar, .jar-batch-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.jar-batch-strip:empty { display: none; }
+.jar-batch-strip .host-progress { margin: 0; max-height: 24dvh; overflow: auto; min-width: 0; }
+.jar-batch-strip .host-progress[open] { flex-basis: 100%; }
+.jar-batch-scope { flex-shrink: 0; margin-inline-end: auto; }
+.jar-batch-scope > label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; min-height: 30px; padding-inline-start: 4px; }
+.jar-batch-scope input, .jar-instance-title input[type=checkbox] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+  cursor: pointer;
+}
+.jar-instance-title input:disabled { cursor: not-allowed; }
+.jar-instance:has([data-batch-pick]:checked) {
+  border-color: color-mix(in srgb,var(--accent) 60%,var(--line));
+  background: color-mix(in srgb,var(--surface) 70%,var(--tint));
+  box-shadow: inset 3px 0 var(--accent);
+}
+.jar-batch-bar {
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--accent);
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.jar-batch-bar > strong { font-size: 13px; }
+.jar-batch-bar > progress { flex: 1 0 100%; min-width: 0; height: 5px; order: 1; accent-color: var(--accent); }
+.jar-batch-end { margin-inline-start: auto; }
+.jar-batch-bar button, .jar-batch-scope .text-button { min-height: 30px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+.jar-batch-bar .text-button, .jar-batch-scope .text-button { color: var(--accent); }
+.jar-batch-bar .run-button { margin-inline-start: 0; }
+.jar-batch-outcome { display: grid; gap: 3px; line-height: 1.5; font-size: 12px; overflow-wrap: anywhere; }
+.jar-batch-outcome span, .jar-batch-rows small, .jar-batch-feedback, .jar-batch-notice, .jar-batch-options small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.jar-center :is(.jar-batch-bar,.jar-batch-rows) [data-phase=starting], .jar-batch-outcome[data-phase=starting] { color: var(--accent); }
+.jar-center :is(.jar-batch-bar,.jar-batch-rows) [data-phase=success], .jar-batch-outcome[data-phase=success] { color: var(--success); }
+.jar-center :is(.jar-batch-bar,.jar-batch-rows) [data-phase=failed], .jar-batch-outcome[data-phase=failed] { color: var(--error); }
+.jar-center :is(.jar-batch-bar,.jar-batch-rows) [data-phase=unknown], .jar-batch-outcome[data-phase=unknown] { color: var(--warning); }
+.jar-center :is(.jar-batch-bar,.jar-batch-rows) [data-phase=skipped], .jar-batch-outcome[data-phase=skipped] { color: var(--muted); }
+.jar-batch-rows > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.jar-batch-rows > div > div { flex: 1 1 140px; min-width: 0; }
+.jar-batch-rows > div > small { flex-basis: 100%; }
+.jar-batch-dialog .pc-modal-body > p { margin-block: 6px 10px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+.jar-batch-dialog .pc-actions { flex-wrap: wrap; gap: 4px 8px; }
+.jar-batch-dialog .pc-actions .analysis-pagination { padding: 0; margin: 0 auto 0 0; }
+.jar-batch-options { display: grid; gap: 8px; }
+.jar-batch-options .jar-batch-option { text-align: start; justify-content: space-between; padding: 12px; background: var(--soft); border-radius: 8px; font-size: 13px; }
+.jar-batch-option b { white-space: nowrap; }
+.jar-batch-options .jar-batch-option:enabled:hover { color: var(--accent); background: var(--tint); }
+@container jar-center (max-width: 746px) {
+  .jar-center > .jar-batch-strip, .jar-batch-scope, .jar-batch-bar { gap: 4px; }
+  .jar-batch-bar { padding: 5px 8px; }
+  .jar-batch-bar button, .jar-batch-scope .text-button { padding-inline: 5px; }
+  .jar-batch-strip .host-progress { font-size: 11px; }
+  .jar-batch-dialog .pc-actions .analysis-pagination { flex-basis: 100%; }
+}
+@container jar-center (max-width: 350px) {
+  .jar-filters .jar-actions .jar-layout-choice { display: none; }
+  .jar-batch-rows > div > div { flex-basis: 105px; }
+}
+@container service (max-width: 310px) {
+  .jar-instance .jar-instance-title:has([data-batch-pick]) { display: grid; grid-template-columns: auto auto minmax(0,1fr); gap: 4px 7px; }
+  .jar-instance .jar-instance-title:has([data-batch-pick]) .jar-status { grid-column: 3; margin: 0; white-space: normal; }
+}

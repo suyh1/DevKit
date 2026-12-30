@@ -1,4 +1,5 @@
 import JarServiceCard from './JarServiceCard';
+import { useJarBatchStart } from './JarBatchStart';
 import { heapLimitMB, runtimeLabels, serviceStates, serviceStats, serviceTime } from './jar-presentation';
 import { TextArea, TextInput } from './TextControl';
 import type { ServiceDraft } from './detection';
@@ -419,6 +420,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
     action();
   }
   async function command(item: JarInstance, command: JarCommand) {
+    if (batch.locked(item.id)) { setError('此服务正在批量启动或等待核对，请先查看批次明细。'); return; }
     const group = targetGroup(state?.groups, item.hostId);
     const host = group?.name || (remoteAccess() ? '共享主机' : '本机');
     const windows = (group?.platform ?? state?.platform) === 'win32';
@@ -470,6 +472,10 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
   const pages = Math.max(1, Math.ceil(grouped.length / servicesPerPage));
   const page = Math.min(requestedPage, pages - 1);
   const pageGroups = groupInstances(grouped.slice(page * servicesPerPage, (page + 1) * servicesPerPage), state?.groups);
+  const batch = useJarBatchStart({
+    state, active, busy, control, readLogs, canControl, filtered: grouped, statuses: statusById,
+    page: pageGroups.flatMap(group => group.items), output: openViewer, refresh: hosts.poll, performance: performanceMode,
+  });
   const viewer = state?.instances.find(item => item.id === viewerId);
   const handledLink = useRef('');
   useLayoutEffect(() => {
@@ -522,7 +528,8 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
   }
 
   function openViewer(id: string) {
-    viewerTrigger.current = workspace.current?.querySelector<HTMLButtonElement>(`[data-service-output="${CSS.escape(id)}"]`) ?? null;
+    viewerTrigger.current = document.activeElement instanceof HTMLButtonElement && document.activeElement.closest('.jar-batch-dialog')
+      ? document.activeElement : workspace.current?.querySelector<HTMLButtonElement>(`[data-service-output="${CSS.escape(id)}"]`) ?? null;
     setViewerId(id);
   }
   function closeViewer() {
@@ -593,7 +600,11 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
     {!available && <p className="jar-warning">请在桌面端或已授权的共享网页使用服务管理。</p>}
     {error && <p className="jar-error" role="alert">{error}</p>}{notice && <p className="jar-notice" role="status">{notice}</p>}
     {monitorError && <p className="jar-warning" role="alert">状态刷新失败，以下显示上次结果：{monitorError}</p>}
-    <HostProgress label="服务管理" groups={state?.groups} retry={id => void hosts.retry(id)} />
+    <div className="jar-batch-strip">
+      {batch.controls}
+      <HostProgress label="服务管理" groups={state?.groups} retry={id => void hosts.retry(id)} />
+    </div>
+    {batch.toolbar}
     {hostLink && state && !hostOptions.some(host => host.id === hostLink) && <p className="pc-notice" role="status">{missingResourceLink('主机')}</p>}
     {linkStatus === 'missing' && <p className="pc-notice" role="status">{missingResourceLink('应用服务')}</p>}
     {linkStatus === 'failed' && <p className="pc-notice" role="status">无法读取链接中的应用服务，请重试连接目标主机。</p>}
@@ -622,7 +633,8 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
           <small>{hostAccessLabel(group)}</small>
         </div>}
         {!folded.has(group.id) && <div className="jar-services">{group.items.map(item => {
-      const write = canEdit(item), control = canControl(item);
+      const unlocked = !batch.locked(item.id);
+      const write = canEdit(item) && unlocked, control = canControl(item) && unlocked;
       const status = statusById.get(item.id), running = status?.state === 'running', stopped = status && ['stopped', 'exited'].includes(status.state), supervised = status?.supervision?.active;
       const heap = write ? heapLimitMB(item) : undefined;
       const hostName = targetGroup(state?.groups, item.hostId)?.name || (remoteAccess() ? '共享主机' : '本机');
@@ -636,6 +648,7 @@ export default function JarCenter({ active, seed, consumeSeed }: { active: boole
           <button className="text-button jar-danger" disabled={busy || !write || !stopped || supervised} onClick={() => void (async () => { if (await confirmService({ title: `移除 ${item.name}？`, detail: <><strong>{hostName} · {item.name}</strong><p>只移除列表记录，服务文件、日志与运行文件均会保留。</p><p>移除前需关闭系统自启。</p></>, confirm: '移除记录' })) await task(async () => { await jarRequest<JarState>('remove', { id: item.id, revision: targetGroup(state?.groups, item.hostId)?.revision ?? state?.revision }); if (viewerId === item.id) setViewerId(''); await refresh(); }); })()}><Trash2 size={14} />移除</button>
       </>;
       return <JarServiceCard key={item.id} linked={linked === item.id} cardRef={linked === item.id ? linkedRow : undefined}
+        selection={batch.selection(item)} outcome={batch.outcome(item.id)}
         item={item} status={status} active={!busy} host={hostName}
         canStop={canStop} canStart={!busy && control && !!stopped && !status?.fileMissing}
         command={action => void command(item, action)} output={readLogs ? () => openViewer(item.id) : undefined}>

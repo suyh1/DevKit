@@ -106,9 +106,9 @@
     "projects": "Group project endpoints by environment and link related services",
     "file-shares": "Publish read-only folders for browser downloads",
     "transfer": "Transfer files over a LAN using host storage or a direct connection and retry files individually",
-    "nginx": "Review the impact, validate, back up and apply Nginx configuration changes",
-    "jar": "Run applications and scripts and inspect service health",
-    "lan-hosts": "Open remote terminals, file transfers and desktop sessions",
+    "nginx": "Review the impact, validate, back up and apply Nginx configuration changes, deploy static dist assets and roll back",
+    "jar": "Start selected applications and scripts in batches and inspect service health",
+    "lan-hosts": "Pin and reorder hosts, switch between terminal, file transfer and desktop sessions",
     "net-diag": "Switch hosts files and identify processes listening on a port"
   }
 }

@@ -11,10 +11,12 @@ import HostEditor from './LanHostEditor';
 import { empty, titles, useSessionProfiles } from './lan-session-profiles';
 import LanHostMenu, { type HostMenuPosition } from './LanHostMenu';
 import { TextInput } from './TextControl';
-import { navigateTabList } from './tab-navigation';
+import { DirectorySplitter, HostGrip, SessionRows, treeKeys, useDirectorySettings } from './HostSessionTree';
+import { afterSessionClose, connectionLabels, directorySection, inverseHostMove, sessionName, sessionToResume, summaryState,
+  type ConnectionState, type HostMove, type SessionEntry } from './host-tree';
 import Skeleton from './Skeleton';
 import { Fragment, useCallback, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Cable, Ellipsis, Maximize, Minimize, Check, Monitor, Pencil, Pin, Plus, Power, Radar, Search, Server, Terminal, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, LocateFixed, PanelLeftClose, PanelLeftOpen, RefreshCw, Cable, Ellipsis, Maximize, Check, Monitor, Pencil, Pin, Plus, Power, Radar, Search, Server, Terminal, Trash2, Upload, X } from 'lucide-react';
 import { Modal, ModalCancel } from './project-components';
 import { useConfirmation } from './Confirmation';
 import LanHostImport from './LanHostImport';
@@ -49,7 +51,9 @@ export function fileSessionLabel(name: string, fields: SessionField[] = [], opti
 
 type DisplayTabProps = {
   id: string; name: string; endpoint: string; portal: boolean; fullscreen: boolean;
-  summaryTarget: HTMLDivElement | null; onHostsChanged: (hosts: LanHost[]) => void };
+  summaryTarget: HTMLDivElement | null; onHostsChanged: (hosts: LanHost[]) => void;
+  onConnectionState?: (state: ConnectionState) => void;
+};
 type RemoteDesktopProps = { host: LanHost; close: () => void; direct: () => void };
 const SftpSession = lazy(() => import('./SftpSession'));
 const SshTerminal = lazy(() => import('./SshTerminal'));
@@ -62,8 +66,17 @@ function workbenchLink(address: string) {
     return !loopback.test(url.hostname) || loopback.test(location.hostname) ? url.origin : undefined;
   } catch { return undefined; }
 }
-type Tab = { id: number; host: LanHost; provider: string; connected?:boolean };
 let nextTab = 1;
+
+// Confirmation resolves before the dialog's exit animation finishes. Until
+// its native close event, the tree is inert and focus() is silently ignored.
+function focusAfterCommit(focus: () => void) {
+  requestAnimationFrame(() => {
+    const closing = document.querySelector<HTMLDialogElement>('.motion-presence[data-state=closing] > .confirm-dialog[open]');
+    if (closing) closing.addEventListener('close', focus, { once: true });
+    else focus();
+  });
+}
 
 export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft, consumeDraft, portal = false }: { onNotice?: Notify; initialDraft?: Partial<HostDraft>; consumeDraft?: () => void; active: boolean; onOpenMonitor: (id: string) => void; portal?: boolean }) {
   const services = remoteAccess()?.services;
@@ -125,24 +138,43 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   }
   useEffect(() => { if (!active) setToast(null); }, [active]);
   const [browsing, setBrowsing] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  const layout = useDirectorySettings();
+  const center = useRef<HTMLElement>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const recent = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const element = center.current;
+    if (!element || !active) return;
+    const measure = () => { if (element.clientWidth) setNarrow(element.clientWidth < 746); };
+    const observer = new ResizeObserver(measure);
+    measure(); observer.observe(element);
+    return () => observer.disconnect();
+  }, [active]);
+  function expandHost(id: string) {
+    setCollapsed(prev => { if (!prev.has(id)) return prev; const next = new Set(prev); next.delete(id); return next; });
+  }
   const [focusedHost, setFocusedHost] = useState('');
   const [menu, setMenu] = useState<HostMenuPosition | null>(null);
   useEffect(() => { if (!active) setMenu(null); }, [active]);
   const linked = useWorkspaceResource('lan-hosts'), linkedRow = useRef<HTMLLIElement>(null);
   const linkedExists = hosts.some(host => host.id === linked);
   useEffect(() => {
-    if (active && linked && linkedExists) { setLastImport(undefined); setQuery(''); setFilterGroup(''); setFilterMode(''); setExpanded(false); setBrowsing(true); setFocusedHost(linked); setMenu({ id: linked }); }
+    if (active && linked && linkedExists) { setLastImport(undefined); setQuery(''); setFilterGroup(''); setFilterMode(''); if (!narrow) layout.update({ collapsed: false }); setBrowsing(true); setFocusedHost(linked); setMenu({ id: linked }); }
   }, [active, linked, linkedExists]);
   useEffect(() => { if (active && linked && focusedHost === linked) linkedRow.current?.scrollIntoView({ block: 'nearest' }); }, [active, linked, focusedHost, query]);
   const connections = useRef<HTMLElement>(null), terminalArea = useRef<HTMLElement>(null);
   const openingTerminal = useRef<{ tab: number; origin: Element | null } | null>(null);
   function focusSession() {
-    requestAnimationFrame(() => {
-      terminalArea.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus();
+    focusAfterCommit(() => {
+      if (document.querySelector('dialog[open]')) return;
+      const panel = terminalArea.current?.querySelector<HTMLElement>('[data-session-panel]:not([hidden])');
+      const view = panel?.querySelector<HTMLElement>('.xterm-helper-textarea:not([hidden] *),[data-session-focus]:not([hidden]) canvas');
+      (view || panel)?.focus({ preventScroll: true });
     });
   }
   function focusHost(id: string) {
-    requestAnimationFrame(() => {
+    focusAfterCommit(() => {
       const target = connections.current?.querySelector<HTMLElement>(`[data-host-id="${CSS.escape(id)}"] .lan-connection-select`)
         ?? connections.current?.querySelector<HTMLInputElement>('.lan-search input');
       const split = target?.closest<HTMLElement>('.lan-layout');
@@ -160,16 +192,25 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
       });
     });
   }
-  const [sessions, setTabs] = useState<Tab[]>([]), [selectedId, setSelected] = useState<number>();
-  const sessionState=useCallback((id:number,connected:boolean)=>{
-    setTabs(rows=>rows.some(item=>item.id===id && item.connected!==connected)
-      ? rows.map(item=>item.id===id?{...item,connected}:item):rows);
+  const [sessions, setTabs] = useState<SessionEntry[]>([]), [selectedId, setSelected] = useState<number>();
+  const sessionState=useCallback((id:number,state:ConnectionState)=>{
+    setTabs(rows=>rows.some(item=>item.id===id && item.state!==state)
+      ? rows.map(item=>item.id===id?{...item,state}:item):rows);
   },[]);
   const tabs = sessions.filter(tab => available && protocols[tab.host.mode] === tab.provider &&
-    canConnect(tab.host.mode) && (!portal || inventoryIndex.get(tab.host.id)?.mode === tab.host.mode &&
-      (!isDisplay(tab.host.mode) || inventoryIndex.get(tab.host.id)?.canDisplay)));
+    canConnect(tab.host.mode) && inventoryIndex.get(tab.host.id)?.mode === tab.host.mode &&
+      (!portal || !isDisplay(tab.host.mode) || inventoryIndex.get(tab.host.id)?.canDisplay));
   const selected = tabs.some(tab => tab.id === selectedId) ? selectedId : tabs.at(-1)?.id;
   const currentTab=tabs.find(item=>item.id===selected);
+  const byHost = new Map<string, SessionEntry[]>();
+  for (const entry of tabs) {
+    const rows = byHost.get(entry.host.id) ?? [];
+    rows.push(entry); byHost.set(entry.host.id, rows);
+  }
+  function label(entry: SessionEntry) {
+    const name = sessionName(entry, protocolName[entry.host.mode] || entry.host.mode);
+    return entry.alias && tabs.some(t => t.id !== entry.id && t.alias === entry.alias) ? name + ' #' + entry.id : name;
+  }
   const transferSummaries = useRef(new Map<number, string>());
   const liveTabs = useRef({ tabs, selected });
   useLayoutEffect(() => { liveTabs.current = { tabs, selected }; });
@@ -182,23 +223,25 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     previouslyAllowed.current = filesAllowed;
   }, [filesAllowed, sessions]);
   function selectSession(id:number){
-    setSelected(id);
-    const tab=tabs.find(item=>item.id===id);
-    if(tab)setFocusedHost(tab.host.id);
+    const tab = tabs.find(item => item.id === id);
+    if (!tab) return;
+    recent.current.set(tab.host.id, id);
+    setSelected(id); setFocusedHost(tab.host.id); setBrowsing(false);
+    expandHost(tab.host.id); focusSession();
   }
   // The terminal chunk may still be loading. Give its panel the initial
-  // focus, so the terminal can take it on mount without mistaking a session
-  // tab selected by the user for a temporary focus target.
+  // focus, so the terminal can take it on mount without mistaking a directory
+  // row selected by the user for a temporary focus target.
   useLayoutEffect(() => {
     const opening = openingTerminal.current;
     if (!opening) return;
     openingTerminal.current = null;
-    if (opening.tab !== selected || !active || browsing) return;
+    if (opening.tab !== selected || !active || browsing && narrow) return;
     const transferFocus = () => {
       const current = document.activeElement;
       if (current && current !== document.body && current !== opening.origin) return;
       if (current?.closest('dialog, .lan-session-dock, .lan-search')) return;
-      const panel = terminalArea.current?.querySelector<HTMLElement>('[role=tabpanel]:not([hidden])');
+      const panel = terminalArea.current?.querySelector<HTMLElement>('[data-session-panel]:not([hidden])');
       (panel?.querySelector<HTMLElement>('.xterm-helper-textarea') ?? panel)?.focus({ preventScroll: true });
     };
     // A fast fingerprint check can finish while the native modal is still
@@ -295,16 +338,23 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   const restoring = useRef(false);
   const [summaryTarget, setSummaryTarget] = useState<HTMLDivElement | null>(null);
   const [toolTarget, setToolTarget] = useState<HTMLDivElement | null>(null);
-  const [expanded, setExpanded] = useState(false), [fullscreen, setFullscreen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const drawer = (fullscreen || narrow) && !!currentTab;
+  const expanded = !drawer && layout.collapsed && !!currentTab;
+  const listVisible = !currentTab || (drawer ? browsing : !expanded);
+  useEffect(() => { if (!active || !drawer) setBrowsing(false); }, [active, drawer]);
   const [sessionFullscreen] = useState(() => new SessionFullscreen());
   useEffect(() => {
-    const update = () => setFullscreen(!!document.fullscreenElement && document.fullscreenElement === terminalArea.current);
+    const update = () => {
+      setFullscreen(!!document.fullscreenElement && document.fullscreenElement === terminalArea.current);
+      setBrowsing(false);
+    };
     document.addEventListener('fullscreenchange', update);
     return () => document.removeEventListener('fullscreenchange', update);
   }, []);
   useEffect(() => {
     if (expanded || fullscreen || restoring.current) {
-      terminalArea.current?.querySelector<HTMLElement>('[role=tabpanel]:not([hidden]) :is(.xterm-helper-textarea, [data-session-focus]:not([hidden]) canvas)')?.focus({ preventScroll: true });
+      terminalArea.current?.querySelector<HTMLElement>('[data-session-panel]:not([hidden]) :is(.xterm-helper-textarea, [data-session-focus]:not([hidden]) canvas)')?.focus({ preventScroll: true });
     }
     restoring.current = fullscreen;
   }, [expanded, fullscreen]);
@@ -317,7 +367,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
   }
   async function returnToList(id?: string) {
     if (document.fullscreenElement && !await exitSessionFullscreen()) return;
-    setExpanded(false); setBrowsing(true);
+    setBrowsing(false);
     if (id) focusHost(id);
   }
   // Retire sessions when their provider leaves. Re-registering a protocol must
@@ -332,33 +382,48 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     if (displayHost && (!RemoteDesktop || !available || !dialogProfile || !canConnect(dialogProfile.slot) || portal && !inventory.some(h => h.id === displayHost.id && h.canDisplay))) setDisplayHost(undefined);
   }, [sessions, tabs.length, protocols, selected, displayHost, RemoteDesktop]);
   async function closeTab(id: number) {
-    const host = tabs.find(tab => tab.id === id)?.host;
-    if (!host) return;
+    const entry = tabs.find(tab => tab.id === id);
+    if (!entry) return;
+    const host = entry.host;
     const summary = transferSummaries.current.get(id);
-    if (summary && !(await confirm({
-      title: `关闭 ${host.name} 的会话？`,
+    if ((summary || !['failed', 'disconnected'].includes(entry.state)) && !(await confirm({
+      title: `关闭 ${host.name} · ${label(entry)}？`,
       context: endpoint(host),
-      detail: `${summary}。关闭会中止当前传输并移除本会话队列，已写入的文件会保留。`,
+      detail: summary ? `${summary}。关闭会中止当前传输并移除本会话队列，已写入的文件会保留。`
+        : '仅断开此会话，其他会话将继续运行。',
       cancel: '保留会话',
-      confirm: '取消传输并关闭',
+      confirm: summary ? '取消传输并关闭' : '关闭会话',
     }))) return;
+    if (!summary && transferSummaries.current.has(id)) return void closeTab(id);
     const live = liveTabs.current;
     if (!live.tabs.some(tab => tab.id === id)) return;
     const remaining = live.tabs.filter(tab => tab.id !== id);
     setTabs(items => items.filter(tab => tab.id !== id));
     if (live.selected === id) {
-      const next=remaining.at(-1);
+      const next=afterSessionClose(remaining, host.id);
       setSelected(next?.id);
-      if(next)setFocusedHost(next.host.id);
+      if(next) {
+        recent.current.set(next.host.id, next.id); expandHost(next.host.id); setFocusedHost(next.host.id);
+      }
     }
-    if (remaining.length && !fullscreen) focusSession();
-    else if (!remaining.length) returnToList(host.id);
+    if (!remaining.length) void returnToList(host.id);
+    else if (listVisible) {
+      const target = live.selected === id ? afterSessionClose(remaining, host.id) : remaining.find(t => t.id === live.selected);
+      focusAfterCommit(() => {
+        const button = connections.current?.querySelector<HTMLElement>(`[data-session-id="${target?.id}"]`);
+        if (button) button.focus(); else focusHost(host.id);
+      });
+    } else if (live.selected === id) focusSession();
   }
   function openTab(host: LanHost, origin = document.activeElement) {
     if (!canConnect(host.mode)) return;
-    setBrowsing(false); setFocusedHost(host.id); setMenu(null);
+    if (!isDisplay(host.mode) && tabs.filter(t => !isDisplay(t.host.mode) && (t.state === 'connected' || t.state === 'connecting')).length >= 16) {
+      setNotice('最多同时打开 16 个终端，请先关闭其他会话。', 'info'); return;
+    }
+    setBrowsing(false); setFocusedHost(host.id); setMenu(null); expandHost(host.id);
     const id = nextTab++;
-    setTabs(items => [...items, { id, host, provider: protocols[host.mode] }]); setSelected(id);
+    recent.current.set(host.id, id);
+    setTabs(items => [...items, { id, host, provider: protocols[host.mode], state: isDisplay(host.mode) ? 'open' : 'connecting' }]); setSelected(id);
     openingTerminal.current = terminalMode(host.mode) ? { tab: id, origin } : null;
     if (!openingTerminal.current) focusSession();
   }
@@ -424,16 +489,45 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     }
     setFocusedHost(saved.id);
     if(connect)await connectProfile(saved);
-    else {setExpanded(false);if(innerWidth<1300)setBrowsing(true);focusHost(saved.id);}
+    else { if (!drawer) layout.update({ collapsed: false }); setBrowsing(true); focusHost(saved.id); }
     if(!connect)setNotice('连接已保存。');
   }
   const showSessions = tabs.length > 0;
-  const directoryOnly = !showSessions || browsing;
   const firstUse = loaded && !hosts.length && !inventoryError;
   const groupChoices=useMemo(()=>[...new Set(hosts.map(item=>item.group).filter((v):v is string=>!!v))].sort((a,b)=>a.localeCompare(b)),[hosts]);
-  const grouped = useMemo(() => groupLanHosts(lastImport?.only ? hosts.filter(item => lastImport.ids.includes(item.id)) : hosts.filter(item=>(!filterGroup||item.group===filterGroup)&&(!filterMode||item.mode===filterMode)), lastImport?.only ? '' : query, host => protocolName[host.mode] + ' ' + endpoint(host)),
-    [hosts, query, protocolName, profiles,filterGroup,filterMode,lastImport]);
-  const activeSessions=new Map(tabs.filter(item=>item.connected).map(item=>[item.host.id,item]));
+  const grouped = groupLanHosts(lastImport?.only ? hosts.filter(item => lastImport.ids.includes(item.id))
+    : hosts.filter(item => (!filterGroup || item.group === filterGroup) && (!filterMode || item.mode === filterMode)),
+    lastImport?.only ? '' : query,
+    host => [protocolName[host.mode], endpoint(host), ...(byHost.get(host.id) ?? []).map(s => label(s) + ' #' + s.id)].join(' '));
+  const filtered = !!(query.trim() || filterGroup || filterMode || lastImport?.only);
+  function moveHost(request: HostMove, undoing = false) {
+    if (busy || !allowed('edit')) return;
+    const order = groupLanHosts(hosts, '', endpoint).flatMap(([, entries]) => entries);
+    void task(async () => {
+      try {
+        const result = await lanRequest<LanHost[]>('move-host', request);
+        const updated = result.map(h => portal ? { ...empty, ...h } : h);
+        setHosts(updated);
+        const moved = updated.find(h => h.id === request.id);
+        if (!moved?.layoutRevision) { await load(); return; }
+        const reverse = inverseHostMove(order, request, moved.layoutRevision);
+        const visible = updated.filter(h => modes.includes(h.mode) && directorySection(h) === directorySection(moved));
+        const position = groupLanHosts(visible, '', endpoint)[0]?.[1].findIndex(h => h.id === request.id) ?? -1;
+        setToast({ kind: 'success', id: ++nextNotice.current,
+          message: undoing ? '已撤销主机顺序调整。' : `${moved.name} 已移至${moved.pinned ? '置顶区' : moved.group || '未分组'}第 ${position + 1} 位。`,
+          undo: reverse && !undoing ? () => moveHost(reverse, true) : undefined });
+        focusHost(request.id);
+      } catch (error) {
+        try { await load(); } catch { setInventoryError('暂时无法确认主机顺序，请重新加载。'); }
+        throw error;
+      }
+    });
+  }
+  function locateSession() {
+    if (!currentTab) return;
+    clearFilters(); expandHost(currentTab.host.id); setFocusedHost(currentTab.host.id);
+    requestAnimationFrame(() => connections.current?.querySelector<HTMLElement>(`[data-session-id="${currentTab.id}"]`)?.focus());
+  }
   function clearFilters(){setLastImport(undefined);setQuery('');setFilterGroup('');setFilterMode('');connections.current?.querySelector<HTMLInputElement>('.lan-search input')?.focus()}
   const statusByHost = useMemo(() => new Map(statuses.map(item => [item.hostId, item])), [statuses]);
   const refreshButton = useRef<HTMLButtonElement>(null);
@@ -458,27 +552,32 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
     {allowed('edit') && <button className="run-button" disabled={busy || !loaded} onClick={()=>{setError('');setSeed(undefined);setEditing('new')}}><Plus size={16}/>添加主机</button>}
     {portal && !hosts.length && !inventoryError && <button className="secondary-button" ref={refreshButton} disabled={busy} onClick={refreshHosts}>刷新</button>}
   </>;
-  return <section className="lan-center lan-workbench" aria-label="远程主机与终端" data-many={hosts.length>5}>
-    <h1 className="sr-only">远程主机与终端</h1>
-    {available && !!hosts.length && <header className="lan-heading">
-      <div className="lan-index">
-        <button aria-pressed={directoryOnly} onClick={()=>returnToList(focusedHost || currentTab?.host.id)}>主机 {hosts.length}</button>
-        <button aria-pressed={!directoryOnly} disabled={!showSessions} onClick={()=>{setBrowsing(false);focusSession()}}>会话 {tabs.length}</button>
-        <select aria-label="主机分组" disabled={lastImport?.only} value={filterGroup} onChange={e=>{setMenu(null);setFilterGroup(e.target.value)}}>
-          <option value="">全部分组</option>
-          {groupChoices.map(group=><option key={group} value={group}>{group}</option>)}
-          {filterGroup&&!groupChoices.includes(filterGroup)&&<option value={filterGroup}>{filterGroup} · 已移除</option>}
-        </select>
-      </div>
-      <div className="lan-heading-actions">{actions}</div>
-    </header>}
-    {!available ? <p className="lan-note">远程主机与终端暂不可用。</p> :
-    !loaded && !inventoryError ? <Skeleton kind="list" label="正在读取主机清单…" /> :
-    <div ref={measureDirectoryRoom} className={`lan-layout${directoryOnly ? ' lan-layout-list' : expanded ? ' lan-layout-expanded' : ' lan-layout-session'}`}>
-      <aside ref={connections} className={`lan-connections${firstUse ? ' lan-first-use' : ''}`} aria-label="保存的主机连接">
-        {showSessions && browsing && <button type="button" className="secondary-button lan-resume" onClick={() => { setBrowsing(false); focusSession(); }}>
-          <Terminal size={15} />返回会话（{tabs.length}）
-        </button>}
+  function showDirectory() {
+    if (drawer) setBrowsing(true);
+    else layout.update({ collapsed: false });
+    requestAnimationFrame(() => connections.current?.querySelector<HTMLInputElement>('.lan-search input')?.focus());
+  }
+  function hideDirectory() {
+    if (drawer) setBrowsing(false);
+    else layout.update({ collapsed: true });
+    focusSession();
+  }
+  const directory = <>
+    {drawer && browsing && <button type="button" className="lan-tree-shade" aria-label="收起主机列表" tabIndex={-1} onClick={hideDirectory} />}
+    <aside ref={connections} hidden={!listVisible} data-overlay={drawer} onKeyDown={event => {
+      if (event.key === 'Escape' && !event.defaultPrevented && drawer && !(event.target as Element).closest('.lan-host-menu,dialog')) {
+        event.preventDefault(); hideDirectory();
+      }
+    }} className={`lan-connections${firstUse ? ' lan-first-use' : ''}`} aria-label="保存的主机连接">
+        {!!hosts.length && <div className="lan-directory-heading">
+          <h2>保存的连接</h2>
+          {showSessions && <>
+            <button type="button" className="icon-button" title="定位活动会话" aria-label="定位活动会话" onClick={locateSession}><LocateFixed size={16} /></button>
+            <button type="button" className="icon-button" title="收起列表" aria-label="收起列表" onClick={hideDirectory}>
+              {drawer ? <X size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+          </>}
+        </div>}
         {!portal && loaded && hosts.length < inventory.length && <p className="lan-note" role="status">
           {inventory.length - hosts.length} 个连接需要启用对应的连接能力。已保存的档案仍保留。
         </p>}
@@ -492,7 +591,7 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
         </div>}
         {!!hosts.length && !lastImport?.only && <>
           <div className="lan-filter-row">
-            <label className="lan-search"><Search size={16} /><TextInput embedded aria-label="搜索主机" disabled={lastImport?.only} placeholder="主机名或地址" title="按名称、协议、地址或标签搜索" value={query} onChange={event=>{setMenu(null);setQuery(event.target.value)}}/></label>
+            <label className="lan-search"><Search size={16} /><TextInput embedded aria-label="搜索主机" disabled={lastImport?.only} placeholder="主机、地址或会话" title="按名称、协议、地址、标签、分组或会话编号搜索" value={query} onChange={event=>{setMenu(null);setQuery(event.target.value)}}/></label>
             <select aria-label="协议筛选" disabled={lastImport?.only} value={filterMode} onChange={e=>{setMenu(null);setFilterMode(e.target.value)}}>
               <option value="">协议</option>
               {modes.map(id=><option key={id} value={id}>{protocolName[id]}</option>)}
@@ -514,54 +613,69 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
         {!!hosts.length && !grouped.length && <p className="lan-note" role="status">没有匹配的主机。<button className="text-button" onClick={() => {
           clearFilters();
         }}>清空筛选</button></p>}
-        <ul className="lan-host-list">{grouped.map(([key, entries]) => <Fragment key={key}>
-          {key !== 'group:' || grouped.length > 1 ? <li className="lan-group-label">{key === 'pinned' ? '置顶' : entries[0].group || '未分组'}</li> : null}
-          {entries.map(host => {
+        <ul className="lan-host-list" onKeyDown={treeKeys}>{grouped.map(([key, entries]) => <Fragment key={key}>
+          {key !== 'group:' || grouped.length > 1 ? <li className="lan-group-label">{key === 'pinned' ? <><Pin size={13} />置顶</> : entries[0].group || '未分组'} <span>{entries.length}</span></li> : null}
+          {entries.map((host, index) => {
             const status = statusByHost.get(host.id);
             const Icon = protocolIcon[host.mode] ?? Cable;
             const sshProfile = host.mode === 'ssh' || host.mode === 'sftp';
             const open = active && menu?.id === host.id;
             const blocked = connectionBlock(host);
-            const connected=activeSessions.get(host.id);
+            const own = byHost.get(host.id) || [];
+            const connected = sessionToResume(own, recent.current.get(host.id));
+            const state = summaryState(own);
+            const opened = !collapsed.has(host.id) || !!query.trim();
+            const sortable = allowed('edit') && !!host.layoutRevision;
             const start = () => void task(() => connectProfile(host));
             const launch = () => {
               if (busy) return;
               if (!connected) return start();
               selectSession(connected.id);
-              setBrowsing(false);
-              focusSession();
             };
             const protocol=profiles[host.mode]?.kind==='files'?fileSessionLabel(protocolName[host.mode],profiles[host.mode].fields,host.options):protocolName[host.mode];
             const platform=sshProfile && (!portal||allowed('edit'))?({linux:'Linux',win32:'Windows',darwin:'macOS'}[host.platform]):null;
             const showMenu = (x?: number, y?: number) => { setFocusedHost(host.id); setMenu({ id: host.id, x, y }); };
             const launchLabel = host.mode === 'ssh' ? '打开终端' : host.mode === 'share' ? '打开工作台'
               : profiles[host.mode]?.launch ? profiles[host.mode].detail : '打开 ' + protocolName[host.mode];
-            return <li key={host.id} data-current={focusedHost===host.id} data-host-id={host.id} ref={host.id === linked ? linkedRow : undefined}
+            return <li key={host.id} data-current={focusedHost===host.id} data-host-id={host.id} data-section={key} ref={host.id === linked ? linkedRow : undefined}
               onContextMenu={event => {
                 if ((event.target as Element).closest('.lan-host-menu')) return;
                 event.preventDefault();
                 if (event.clientX || event.clientY) showMenu(event.clientX, event.clientY); else showMenu();
               }}>
-          <header data-selected={focusedHost === host.id}><button type="button" className="lan-connection-select"
-            aria-current={focusedHost === host.id || undefined} title={connected ? '双击或按回车返回已连接的会话' : blocked || '选择主机或双击连接，更多操作在行末菜单'}
+          <header data-selected={focusedHost === host.id}>
+          {sortable && <HostGrip host={host} disabled={filtered || busy || !active || !listVisible} entries={entries} move={moveHost}
+            blocked={message => setNotice(message, 'info')} />}
+          {own.length ? <button type="button" className="lan-child-toggle" aria-expanded={opened}
+            aria-label={(opened ? '收起会话 · ' : '展开会话 · ') + host.name}
+            onClick={() => {
+              if (query.trim()) setQuery('');
+              setCollapsed(prev => {
+                const next = new Set(prev);
+                if (opened) next.add(host.id); else next.delete(host.id);
+                return next;
+              });
+            }}>{opened ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button>
+            : <span className="lan-child-toggle" aria-hidden="true"><Icon size={14} /></span>}
+          <button type="button" className="lan-connection-select"
+            aria-current={focusedHost === host.id || undefined} title={connected ? '双击或按回车返回已有会话' : blocked || '选择主机或双击连接，更多操作在行末菜单'}
             onClick={event => { setFocusedHost(host.id); if (event.detail === 0) launch(); }}
             onDoubleClick={launch}
             onKeyDown={event => {
               if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') { event.preventDefault(); showMenu(); }
               if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
             }}>
-            <span className="lan-protocol-glyph" aria-hidden="true"><Icon size={16} /></span>
             <span className="lan-row-text">
               <span className="lan-row-title"><strong title={host.name}>{host.name}</strong>{host.pinned&&<Pin size={13}/>}</span>
-              <small title={endpoint(host)}>{endpoint(host)}</small>
-              <span className="lan-protocol-label" title={protocol}>{protocol}{platform?' · '+platform:''}{sshProfile && !host.fingerprint && allowed('diagnose')?' · 待验证':''}</span>
+              <small title={endpoint(host) + ' · ' + protocol + (platform ? ' · ' + platform : '')}>{host.address} · {protocol}
+                {sshProfile && !host.fingerprint && allowed('diagnose') && <span className="lan-trust-caption"> · 待验证</span>}</small>
             </span>
           </button>
-          <button type="button" className="text-button lan-connect-selected" data-connected={!!connected}
+          <button type="button" className="text-button lan-connect-selected" data-state={state}
             aria-label={connected?`返回会话 · ${host.name}`:`${launchLabel} · ${host.name}`}
             disabled={busy || !!blocked} title={blocked || (connected?'切换至当前主机会话':launchLabel)}
             onClick={launch}>
-              {connected?'● 已连接':'连接 ›'}</button>
+              <i className="lan-state-dot" aria-hidden="true" />{connected ? connectionLabels[state] : host.mode === 'share' ? '打开' : '未连接'}</button>
           <button type="button" className="icon-button lan-host-more" aria-label={`管理 ${host.name}`} aria-haspopup="menu" aria-expanded={open}
             onClick={() => open ? setMenu(null) : showMenu()}><Ellipsis size={16} /></button>
           </header>
@@ -575,10 +689,23 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
           </div>
           <div className="lan-menu-actions">
             <button role="menuitem" type="button" disabled={busy || !!blocked} title={blocked || undefined} onClick={start}><Icon size={14} />{connected ? '新建另一会话' : launchLabel}</button>
-            {allowed('edit') && <div className="lan-profile-actions"><button role="menuitem" className="text-button" disabled={busy} aria-label={`${host.pinned ? '取消置顶' : '置顶'} ${host.name}`} aria-pressed={!!host.pinned} onClick={() => void task(async () => {
-              setHosts(await lanRequest<LanHost[]>('save', { ...host, pinned: !host.pinned }));
-              focusHost(host.id);
-            })}><Pin size={14} />{host.pinned ? '取消置顶' : '置顶'}</button>
+            {allowed('edit') && sortable && <p className="lan-note">置顶和排序将更新共享主机顺序。{filtered && '请先清空筛选再排序。'}</p>}
+            {allowed('edit') && <div className="lan-profile-actions">
+            <button role="menuitem" className="text-button" disabled={busy}
+              aria-label={`${host.pinned ? '取消置顶' : '置顶'} ${host.name}`} aria-pressed={!!host.pinned}
+              onClick={() => {
+                if (host.layoutRevision) moveHost({ id: host.id, layoutRevision: host.layoutRevision, pinned: !host.pinned });
+                else void task(async () => {
+                  setHosts(await lanRequest<LanHost[]>('save', { ...host, pinned: !host.pinned }));
+                  focusHost(host.id);
+                });
+              }}><Pin size={14} />{host.pinned ? '取消置顶' : '置顶'}</button>
+            {sortable && [false, true].map(after => {
+              const anchor = entries[index + (after ? 1 : -1)];
+              return <button role="menuitem" type="button" className="text-button" key={String(after)} disabled={busy || filtered || !anchor}
+                onClick={() => moveHost({ id: host.id, anchor: anchor.id, after, layoutRevision: host.layoutRevision! })}>
+                {after ? <ArrowDown size={14} /> : <ArrowUp size={14} />}{after ? '下移' : '上移'}</button>;
+            })}
             <button role="menuitem" className="text-button" disabled={busy} aria-label={`编辑 ${host.name}`} onClick={() => { setError(''); setEditing(host); }}><Pencil size={14} />编辑连接</button></div>}
             {(['jar', 'nginx'] as const).filter(module => host.modules[module] || portal && !allowed('edit') && (host.mode === 'ssh' || host.mode === 'share')).map(module =>
               <button role="menuitem" type="button" className="text-button" key={module} disabled={busy} onClick={() => viewInstances(module, host)}>{module === 'jar' ? '查看应用服务' : '查看 Nginx 实例'}</button>)}
@@ -620,45 +747,65 @@ export default function LanHosts({ active, onOpenMonitor, onNotice, initialDraft
           </LanHostMenu>}
           {status && <p className="lan-monitor-status"><span className={`monitor-status ${status.state}`}>{lanMonitorLabels[status.state]}</span>{status.checkedAt && <small>最近检测 {new Date(status.checkedAt).toLocaleString()}{status.elapsed === undefined ? '' : ` · ${status.elapsed} ms`}</small>}</p>}
 
+          {opened && !!own.length && <SessionRows sessions={own} selected={selected} active={active} label={label}
+            select={selectSession} close={id => void closeTab(id)}
+            rename={(id, alias) => {
+              setTabs(rows => rows.map(entry => entry.id === id ? { ...entry, alias } : entry));
+              if (query.trim()) setQuery('');
+              setNotice('已更新会话名称。');
+            }} />}
         </li>; })}</Fragment>)}</ul>
-      </aside>
-      {showSessions && <section ref={terminalArea} className="lan-terminal-area" hidden={browsing} aria-label="远程会话">
-        <SessionDock full={fullscreen}>
-          {fullscreen ? <FullscreenSessions entries={tabs.map(({ id, host }) => ({
-            id, name: host.name, protocol: protocolName[host.mode], address: endpoint(host),
-          }))} selected={selected} select={selectSession} close={closeTab} tools={setToolTarget} summary={setSummaryTarget}
-            back={() => returnToList(tabs.find(tab => tab.id === selected)?.host.id)} exit={() => void exitSessionFullscreen()} /> : <>
-            <div className="lan-session-controls">
-              <button className="text-button" onClick={() => returnToList(tabs.find(item => item.id === selected)?.host.id)}>返回主机列表</button>
-              <button className="text-button" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize size={14} /> : <Maximize size={14} />}{expanded ? '还原布局' : '展开工作区'}</button>
-              {document.fullscreenEnabled && <button className="secondary-button" onClick={() => {
-                if (terminalArea.current) void sessionFullscreen.enter(terminalArea.current).catch(() => { setExpanded(true); setNotice('已展开工作区。'); });
-              }}>会话全屏</button>}
-            </div>
-            <div role="tablist" onKeyDown={navigateTabList} aria-label="远程会话标签" className="lan-terminal-tabs">
-              {tabs.map(tab => <div key={tab.id} className={selected === tab.id ? 'selected' : ''}>
-                <button type="button" role="tab" aria-selected={selected === tab.id} tabIndex={selected === tab.id ? 0 : -1}
-                  aria-controls={`lan-tab-${tab.id}`} onClick={() => selectSession(tab.id)}>
-                  <strong>{protocolName[tab.host.mode]}</strong><span title={tab.host.name}>{tab.host.name}
-                    {tabs.filter(item => item.host.name === tab.host.name).length > 1 && ' · ' +
-                      (tabs.filter(item => item.host.name === tab.host.name).indexOf(tab) + 1)}</span><small title={endpoint(tab.host)}>{endpoint(tab.host)}</small>
-                  {tab.connected && <span className="lan-connected-text">已连接</span>}
-                </button>
-                <button type="button" className="icon-button" aria-label={`关闭 ${tab.host.name} 的会话`} onClick={() => closeTab(tab.id)}><X size={14} /></button>
-              </div>)}
-            </div>
-          </>}
-        </SessionDock>
-        {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="tabpanel" tabIndex={-1} aria-label={tab.host.name} hidden={selected !== tab.id}>
+    </aside>
+  </>;
+  const navigation = !fullscreen && currentTab && <div className="lan-session-controls">
+    {!listVisible && <button type="button" className="icon-button" title="主机与会话" aria-label="主机与会话" onClick={showDirectory}><PanelLeftOpen size={16} /></button>}
+    <span title={currentTab.host.name + ' · ' + label(currentTab)}>{label(currentTab)}</span>
+    {document.fullscreenEnabled && <button type="button" className="icon-button" aria-label="会话全屏" title="会话全屏" onClick={() => {
+      if (terminalArea.current) void sessionFullscreen.enter(terminalArea.current).catch(() => {
+        layout.update({ collapsed: true }); setNotice('无法进入全屏，已展开工作区。', 'info');
+      });
+    }}><Maximize size={15} /></button>}
+  </div>;
+  return <section ref={center} className="lan-center lan-workbench" aria-label="远程主机与终端" data-many={hosts.length>5}>
+    <h1 className="sr-only">远程主机与终端</h1>
+    {available && !!hosts.length && <header className="lan-heading">
+      <div className="lan-index">
+        <strong>主机 {hosts.length}</strong><span aria-hidden="true">/</span><span>会话 {tabs.length}</span>
+        <select aria-label="主机分组" disabled={lastImport?.only} value={filterGroup} onChange={e=>{setMenu(null);setFilterGroup(e.target.value)}}>
+          <option value="">全部分组</option>
+          {groupChoices.map(group=><option key={group} value={group}>{group}</option>)}
+          {filterGroup&&!groupChoices.includes(filterGroup)&&<option value={filterGroup}>{filterGroup} · 已移除</option>}
+        </select>
+      </div>
+      <div className="lan-heading-actions">{actions}</div>
+    </header>}
+    {!available ? <p className="lan-note">远程主机与终端暂不可用。</p> :
+    !loaded && !inventoryError ? <Skeleton kind="list" label="正在读取主机清单…" /> :
+    <div ref={measureDirectoryRoom} className={`lan-layout ${expanded ? 'lan-layout-expanded' : ''} ${showSessions ? 'lan-layout-session' : 'lan-layout-list'}`}
+      data-split={showSessions && listVisible && !drawer} style={{ '--lan-directory-width': layout.width + 'px' } as React.CSSProperties}>
+      {!fullscreen && directory}
+      {showSessions && listVisible && !drawer && <DirectorySplitter width={layout.width} change={width => layout.update({ width })} />}
+      {showSessions && <section ref={terminalArea} className="lan-terminal-area" aria-label="远程会话">
+        {fullscreen && directory}
+        {fullscreen && <SessionDock full>
+          <FullscreenSessions entries={tabs.map(entry => ({
+            id: entry.id, name: entry.host.name + ' · ' + label(entry), protocol: protocolName[entry.host.mode], address: endpoint(entry.host),
+          }))} selected={selected} select={selectSession} tools={setToolTarget} summary={setSummaryTarget}
+            directory={showDirectory} exit={() => void exitSessionFullscreen()} />
+        </SessionDock>}
+        {currentTab && isDisplay(currentTab.host.mode) && navigation}
+        {tabs.map(tab => <div key={tab.id} id={`lan-tab-${tab.id}`} role="region" data-session-panel={tab.id} tabIndex={-1}
+          aria-label={tab.host.name + ' · ' + label(tab)} hidden={selected !== tab.id} inert={selected !== tab.id || (drawer && browsing)}>
           <SessionTransfers.Provider value={{ id: tab.id, summaries: transferSummaries.current }}>
           <SessionToolTarget.Provider value={fullscreen && selected === tab.id ? toolTarget : null}>
             <Suspense fallback={<Skeleton kind="editor" label="正在加载会话…" />}>
               {canConnect(tab.host.mode) && (()=>{ const Panel=displayPanels[tab.host.mode]; return Panel && <Panel id={tab.host.id}
                 name={tab.host.name} endpoint={endpoint(tab.host)} portal={portal} onHostsChanged={setHosts}
+                onConnectionState={state => sessionState(tab.id, state)}
                 fullscreen={fullscreen && selected === tab.id} summaryTarget={selected === tab.id ? summaryTarget : null}/>; })()}
-              {fileMode(tab.host.mode) && allowed('files') && <SftpSession tab={tab.id} sessionState={sessionState} name={tab.host.name} label={fileSessionLabel(protocolName[tab.host.mode], profiles[tab.host.mode]?.fields, tab.host.options)} id={tab.host.id} portal={portal} />}
-              {terminalMode(tab.host.mode) && allowed('terminal') && <SshTerminal tab={tab.id} sessionState={sessionState} endpoint={endpoint(tab.host)} name={tab.host.name}
-                protocol={profiles[tab.host.mode]?.detail} parameters={sessionCaption(profiles[tab.host.mode],tab.host.options)} id={tab.host.id} active={active && !browsing && selected === tab.id} allowFiles={tab.host.mode === 'ssh' && allowed('files')} portal={portal} />}
+              {fileMode(tab.host.mode) && allowed('files') && <SftpSession navigation={selected === tab.id && navigation} tab={tab.id} sessionState={sessionState} name={tab.host.name} label={fileSessionLabel(protocolName[tab.host.mode], profiles[tab.host.mode]?.fields, tab.host.options)} id={tab.host.id} portal={portal} />}
+              {terminalMode(tab.host.mode) && allowed('terminal') && <SshTerminal navigation={selected === tab.id && navigation} tab={tab.id} sessionState={sessionState} endpoint={endpoint(tab.host)} name={tab.host.name}
+                protocol={profiles[tab.host.mode]?.detail} parameters={sessionCaption(profiles[tab.host.mode],tab.host.options)} id={tab.host.id} active={active && !(drawer && browsing) && selected === tab.id} allowFiles={tab.host.mode === 'ssh' && allowed('files')} portal={portal} />}
             </Suspense>
           </SessionToolTarget.Provider>
           </SessionTransfers.Provider>

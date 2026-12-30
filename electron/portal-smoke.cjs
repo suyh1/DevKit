@@ -341,6 +341,12 @@ app
         await wait(`${list}.scrollHeight === ${list}.clientHeight`);
         const rowWidth = () => js(`${list}.firstElementChild.getBoundingClientRect().width`);
         const fullHeightWidth = await rowWidth();
+        assert.ok(await js(`${list}.scrollWidth <= ${list}.clientWidth`), 'No horizontal scrolling in pinned navigation');
+        assert.ok(await js(`!!${list}.querySelector('.portal-pinned-btn[aria-current=page]')`), 'Current pin visible even in a small catalog');
+        await selector('[aria-label="管理固定栏目"]');
+        await wait('!!document.querySelector(".shared-order-dialog[open]")');
+        await button('取消', '.shared-order-dialog button');
+        await wait('!document.querySelector(".shared-order-dialog[open]")');
         window.setContentSize(width, 211);
         await wait(`${list}.clientHeight > 0 && ${list}.scrollHeight > ${list}.clientHeight`);
         assert.equal(await rowWidth(), fullHeightWidth, 'A scrollbar must not narrow the module buttons');
@@ -973,7 +979,7 @@ app
       const inventory = '.lan-host-list';
       const selectHost = async name => {
         if (await js('document.querySelector(".lan-connections")?.checkVisibility() === false')) {
-          await button('返回主机列表', '.lan-session-controls button');
+          await selector('.lan-session-controls [aria-label=主机与会话]');
           await wait('document.querySelector(".lan-connections")?.checkVisibility()');
         }
         await pointer(`[...document.querySelectorAll('.lan-host-more')].find(button => button.getAttribute('aria-label') === ${JSON.stringify('管理 ' + name)})`);
@@ -1042,8 +1048,8 @@ app
       fixture.faults.sshGate = sshGate.promise;
       try {
         await button('新建另一会话', '.lan-host-menu button');
-        await wait('document.querySelectorAll(".lan-terminal-tabs [role=tab]").length === 2');
-        const current = '.lan-terminal-area [role=tabpanel]:not([hidden]) .lan-ssh-session';
+        await wait('document.querySelectorAll(".lan-child-select").length === 2');
+        const current = '.lan-terminal-area [data-session-panel]:not([hidden]) .lan-ssh-session';
         await wait(`document.activeElement === document.querySelector('${current} .xterm-helper-textarea')`);
         const hostAction = 'document.querySelector(".lan-heading-actions button")';
         await wait(hostAction + '?.checkVisibility() && !' + hostAction + '.disabled');
@@ -1057,12 +1063,15 @@ app
         sshGate.resolve();
         fixture.faults.sshGate = null;
       }
-      await js('document.querySelector(".lan-terminal-tabs [aria-selected=true]").focus()');
-      key('Left');
-      await wait('document.activeElement === document.querySelector(".lan-terminal-tabs [role=tab]") && document.activeElement.getAttribute("aria-selected") === "true"');
-      assert.equal(await js('[...document.querySelectorAll(".lan-terminal-tabs [role=tab]")].filter(el => el.tabIndex === 0).length'), 1);
-      await js('document.querySelectorAll(".lan-terminal-tabs .icon-button")[1].click()');
-      await wait('document.querySelectorAll(".lan-terminal-tabs [role=tab]").length === 1');
+      await js('document.querySelector(".lan-child-select[aria-current=true]").focus()');
+      key('Up');
+      await wait('document.activeElement === document.querySelector(".lan-child-select") && !document.activeElement.hasAttribute("aria-current")');
+      await js('document.activeElement.click()');
+      await wait('document.querySelector(".lan-child-select").getAttribute("aria-current") === "true"');
+      assert.equal(await js('document.querySelectorAll(".lan-child-select[aria-current=true]").length'), 1);
+      await js('document.querySelectorAll(".lan-child-close")[1].click()');
+      await selector('.confirm-dialog[open] .confirm-discard');
+      await wait('document.querySelectorAll(".lan-child-select").length === 1');
       await selector('.portal-appearance summary');
       for (const mode of ['light', 'dark']) {
         await selector(`[aria-label="共享页面主题"] button[value="${mode}"]`);
@@ -1075,7 +1084,7 @@ app
       await selectHost('网页 SSH 已编辑');
       await selector('.lan-host-list button[aria-label="移除 网页 SSH 已编辑"]');
       await button('移除连接', 'dialog[open] button');
-      await wait('!document.querySelector(".lan-host-list").textContent.includes("网页 SSH 已编辑") && !document.querySelector(".lan-terminal-tabs")');
+      await wait('!document.querySelector(".lan-host-list").textContent.includes("网页 SSH 已编辑") && !document.querySelector("[data-session-panel]")');
       await displayTest.checkSession({ window, fixture, js, wait, button, fill, selector, selectHost, delay });
       assert.deepEqual(errors, []);
       await fs.writeFile(

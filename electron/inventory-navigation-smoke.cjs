@@ -64,7 +64,7 @@ module.exports = async function inventoryNavigation(window, output) {
       const rect = target?.getBoundingClientRect();
       const hit = rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
       return { width: innerWidth, full: document.fullscreenElement?.className, active: document.activeElement?.outerHTML.slice(0, 140),
-        rect: rect?.toJSON(), hit: hit?.outerHTML.slice(0, 160), tabs: document.querySelectorAll('.lan-terminal-tabs [role=tab]').length };
+        rect: rect?.toJSON(), hit: hit?.outerHTML.slice(0, 160), sessions: document.querySelectorAll('.lan-child-select').length };
     })()`);
     throw Error('Inventory navigation failed: ' + expr + ' ' + JSON.stringify({ ...context, nativeFull: window.isFullScreen() }));
   }
@@ -248,11 +248,21 @@ module.exports = async function inventoryNavigation(window, output) {
       })), warnings: [], hosts: Array.from({length: hostCount()}, (_, i) => ({id: 'host-' + i, name: '主机 ' + i})) };
       if (action === 'read') return { results: payload.sources.map(source => ({ id: source.id, text: 'INFO ' + source.id })) };
     });
+    const directoryRanks = new Map();
+    let directoryRevision = 0;
     handle('devkit:lan-hosts', (action, payload) => {
-      if (action === 'list') return Array.from({length: fixtureHostCount ?? Math.min(50, count)}, (_, i) => ({
+      if (action === 'move-host') {
+        assert.equal(payload.layoutRevision, 'fixture-order-' + directoryRevision);
+        const ids = Array.from({length: hostCount()}, (_, i) => 'host-' + i)
+          .sort((a, b) => (directoryRanks.get(a) ?? 0) - (directoryRanks.get(b) ?? 0)).filter(id => id !== payload.id);
+        ids.splice(ids.indexOf(payload.anchor) + Number(payload.after), 0, payload.id);
+        ids.forEach((id, rank) => directoryRanks.set(id, rank));
+        directoryRevision++;
+      }
+      if (action === 'list' || action === 'move-host') return Array.from({length: fixtureHostCount ?? Math.min(50, count)}, (_, i) => ({
         id: 'host-' + i, name: i === 0 ? 'localhost · 运维值班与应急响应终端' : i === 1 ? '开发服务器' : i === 2 ? '上海研发中心 · 跨区域文件传输与备份归档服务器' : '生产应用服务器 ' + i, mode: i === 2 ? 'sftp' : 'ssh',
         address: i === 0 ? 'localhost' : 'application-worker-' + i + '.internal.example.test', port: 22, user: i === 0 ? 'admin' : 'deploy', platform: 'linux',
-        fingerprint: i === 0 && count === 2 ? '' : 'fixture', auth: 'key', modules: {}, group: '', tags: [],
+        displayRank: directoryRanks.get('host-' + i) ?? i, layoutRevision: 'fixture-order-' + directoryRevision, fingerprint: i === 0 && count === 2 ? '' : 'fixture', auth: 'key', modules: {}, group: '', tags: [],
       }));
       if (action === 'test') {
         if (failNextConnection) { failNextConnection = false; throw Error('SSH 连接失败：目标端口拒绝连接'); }
@@ -417,6 +427,19 @@ module.exports = async function inventoryNavigation(window, output) {
       await js("location.hash = '#nginx/ng-0'");
       await wait('document.activeElement.matches(".ng-instance-heading h2") && document.activeElement.textContent.includes("网关 0")');
       await resize(1340);
+      async function showHosts() {
+        if (await js('!document.querySelector(".lan-connections")?.checkVisibility()')) {
+          await click('.lan-session-controls [aria-label=主机与会话]');
+        }
+        await wait(visible('.lan-search input'));
+      }
+      async function closeSession(selector) {
+        const n = await js('document.querySelectorAll("[data-session-panel]").length');
+        await click(selector);
+        await wait(visible('.confirm-dialog[open] .confirm-discard'));
+        await click('.confirm-dialog[open] .confirm-discard');
+        await wait('!document.querySelector(".confirm-dialog[open]") && document.querySelectorAll("[data-session-panel]").length === ' + (n - 1));
+      }
       await openWorkspace('远程主机与终端');
       await wait('document.querySelectorAll(".lan-host-list [data-host-id]").length === ' + hostCount());
       for (const width of [1340, 390]) {
@@ -452,7 +475,7 @@ module.exports = async function inventoryNavigation(window, output) {
           assert.equal(terminalOpens, beforeOpen);
           press('right');
           await wait(element(host + ' .lan-host-menu') + '?.matches(":popover-open")');
-          assert.equal(await js(element(host + ' .lan-detail-endpoint') + '.textContent'), await js(element(summary + ' small') + '.textContent'));
+          assert.ok(await js(element(summary + ' small') + '.title.startsWith(' + element(host + ' .lan-detail-endpoint') + '.textContent)'));
           assert.ok(await js(element(host + ' [aria-label^="编辑 "]') + '.checkVisibility()'));
           for (const type of ['keyDown', 'keyUp']) contents.sendInputEvent({ type, keyCode: 'Escape' });
           await wait('!document.querySelector(".lan-host-menu") && document.activeElement === ' + element(summary));
@@ -487,19 +510,25 @@ module.exports = async function inventoryNavigation(window, output) {
             await new Promise(resolve => setTimeout(resolve, 1800));
             await wait('!document.querySelector(".notice-stack")');
           }
-          await wait(visible('.lan-terminal-tabs [aria-selected=true]'));
+          await wait(visible('.lan-terminal-area [data-session-panel]:not([hidden])'));
+          assert.equal(await js('!!document.querySelector(".lan-terminal-tabs")'), false);
           await wait('document.querySelector(".lan-ssh-session [role=status]")?.textContent === "已连接"');
           assert.equal(terminalOpens, beforeOpen + 1, 'One activation opens one session');
           const opened = terminalOpens;
-          await click('.lan-session-controls button:first-child');
-          await wait('document.activeElement === ' + element(summary) + ' && ' + visible(summary));
-          await wait(visible('.lan-resume'));
-          await click('.lan-resume');
-          await wait(visible('.lan-terminal-tabs [aria-selected=true]'));
+          await showHosts();
+          await click('.lan-directory-heading [aria-label=定位活动会话]');
+          const child = '.lan-child-select[aria-current=true]';
+          await wait('document.activeElement === ' + element(child) + ' && ' + visible(child));
+          for (const type of ['keyDown', 'keyUp']) contents.sendInputEvent({type, keyCode: 'F2'});
+          await wait('document.activeElement === ' + element('.lan-rename input'));
+          await contents.insertText('会话回归');
+          await click('.lan-rename button[type=submit]');
+          await wait('!' + element('.lan-rename') + ' && ' + element(child) + '.textContent.includes("会话回归")');
+          await click(child);
           assert.equal(terminalOpens, opened, 'Returning to the same session must not reconnect');
-          await click('.lan-session-controls button[aria-pressed=false]');
-          await wait('!document.querySelector(".lan-connections").checkVisibility() && document.querySelector(".lan-xterm")?.clientHeight > innerHeight / 2');
-          await click('.lan-session-controls .secondary-button');
+          if (await js('document.querySelector(".lan-connections").checkVisibility()')) await click('[aria-label=收起列表]');
+          await wait('!document.querySelector(".lan-connections").checkVisibility() && document.querySelector(".lan-xterm")?.clientHeight > innerHeight / 3');
+          await click('.lan-session-controls [aria-label=会话全屏]');
           await wait('document.fullscreenElement === document.querySelector(".lan-terminal-area") && document.querySelector(".lan-dock-exits [aria-label=退出全屏]")');
           const dock = element('.lan-session-dock[data-floating=true]');
           const screen = element('.lan-xterm');
@@ -523,14 +552,15 @@ module.exports = async function inventoryNavigation(window, output) {
           await js("window.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyM', altKey:true, shiftKey:true}))");
           await wait('document.activeElement === ' + element('.lan-dock-handle') + ' && !' + dock + '.querySelector(".lan-dock-panel").inert');
           await click('.lan-dock-exits [aria-label=退出全屏]');
-          await wait('!document.fullscreenElement && document.querySelector(".lan-session-controls .secondary-button")?.textContent !== "退出全屏"');
+          await wait('!document.fullscreenElement && document.querySelector(".lan-session-controls [aria-label=会话全屏]")');
           await painted();
           pastedText = '';
           await js('[...document.querySelectorAll(".lan-ssh-session button")].find(b => b.textContent === "粘贴").click()');
           for (let i = 0; i < 40 && !pastedText; i++) await new Promise(resolve => setTimeout(resolve, 25));
           assert.equal(pastedText, 'paste test');
           assert.equal(terminalOpens, opened);
-          await js("document.querySelector('.lan-terminal-tabs .icon-button').click()");
+          await showHosts();
+          await closeSession('.lan-child[data-active=true] .lan-child-close');
           await wait('document.activeElement === ' + element(summary) + ' && ' + visible(summary));
           // Closing a session restores the focus row on the next layout pass.
           // Check its settled position before scrolling to another host.
@@ -543,84 +573,83 @@ module.exports = async function inventoryNavigation(window, output) {
         async function revealDock() {
           await painted();
           await js("window.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyM', altKey:true, shiftKey:true}))");
-          await wait(visible('.lan-dock-button[aria-controls$=sessions]'));
+          await wait(visible('.lan-quick-switch [aria-label=主机与会话]'));
         }
+        const beforeMove = terminalOpens;
+        await js('document.querySelector("[data-host-id=host-0] .lan-grip").focus()');
+        for (const type of ['keyDown', 'keyUp']) contents.sendInputEvent({type, keyCode: 'Down', modifiers: ['alt']});
+        await wait('document.querySelector(".lan-host-list [data-host-id]").dataset.hostId === "host-1"');
+        await click('.notice-stack button:not([aria-label])');
+        await wait('document.querySelector(".lan-host-list [data-host-id]").dataset.hostId === "host-0"');
+        assert.equal(terminalOpens, beforeMove, 'A move and its undo must not open a connection');
+        assert.equal(directoryRevision, 2);
         await click('[data-host-id="host-0"] .lan-connection-select');
         await wait('document.querySelector(".lan-ssh-session .xterm")');
+        await showHosts();
         await click('[data-host-id="host-2"] .lan-connection-select');
         await wait('document.querySelector(".sftp-entry")');
         await js('document.querySelector(".sftp-entry").dispatchEvent(new KeyboardEvent("keydown",{key:"ContextMenu",bubbles:true}))');
         await click('.sftp-menu [role=menuitem]:nth-child(2)');
         await wait('document.querySelector(".sftp-jobs [data-state=held]")');
-        await click('.lan-terminal-tabs .selected .icon-button');
+        await click('.lan-child[data-active=true] .lan-child-close');
         await wait('document.querySelector(".confirm-dialog[open]")?.textContent.includes("1 项暂存")');
         await click('.confirm-dialog .confirm-cancel');
         await wait('!document.querySelector(".confirm-dialog") && document.querySelector(".sftp-jobs [data-state=held]")');
         await click('.sftp-jobs [data-state=held] button');
         await wait('!document.querySelector(".sftp-jobs [data-state=held]")');
-        await click('.lan-session-controls .secondary-button');
+        await click('.lan-session-controls [aria-label=会话全屏]');
         await wait('document.fullscreenElement && document.querySelector(".lan-dock-tools")?.textContent.includes("SFTP 已连接")');
         await wait('document.querySelector(".sftp-entries").clientHeight > 360');
         assert.ok(await js('document.querySelector(".sftp-queue > header").getBoundingClientRect().bottom <= innerHeight'));
-        await js('document.querySelector(".lan-dock-handle").click()');
-        await wait(visible('.lan-quick-tabs [role=tab]:last-child'));
-        contents.debugger.attach('1.3');
-        try {
-          for (const width of [1340, 390]) {
-            await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 1, mobile: false});
-            await wait('innerWidth === ' + width);
-            await revealDock();
-            await wait(visible('.lan-quick-tabs [role=tab]:last-child'));
-            assert.ok(await js(`[...document.querySelectorAll(".lan-quick-tabs button")].length === 2 &&
-              [...document.querySelectorAll(".lan-quick-tabs button")].every(b => {
-                const r = b.getBoundingClientRect();
-                return b.scrollWidth <= b.clientWidth+1 && b.scrollHeight <= b.clientHeight+1 &&
-                  [r.left+3,r.right-3].every(x=>b.contains(document.elementFromPoint(x, r.y+r.height/2)));
-              })`), 'Both session tabs have a complete hit area at ' + width + 'px');
-          }
-        } finally {
-          await contents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
-          contents.debugger.detach();
+        const active = '.lan-full-current', rows = '.lan-child-select';
+        async function openFullDirectory() {
+          await revealDock();
+          await click('.lan-quick-switch [aria-label=主机与会话]');
+          await wait('document.activeElement === ' + element('.lan-search input'));
         }
-        await revealDock();
-        await click('.lan-quick-tabs [role=tab]');
+        await openFullDirectory();
+        await click('[data-host-id="host-0"] .lan-child-select');
         await wait('document.querySelector(".lan-dock-tools")?.textContent.includes("复制选区")');
-        await click('.lan-dock-exits [aria-label=返回主机列表]');
-        await wait('!document.fullscreenElement && document.activeElement.closest("[data-host-id]")?.dataset.hostId === "host-0"');
-        for (const host of [0, ...Array.from({length: 13}, (_, i) => i + 3)]) {
-          await click('[data-host-id="host-' + host + '"] .lan-connection-select');
-        }
-        await wait('document.querySelectorAll(".lan-terminal-tabs [role=tab]").length === 16');
+        await revealDock();
+        await click('.lan-dock-exits [aria-label=退出全屏]');
+        await wait('!document.fullscreenElement');
+        await showHosts();
+        await click('[data-host-id="host-0"] .lan-host-more');
+        await click('.lan-menu-actions > [role=menuitem]:first-child');
+        await wait('document.querySelectorAll("[data-host-id=host-0] .lan-child-select").length === 2');
+        for (let host = 3; host <= 15; host++) await click('[data-host-id="host-' + host + '"] .lan-connection-select');
+        await wait('document.querySelectorAll(".lan-child-select").length === 16');
+        await wait('document.querySelectorAll(".lan-child[data-state=connected]").length === 16');
         const connections = terminalOpens;
-        await click('.lan-session-controls .secondary-button');
+        await click('[data-host-id="host-16"] .lan-connection-select');
+        await wait('document.querySelector(".notice-stack")?.textContent.includes("16 个终端")');
+        await click('.lan-session-controls [aria-label=会话全屏]');
         await wait('document.fullscreenElement && document.querySelector(".lan-dock-handle")');
-        await js("window.dispatchEvent(new KeyboardEvent('keydown', {code:'KeyM', altKey:true, shiftKey:true}))");
-        const all = '.lan-dock-button[aria-controls$=sessions]', rows = '.lan-session-directory li';
-        const active = '.lan-quick-tabs [aria-selected=true]';
         contents.debugger.attach('1.3');
         try {
           for (const width of [1340, 390]) {
             await contents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {width, height: 844, deviceScaleFactor: 1, mobile: false});
             await wait('innerWidth === ' + width);
-            await revealDock();
-            await click(all);
-            await wait('document.activeElement === ' + element('.lan-dock-search input'));
-            assert.equal(await js('document.querySelectorAll("' + rows + '").length'), 16);
-            const list = element('.lan-session-directory ul');
+            await openFullDirectory();
+            if (await js('!!document.querySelector("[aria-label=重置主机筛选]")')) await click('[aria-label=重置主机筛选]');
+            await wait('document.querySelectorAll("' + rows + '").length === 16');
+            const list = element('.lan-host-list');
             assert.ok(await js(list + '.scrollHeight > ' + list + '.clientHeight'));
-            assert.ok(await js('[...document.querySelectorAll(".lan-session-pick strong")].filter(el=>el.textContent.startsWith("localhost") && el.textContent.includes(" #")).length === 2'));
-            await js(element(rows + ':last-child') + '.scrollIntoView({block:"nearest"})');
-            await wait(visible(rows + ':last-child .lan-session-pick'));
+            const last = '[data-host-id="host-15"] .lan-child-select';
+            await js(element(last) + '.scrollIntoView({block:"center"})');
+            await wait(visible(last));
             await painted();
             await fs.writeFile(path.join(output, 'lan-session-directory-' + width + '.png'), (await contents.capturePage()).toPNG());
-            await click(rows + ':last-child .lan-session-pick');
+            await click(last);
             await wait(element(active) + '?.textContent.includes("15")');
+            await revealDock();
             await click('[aria-label=下一个会话]');
             await wait(element(active) + '?.textContent.includes("localhost")');
-            await click(all);
+            await openFullDirectory();
             await contents.insertText('application-worker-2.internal');
             await wait('document.querySelectorAll("' + rows + '").length === 1 && ' + element(rows) + '.textContent.includes("SFTP")');
-            for (const type of ['keyDown','keyUp']) contents.sendInputEvent({type, keyCode:'Enter'});
+            await click(rows);
+            await revealDock();
             await wait(element(active) + '?.textContent.includes("SFTP") && ' + visible(active));
             await click('.lan-dock-button[aria-controls$=tools]');
             await wait(visible('.lan-dock-tools .lan-tool-label'));
@@ -631,17 +660,19 @@ module.exports = async function inventoryNavigation(window, output) {
           await contents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
           contents.debugger.detach();
         }
-        await revealDock();
-        await click(all);
-        await click(rows + ':last-child [aria-label^=关闭]');
-        await wait('document.querySelectorAll("' + rows + '").length === 15');
+        await openFullDirectory();
+        await click('[aria-label=重置主机筛选]');
+        await closeSession('[data-host-id="host-15"] .lan-child-close');
         assert.ok(await js(element(active) + '.textContent.includes("SFTP")'));
-        await click('li:has(.lan-session-pick[aria-current=true]) [aria-label^=关闭]');
+        await closeSession('.lan-child[data-active=true] .lan-child-close');
         await wait('document.querySelectorAll("' + rows + '").length === 14 && !' + element(active) + '.textContent.includes("SFTP")');
         assert.equal(terminalOpens, connections);
-        await click('.lan-dock-exits [aria-label=返回主机列表]');
+        await click('[aria-label=收起列表]');
+        await revealDock();
+        await click('.lan-dock-exits [aria-label=退出全屏]');
         await wait('!document.fullscreenElement');
-        while (await js('!!document.querySelector(".lan-terminal-tabs .icon-button")')) await click('.lan-terminal-tabs .icon-button');
+        await showHosts();
+        while (await js('!!document.querySelector(".lan-child-close")')) await closeSession('.lan-child-close');
       }
       await require('./plugin-test-suite.cjs').desktop('catalog-samples').inventory({
         count, openWorkspace, wait, js, hostCount, resize, checkDisclosure, visible, click, element

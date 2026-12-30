@@ -61,6 +61,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     permissions: [
       builtinEdit("编辑配置与实例", "允许填写主机路径、创建和保存文件、维护实例"),
       { key: "control", label: "运行管理", detail: "允许主机程序检测、配置检查、启动、停止和重载" },
+      { key: "deploy", label: "部署前端", detail: "还需编辑和运行管理权限。仅可在目标机所有者批准的站点目录中发布与回滚静态文件，需 HTTPS。" },
     ],
   },
   {
@@ -107,7 +108,7 @@ const servicesCatalog = ({ sessions,protocolGrants }: PluginRegistry) => {
     name: '远程主机与终端',
     description: '主机清单、连接档案和远程会话',
     permissions: [
-      builtinEdit('管理主机档案', '添加、编辑、移除、置顶和导入主机。可提交连接凭据，已保存的凭据留在共享主机。'),
+      builtinEdit('管理主机档案', '添加、编辑、移除、置顶、排序和导入主机。置顶和排序对可见该主机的用户生效。可提交连接凭据，已保存的凭据留在共享主机。'),
       { key: 'diagnose', label: '测试与诊断连接', detail: '验证目标地址、端口和已保存的登录。确认或重置 SSH 指纹还需管理主机档案权限。' },
       { key:'terminal',label:'使用 '+supported('terminal','SSH')+' 终端',detail:'打开已登记的终端会话。SSH 目标需先确认指纹。' },
       { key:'files',label:supported('files','SFTP')+' 文件',detail:'配合终端权限浏览、上传和下载远程文件。' },

@@ -15,7 +15,8 @@ export type NginxReference = { from: string; to: string; line: number; context: 
 export type NginxInspection = { logs: { path: string; kinds: string[]; sources: { file: string; line: number; context: string }[] }[]; references: NginxReference[]; warnings: string[] };
 export type NginxReview = { files: NginxDocument[]; impacts: { id: string; name: string; files: string[]; references: NginxReference[] }[]; warnings: string[] };
 export type NginxLog = { path: string; text: string; size: number; modifiedAt: string; identity: string; truncated: boolean; scannedBytes: number };
-export type NginxAction = 'inspect' | 'log-tail' | 'review' | 'get' | 'detect' | 'discover' | 'statuses' | 'documents' | 'save-files' | 'apply-draft' | 'restore-disk' | 'reload-restored' | 'upsert' | 'create' | 'remove' | 'command' | 'pick' | 'browse' | 'backups' | 'backup-files';
+export type DeployAction = 'targets'|'grant'|'revoke'|'plan'|'list'|'chunk'|'cancel'|'commit'|'status'|'rollback'|'history'|'protect'|'delete'|'recover';
+export type NginxAction = `dist-${DeployAction}` | 'inspect' | 'log-tail' | 'review' | 'get' | 'detect' | 'discover' | 'statuses' | 'documents' | 'save-files' | 'apply-draft' | 'restore-disk' | 'reload-restored' | 'upsert' | 'create' | 'remove' | 'command' | 'pick' | 'browse' | 'backups' | 'backup-files';
 declare global { interface Window { devkitNginx?: { request: (action: NginxAction, payload?: unknown) => Promise<unknown> } } }
 export async function nginxRequest<T>(action: NginxAction, payload?: unknown, signal?: AbortSignal): Promise<T> {
   if (!window.devkitNginx) return remoteRequest<T>('nginx', action, payload, signal);

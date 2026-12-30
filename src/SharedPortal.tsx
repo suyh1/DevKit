@@ -20,7 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronRight, Info, Code2, Eye, EyeOff, Server, UserRound, BookOpen, RefreshCw } from "lucide-react";
+import { Pin, SunMoon, LogOut, Copy, Download, Menu, X, Search, ListOrdered, ChevronRight, Info, Code2, Eye, EyeOff, Server, UserRound, BookOpen, RefreshCw } from "lucide-react";
 import PortalNavigation from './PortalNavigation';
 import { defaultPinnedSharedModules, normalizeSharedModuleOrder, sharedModuleGroups, workspaceModules } from './catalog';
 import { ProjectReturn, WorkspaceFeedback } from './related-workspaces';
@@ -70,8 +70,9 @@ function preference(key: string, fallback: string) {
 function remember(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
+    return true;
   } catch {
-    /* Preferences do not prevent access to host data. */
+    return false;
   }
 }
 
@@ -227,7 +228,7 @@ function RequestCode({ source, close }: { source: string; close: () => void }) {
 
 export default function SharedPortal() {
   const [mode, setMode] = useState<DisplayMode>(() => preference('devkit:portal-display-mode', 'normal') === 'performance' ? 'performance' : 'normal');
-  useEffect(() => remember('devkit:portal-display-mode', mode), [mode]);
+  useEffect(() => { remember('devkit:portal-display-mode', mode); }, [mode]);
   return <DisplayModeProvider mode={mode}><Portal mode={mode} setMode={setMode} /></DisplayModeProvider>;
 }
 
@@ -252,6 +253,8 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const [blockedLink, setBlockedLink] = useState(false);
   const liveOrder = useMemo(() => normalizeSharedModuleOrder(order.map(entryRoute), portalOrder), [order, portalOrder]);
   const orderedModules = useMemo(() => liveOrder.map(id => moduleIndex.get(id)!), [liveOrder, moduleIndex]);
+  const [pinsOnly, setPinsOnly] = useState(false);
+  const [pinFeedback, setPinFeedback] = useState('');
   const [orderTrigger, setOrderTrigger] = useState<HTMLButtonElement | null>(null);
   const [collaborationActions, setCollaborationActions] = useState<HTMLDivElement | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -270,7 +273,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const available = orderedModules.filter(item => canOpen(item.id));
   const visibleIds = available.map(item => item.id);
   const savedPins = [...new Set(pinKeys.map(entryRoute))];
-  const pinned = savedPins.filter((id): id is Page => visibleIds.includes(id as Page)).slice(0, 10);
+  const pinned = savedPins.filter((id): id is Page => visibleIds.includes(id as Page));
   const page = canOpen(selectedPage) ? selectedPage : undefined;
   const active: SharingServices[string] | undefined = page ? services[page] : undefined;
   const sharedTabs = useSharedTabs();
@@ -331,15 +334,40 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
     setNotice("");
     setMessage("");
   }
-  function savePins(next: Page[]) {
+  useEffect(() => {
+    if (!pinFeedback) return;
+    const timer = setTimeout(() => setPinFeedback(''), 4200);
+    return () => clearTimeout(timer);
+  }, [pinFeedback]);
+  const directory = JSON.stringify(visibleIds);
+  useEffect(() => { setOrderTrigger(null); setPinFeedback(''); }, [directory, workspaceEpoch]);
+  useEffect(() => {
+    function reload(event: StorageEvent) {
+      if (event.key && !['devkit:portal-pinned', 'devkit:portal-order'].includes(event.key)) return;
+      setOrder(savedEntries('devkit:portal-order', []));
+      setPinned(savedEntries('devkit:portal-pinned', defaultPinnedSharedModules));
+      if (orderTrigger) {
+        setOrderTrigger(null);
+        setPinFeedback('其他页面已更改栏目，请重新核对顺序。');
+        orderTrigger.focus();
+      }
+    }
+    window.addEventListener('storage', reload);
+    return () => window.removeEventListener('storage', reload);
+  }, [orderTrigger]);
+
+  function savePins(next: Page[], action = '已更新固定顺序') {
     const keys = updatePortalEntries(savedPins, pinned, next).map(workspaceAddress);
-    remember('devkit:portal-pinned', JSON.stringify(keys));
+    const persisted = remember('devkit:portal-pinned', JSON.stringify(keys));
     setPinned(keys);
+    const message = `${action} · 共 ${next.length} 项${persisted ? '' : '，浏览器存储不可用，仅本次有效'}`;
+    if (drawerOpen) setPinFeedback(message);
+    else setNotice(message);
   }
   function togglePin(id: Page) {
+    if (!visibleIds.includes(id)) return;
     const exists = pinned.includes(id);
-    if (!exists && pinned.length >= 10) { setNotice('最多置顶 10 个常用共享栏目。'); return; }
-    savePins(exists ? pinned.filter(item => item !== id) : [...pinned, id]);
+    savePins(exists ? pinned.filter(item => item !== id) : [...pinned, id], exists ? '已取消固定' : '已固定到常用区');
   }
   function changeNavView(next: 'grouped' | 'custom') {
     setNavView(next);
@@ -549,7 +577,7 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
   const openTabs = sharedTabs.entries.filter(entry => canOpen(entry.id)).map(entry =>
     sharedTab(entry, () => navigate(entry.id, true, entry.hash), () => sharedTabs.close(entry.id)));
   const sortAction = available.length > 1 && <button type="button" className="shared-sort-action" aria-haspopup="dialog"
-    onClick={event => setOrderTrigger(event.currentTarget)}><ListOrdered size={16} />排序</button>;
+    onClick={event => { setPinsOnly(false); setOrderTrigger(event.currentTarget); }}><ListOrdered size={16} />排序</button>;
   const declaration = page && plugins.registry.sharing?.[page];
   const canControl = workspaceGrantEnabled(active, 'control');
   const summary = !page || !active?.enabled
@@ -661,17 +689,19 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
             <button type="button" className="secondary-button" aria-label="关闭共享导航" onClick={() => setDrawerOpen(false)}><X size={18} /></button>
           </header>
           <PortalNavigation key={String(drawerOpen)} modules={available} page={page} navigate={navigate} pinned={pinned} recentPages={recentPages} view={navView}
+            feedback={pinFeedback} onManage={trigger => { setPinsOnly(true); setOrderTrigger(trigger); }}
             onViewChange={changeNavView} onTogglePin={togglePin} />
         </NavigationSheet>
-        {orderTrigger && <SharedWorkspaceOrder key={available.map(item => item.id).sort().join('|')} modules={available} defaultModules={modules.filter(item => canOpen(item.id))} pinned={pinned}
+        {orderTrigger && <SharedWorkspaceOrder key={directory} pinLimit={Infinity} pinsOnly={pinsOnly}
+          modules={pinsOnly ? pinned.map(id => moduleIndex.get(id)!) : available} defaultModules={modules.filter(item => canOpen(item.id))} pinned={pinned}
           onClose={() => { setOrderTrigger(null); orderTrigger.focus(); }}
           onSave={(sorted, nextPinned) => {
-            if (sorted.some((id, index) => id !== visibleIds[index])) {
+            if (!pinsOnly && sorted.some((id, index) => id !== visibleIds[index])) {
               const next = updatePortalEntries(order.map(entryRoute), visibleIds, sorted).map(workspaceAddress);
-              remember('devkit:portal-order', JSON.stringify(next));
+              if (!remember('devkit:portal-order', JSON.stringify(next))) setPinFeedback('目录顺序仅本次有效');
               setOrder(next);
             }
-            savePins(nextPinned);
+            if (nextPinned.length !== pinned.length || nextPinned.some((id, index) => pinned[index] !== id)) savePins(nextPinned);
           }} />}
       </>}
       {session?.authenticated && openTabs.length > 1 && <div className="task-strip portal-tab-strip">
@@ -698,6 +728,9 @@ function Portal({ mode, setMode }: { mode: DisplayMode; setMode: (value: Display
               <button type="button" className="portal-menu-button icon-button" aria-label="打开共享导航" aria-haspopup="dialog" aria-expanded={drawerOpen}
                 onClick={event => { event.currentTarget.focus({preventScroll:true});setDrawerOpen(true); }}><Menu size={19}/></button>
               <strong className="portal-current">{moduleIndex.get(page)?.name}</strong>
+              <button type="button" className="icon-button portal-current-pin" aria-pressed={pinned.includes(page)}
+                aria-label={pinned.includes(page) ? '取消固定当前栏目' : '固定当前栏目'} title={pinned.includes(page) ? '取消固定当前栏目' : '固定当前栏目'}
+                onClick={() => togglePin(page)}><Pin size={15} fill={pinned.includes(page) ? 'currentColor' : 'none'}/></button>
               <details key={page} className="portal-access" onKeyDown={event=>{
                 if (event.key === 'Escape' && event.currentTarget.open) {
                   event.preventDefault(); event.stopPropagation(); event.currentTarget.open=false;
