@@ -9,7 +9,7 @@ import { sshCall, sshExec } from './ssh-exec.mjs';
 import { sshNodeAsset, runtimeInfo } from './ssh-node-runtimes.mjs';
 
 const managerFiles = [
-  'server/nginx-draft.mjs', 'server/nginx-deploy.mjs', 'server/nginx-static-targets.mjs', 'shared/nginx-dist.mjs', 'server/jar-batches.mjs', 'server/backend-launch.mjs', 'server/runtime-discovery.mjs', 'server/backend-job.mjs', 'server/backend-group.mjs', 'server/backend-job.ps1',
+  'server/nginx-draft.mjs', 'server/nginx-deploy.mjs', 'server/nginx-dist-plan.mjs', 'server/nginx-dist-variants.mjs', 'server/nginx-static-targets.mjs', 'shared/nginx-dist.mjs', 'server/jar-batches.mjs', 'server/backend-launch.mjs', 'server/runtime-discovery.mjs', 'server/backend-job.mjs', 'server/backend-group.mjs', 'server/backend-job.ps1',
   'server/log-center.mjs', 'server/log-history.mjs', 'server/log-text.mjs', 'server/log-redaction.mjs',
   'server/ssh-workspace-agent.mjs', 'server/ssh-windows-process.mjs', 'server/ssh-lines.mjs', 'server/managed-workspace.mjs', 'server/project-lock.mjs', 'server/atomic-file.mjs',
   ...['manager', 'process', 'policies', 'runtime', 'supervisor-client', 'supervisor-worker', 'autostart', 'replacement', 'configs', 'log-writer', 'console'].map(name => `server/jar-${name}.mjs`),

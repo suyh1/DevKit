@@ -132,23 +132,50 @@ export function selectedFiles(source: DistSource, prefix: string) {
 }
 
 // Inspect literal references only. Do not parse untrusted HTML into a live DOM or load any URL.
-async function checkHome(files: DistFile[], uri: string) {
+async function checkHome(files: DistFile[], uri: string, allowMissing: boolean) {
   const home = files.find((item) => item.name === 'index.html')!.blob;
   if (home.size > 8 * 1024 * 1024) throw Error('首页超过 8 MiB，无法核对。');
   const html = await home.text(),
     names = new Set(files.map((item) => item.name));
   if (html.includes('\0') || !html.trim()) throw Error('首页不是有效的文本文件。');
   const base = 'https://static.invalid' + uri;
+  const references = new Set<string>(), missing: string[] = [];
   for (const match of html.matchAll(/<(?:script|link)\b[^<>]*?\s(?:src|href)\s*=\s*["']([^"'<>]+)["']/gi)) {
-    if (!/\.(?:m?js|css)(?:[?#]|$)/i.test(match[1]) || /^(?:[a-z]+:|\/\/)/i.test(match[1])) continue;
-    const ref = decodeURIComponent(new URL(match[1], base).pathname);
-    if (!ref.startsWith(uri) || !names.has(ref.slice(uri.length)))
-      throw Error('首页引用缺失或访问前缀不符：' + match[1]);
+    const path = match[1].trim().split(/[?#]/, 1)[0];
+    if (!/\.(?:m?js|css)$/i.test(path) || /^(?:[a-z]+:|\/\/)/i.test(path)) continue;
+    // URL normalizes traversal and backslashes. Reject these before turning a
+    // missing reference into a request to inspect a file on the target host.
+    if (/[\\\x00-\x1f]|%2f|%5c/i.test(path) || decodeURIComponent(path).split('/').includes('..'))
+      throw Error('首页引用包含无效路径：' + path);
+    const ref = decodeURIComponent(new URL(path, base).pathname);
+    if (!ref.startsWith(uri)) throw Error('首页引用访问前缀不符：' + path);
+    const name = distPath(ref.slice(uri.length));
+    if (references.has(name)) continue;
+    references.add(name);
+    if (references.size > distLimits.entries) throw Error('首页引用的静态资源超过 20,000 项。');
+    if (!names.has(name)) {
+      if (!allowMissing) throw Error('首页引用缺失或访问前缀不符：' + path);
+      missing.push(name);
+    }
   }
+  return { references: [...references], missing };
 }
 
-export async function manifest(files: DistFile[], uri: string, signal: AbortSignal, progress: (text: string) => void) {
-  await checkHome(files, uri);
+function appendUnique(target: string[], entries: string[]) {
+  const seen = new Set(target);
+  for (const name of entries) if (!seen.has(name)) target.push(name);
+}
+
+export async function manifest(
+  files: DistFile[],
+  uri: string,
+  signal: AbortSignal,
+  progress: (text: string) => void,
+  missing?: string[],
+  references?: string[],
+) {
+  signal.throwIfAborted();
+  const home = await checkHome(files, uri, missing !== undefined);
   const result: ManifestItem[] = [];
   for (const item of files) {
     signal.throwIfAborted();
@@ -158,7 +185,11 @@ export async function manifest(files: DistFile[], uri: string, signal: AbortSign
     signal.throwIfAborted();
     result.push({ name: item.name, size: item.blob.size, hash });
   }
-  if (new Blob([JSON.stringify(result)]).size > 3_950_000) throw Error('清单过大，请缩小部署范围。');
+  const bytes = new Blob([JSON.stringify(result), missing ? JSON.stringify(home.missing) : '',
+    references ? JSON.stringify(home.references) : '']).size;
+  if (bytes > 3_950_000) throw Error('清单过大，请缩小部署范围。');
+  if (missing) appendUnique(missing, home.missing);
+  if (references) appendUnique(references, home.references);
   return result;
 }
 

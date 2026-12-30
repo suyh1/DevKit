@@ -22,7 +22,7 @@ import { officialPlugins } from './official-plugins.mjs';
 
 const auditActions = new Set([
   'batch-start', 'batch-cancel', 'guarded-start',
-  'dist-commit', 'dist-delete', 'dist-grant', 'dist-revoke', 'dist-protect', 'dist-recover', 'dist-rollback',
+  'dist-commit', 'dist-rules', 'dist-diff', 'dist-delete', 'dist-grant', 'dist-revoke', 'dist-protect', 'dist-recover', 'dist-rollback',
   'command', 'replace-begin', 'replace-stage', 'replace-start', 'replace-finish', 'replace-restore',
   'apply-draft', 'restore-backup', 'restore-disk', 'reload-restored', 'save-files', 'config-save',
   'create', 'upsert', 'remove', 'start', 'stop', 'send',

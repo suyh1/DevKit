@@ -5,7 +5,12 @@ import { access, lstat, mkdir, open, readFile, realpath, rm, rmdir, statfs, unli
 import { createHash, randomUUID } from 'node:crypto';
 import { atomicFile } from './atomic-file.mjs';
 import { staticTargets } from './nginx-static-targets.mjs';
-import { distLimits, distPath, validateDistFiles } from '../shared/nginx-dist.mjs';
+import { compressVariant, inspectVariants, prepareVariants } from './nginx-dist-variants.mjs';
+import {
+  captureRules, changeSelection, checkReferences, comparison, comparisonLimit, groupFiles,
+  initialSelection, pageOf, replan,
+} from './nginx-dist-plan.mjs';
+import { distBase, distLimits, distPath, validateDistFiles } from '../shared/nginx-dist.mjs';
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const win = process.platform === 'win32';
@@ -189,12 +194,13 @@ async function releaseLock(site, id) {
 }
 const entryMatches = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-async function publish(site, item, bytes, expected, validate) {
+async function publish(site, item, bytes, expected, validate, inherit) {
   const filename = path.join(site, distPath(item.name)),
     parent = path.dirname(filename);
   await checkDirectory(parent, true);
-  await atomicFile(filename, bytes, item.before?.mode ?? 0o644, {
-    owner: item.before || undefined,
+  const owner = item.before ?? inherit;
+  await atomicFile(filename, bytes, owner?.mode ?? 0o644, {
+    owner,
     async beforeReplace() {
       await checkDirectory(parent);
       if (!entryMatches(expected, await siteEntry(site, item.name))) throw Error('提交期间文件已变化：' + item.name);
@@ -212,9 +218,22 @@ async function recover(folder, meta) {
     throw Error('恢复范围不明，已保留备份。');
   for (let i = attempted; i >= 0; i--) {
     const item = meta.changes[i];
-    if (!item.before) continue;
+    if (!item.before && item.paired === undefined) continue;
     try {
       const current = await siteEntry(meta.site, item.name);
+      // If a new .gz/.br was already made visible next to a replaced file,
+      // restore its old content too, without deleting any newly added file.
+      if (!item.before) {
+        if (!current) continue;
+        const source = meta.changes[item.paired];
+        if (!source?.before || source.name !== distBase(item.name) || source.name === item.name)
+          throw Error('压缩副本的备份关系不完整');
+        const bytes = await compressVariant(item.name, await fileBytes(original(folder, item.paired), source.before.hash));
+        if (current.hash === digest(bytes)) continue;
+        if (current.hash !== item.hash) throw Error('压缩副本已被外部修改');
+        await publish(meta.site, item, bytes, current, undefined, source.before);
+        continue;
+      }
       if (current?.hash === item.before.hash) continue;
       if (current?.hash !== item.hash) throw Error('文件已被外部修改');
       await publish(meta.site, item, await fileBytes(original(folder, i), item.before.hash), current);
@@ -300,56 +319,76 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
     touch(job);
     return job;
   }
-  const changesFor = (job, start = 0, files = job.files) =>
-    files.slice(start, start + 50).map((item) => ({
-      name: item.name,
-      takeover: item.takeover,
-      slot: item.slot,
-      kind: item.same ? '相同' : item.before ? '覆盖' : '新增',
-      size: item.size,
-    }));
+  // Recalculate the complete write set before any bytes are received. An old
+  // preview or a slot not in this selection can never authorize an upload.
+  async function summarize(job, view) {
+    const result = replan(job, view);
+    try {
+      result.free = await checkSpace(job.site, result.required, result.changed.length + result.generated + 2);
+      await checkSpace(vault, result.required, (result.changed.length + result.generated) * 2 + 2);
+    } catch (err) {
+      if (!job.selection) throw err;
+      result.blocked ||= err.message;
+      result.free = 0;
+    }
+    job.blocked = result.blocked;
+    if (result.blocked && !job.selection) throw Error(result.blocked);
+    return result;
+  }
   async function prepare(job, rollback) {
-    const total = rollback ? job.files.reduce((sum, f) => sum + f.size, 0) : validateDistFiles(job.files);
-    if (!job.files.length || total > distLimits.expanded || job.files.length > distLimits.entries)
+    job.total = rollback ? job.files.reduce((sum, f) => sum + f.size, 0) : validateDistFiles(job.files);
+    if (!job.files.length || job.total > distLimits.expanded || job.files.length > distLimits.entries)
       throw Error('没有可恢复的内容或已超限。');
-    let backupSize = 0,
-      added = 0,
-      replaced = 0,
-      same = 0;
+    job.slots = [...job.files];
     for (const file of job.files) {
-      if (job.revoked) throw Error('部署权限已失效。');
+      assertJob(job);
       const before = await siteEntry(job.site, file.name);
       if (rollback && before?.hash !== file.current) throw Error('线上文件已变化，无法回滚：' + file.name);
-      file.takeover = !rollback && before && before.hash !== file.hash && job.owned.get(file.name) !== before.hash;
       file.before = before;
       file.same = before?.hash === file.hash;
-      if (file.same) same++;
-      else if (before) {
-        replaced++;
-        backupSize += before.size;
-        if (backupSize > distLimits.expanded) throw Error('备份体积超过 1 GiB，请缩小范围。');
-      } else added++;
     }
-    job.files.sort((a, b) => Number(a.same) - Number(b.same) || Number(!a.before) - Number(!b.before));
-    const required = total + backupSize + Math.max(...job.files.map((f) => f.size)) + 16 * 1024 ** 2;
-    const free = await checkSpace(job.site, required, job.files.length + 2);
-    await checkSpace(vault, required, job.files.length * 2 + 2);
-    job.plan = digest(JSON.stringify([job.token, job.revision, job.files]));
-    job.takeover = job.files.filter((item) => item.takeover).map((item) => item.slot);
-    return {
-      token: job.token,
-      plan: job.plan,
-      takeover: job.takeover,
-      initial: job.files.some((f) => f.name === 'index.html' && !f.before),
-      total,
-      added,
-      replaced,
-      same,
-      backupSize,
-      required,
-      free,
-      files: changesFor(job),
-    };
+    groupFiles(job);
+    job.dependencies = new Map();
+    for (const name of job.references) {
+      if (job.byName.has(name)) continue;
+      const before = await siteEntry(job.site, name);
+      if (!before?.size) throw Error('首页引用缺失，部署包和站点中均未找到有效文件：' + name);
+      job.dependencies.set(name, before);
+    }
+    await inspectVariants(job, async name => {
+      assertJob(job);
+      // Validate the path and every parent before reading a discovered file.
+      return (await infoOf(path.join(job.site, name))) ? siteEntry(job.site, name) : null;
+    });
+    if (!rollback) {
+      if (!job.selection && (job.savedRules || job.files.some(f => f.config || f.base !== f.name)
+        || [...job.groups.values()].some(g => g.extra.length)))
+        throw Error('需要核对配置或压缩资源，请升级操作端并重新预览。');
+      initialSelection(job);
+    }
+    return summarize(job);
+  }
+
+  function updatedRules(job, state, mode) {
+    if (mode === undefined || mode === 'unchanged') return state.rules;
+    if (!job.owner) throw forbidden('仅站点管理员可修改站点保留规则。');
+    if (!job.preserve || !['save', 'clear'].includes(mode)) throw Error('无效的保留规则操作。');
+    const rules = { ...state.rules };
+    if (mode === 'clear') delete rules[job.siteKey];
+    else rules[job.siteKey] = captureRules(job);
+    return rules;
+  }
+
+  async function readComparison(job, slot) {
+    const file = comparison(job, slot);
+    if (!entryMatches(file.before, await siteEntry(job.site, file.name))) throw Error('配置已变化，请重新预览。');
+    const bytes = await fileBytes(path.join(job.site, file.name), file.before.hash, comparisonLimit);
+    assertJob(job);
+    if (!bytes.includes(0)) {
+      try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) }; }
+      catch { /* Report invalid text without quoting the file contents. */ }
+    }
+    throw Error('仅支持对比 UTF-8 文本配置。');
   }
   async function chunk(job, input) {
     await checkDirectory(job.folder, false, true);
@@ -360,6 +399,7 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
       const file = job.byName.get(part?.name);
       if (
         !file ||
+        file.keep ||
         file.same ||
         typeof part.data !== 'string' ||
         part.data.length > 1_398_104 ||
@@ -374,6 +414,7 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
         (!bytes.length && file.size)
       )
         throw Error('分块长度无效。');
+      job.started = true;
       const filePath = staged(job, file.slot);
       const handle = await open(filePath, part.offset ? 'a' : 'wx', 0o600);
       try {
@@ -493,25 +534,41 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
     if (state.preparing || state.pending || [...jobs.values()].some((job) => job.id === id))
       throw Error('实例有未完成的前端部署，请先取消预览或恢复后再编辑或移除实例。');
   }
-  async function commit(job, state, instance, remember) {
-    const changes = job.files
-      .filter((item) => !item.same)
-      .sort(
-        (a, b) =>
-          Number(a.name === 'index.html') - Number(b.name === 'index.html') || Number(!!a.before) - Number(!!b.before),
-      );
-    if (!changes.length) throw Error('站点文件完全相同，无需重新发布。');
+  async function verifyDependencies(job) {
+    for (const [name, before] of job.dependencies) {
+      assertJob(job);
+      if (!entryMatches(before, await siteEntry(job.site, name))) throw Error('站点依赖已变化：' + name);
+    }
+    for (const group of job.groups.values()) {
+      if (group.keep || !group.absent) continue;
+      for (const name of group.absent)
+        if (await infoOf(path.join(job.site, name))) throw Error('预览后出现新的压缩副本：' + name);
+    }
+  }
+
+  async function commit(job, state, instance, remember, rules) {
+    const changes = [...job.files.filter(item => !item.same && !item.keep), ...job.generated]
+      .sort((a, b) => Number(a.base === 'index.html') - Number(b.base === 'index.html') ||
+        Number(a.name === 'index.html') - Number(b.name === 'index.html') || Number(!!a.before) - Number(!!b.before));
+    if (!changes.length) throw Error('没有需要写入的文件，无需重新发布。');
     await checkDirectory(job.folder, false, true);
     job.progress = { phase: '核验暂存与备份', done: 0, count: changes.length };
     await checkSpace(
       vault,
-      job.files.reduce((n, f) => n + (f.before?.size || 0), 0) + 16 * 1024 ** 2,
-      changes.length + 2,
+      changes.reduce((n, f) => n + (f.before?.size || 0) + (f.limit || 0), 0) + 16 * 1024 ** 2,
+      changes.length + job.generated.length + 2,
     );
-    for (const file of job.files) {
+    await verifyDependencies(job);
+    for (const file of [...job.files, ...job.generated]) {
+      assertJob(job);
       if (!entryMatches(file.before, await siteEntry(job.site, file.name)))
         throw Error('预览后站点已变化：' + file.name);
     }
+    await prepareVariants(job, file => {
+      assertJob(job);
+      if (!file.complete && !file.same) throw Error('上传未完成，请重新预览。');
+      return fileBytes(file.same ? path.join(job.site, file.name) : staged(job, file.slot), file.hash);
+    }, (file, bytes) => atomicFile(staged(job, file.slot), bytes));
     for (const [i, item] of changes.entries()) {
       assertJob(job);
       if (!item.complete) throw Error('上传未完成，请重新预览。');
@@ -527,6 +584,8 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
     const freshScan = await scanHost(instance);
     if (freshScan.incomplete || freshScan.revision !== job.revision)
       throw Error('备份期间 Nginx 配置发生变化，请重新识别。');
+    const replaced = new Map();
+    changes.forEach((item, index) => { if (item.before) replaced.set(item.name, index); });
     const meta = {
       version: 1,
       operator: job.owner ? '管理员' : '授权访客',
@@ -538,7 +597,9 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
       createdAt: new Date().toISOString(),
       source: job.source,
       rollback: job.rollback,
-      changes: changes.map(({ name, hash, before }) => ({ name, hash, before })),
+      changes: changes.map(({ name, base, hash, before }) => ({
+        name, hash, before, paired: !before && name !== base ? replaced.get(base) : undefined,
+      })),
     };
     await saveJson(path.join(job.folder, 'manifest.json'), meta);
     // A missing journal after interruption must never be treated as a successful recovery.
@@ -553,16 +614,22 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
         assertJob(job);
         if ((await checkDirectory(job.site)) !== job.identity) throw Error('站点目录已变化。');
         await beforePublish?.(item.name);
-        if (item.before) await saveJson(path.join(job.folder, 'attempt.json'), i);
-        await publish(job.site, item, await fileBytes(staged(job, item.slot), item.hash), item.before, () =>
-          assertJob(job),
-        );
+        if (item.before || meta.changes[i].paired !== undefined) await saveJson(path.join(job.folder, 'attempt.json'), i);
+        // A newly introduced compressed copy must not grant wider read
+        // access than the existing source, including after failure recovery.
+        const inherit = item.name === item.base ? undefined :
+          job.byName.get(item.base)?.before ?? job.groups.get(item.base)?.original;
+        await publish(job.site, item, await fileBytes(staged(job, item.slot), item.hash),
+          item.before, () => assertJob(job), inherit);
         job.progress.done++;
       }
-      job.progress = { phase: '复核文件摘要', done: 0, count: job.files.length };
-      for (const file of job.files) {
+      job.progress = { phase: '复核文件摘要', done: 0, count: job.files.length + job.generated.length };
+      await verifyDependencies(job);
+      for (const file of [...job.files, ...job.generated]) {
         assertJob(job);
-        if ((await siteEntry(job.site, file.name))?.hash !== file.hash) throw Error('发布后校验失败：' + file.name);
+        const current = await siteEntry(job.site, file.name);
+        if (file.keep ? !entryMatches(file.before, current) : current?.hash !== file.hash)
+          throw Error('发布后校验失败：' + file.name);
         job.progress.done++;
       }
       const record = {
@@ -573,15 +640,18 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
         operator: job.owner ? '管理员' : '授权访客',
         createdAt: meta.createdAt,
         count: changes.length,
+        kept: job.files.filter(f => f.keep).length,
+        generated: job.generated.length,
         replaced: changes.filter((f) => f.before).length,
         size: changes.reduce((n, f) => n + (f.before?.size || 0), 0),
       };
       assertJob(job);
       for (const item of changes) job.owned.set(item.name, item.hash);
-      const managed = { ...state.managed, [digest(job.site + job.identity)]: [...job.owned] };
+      const managed = { ...state.managed, [job.siteKey]: [...job.owned] };
       await saveJson(store(job.id), {
         ...state,
         managed,
+        rules,
         pending: null,
         history: [record, ...state.history],
         selected: remember ? { site: job.site, identity: job.identity, revision: job.revision } : state.selected,
@@ -621,8 +691,7 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
     );
     const end = history.findIndex((row) => row.id === id);
     if (end < 0 || history.slice(0, end + 1).some((b) => b.deleted)) throw Error('所需的备份链不完整。');
-    const wanted = new Map(),
-      current = new Map();
+    const wanted = new Map(), current = new Map(), introduced = new Set();
     for (const record of history.slice(0, end + 1)) {
       const { folder, meta } = await backupRecord(vault, record.id);
       if (meta.instanceId !== job.id || meta.identity !== job.identity || meta.site !== job.site)
@@ -630,10 +699,15 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
       for (const [index, item] of meta.changes.entries()) {
         const name = distPath(item.name);
         if (!current.has(name)) current.set(name, item.hash);
-        if (item.before)
+        if (item.before) {
           wanted.set(name, { from: original(folder, index), hash: item.before.hash, size: item.before.size });
+          introduced.delete(name);
+        } else if (name !== distBase(name)) introduced.add(name);
       }
     }
+    // A newer backup of a sidecar added during this chain represents an
+    // intermediate release. Rebuild it from the restored original instead.
+    for (const name of introduced) if (wanted.has(distBase(name))) wanted.delete(name);
     if (!wanted.size) throw Error('此版本没有被覆盖的旧文件，不会删除新增文件。');
     let total = 0;
     for (const [name, item] of wanted) {
@@ -649,7 +723,7 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
     if (options.allowDeploy !== true) throw forbidden('未获准部署。');
     const owner = options.deployOwner === true;
     if (!owner && !options.session) throw forbidden('共享会话无效。');
-    if (!owner && ['dist-grant', 'dist-revoke', 'dist-delete', 'dist-protect', 'dist-recover'].includes(action))
+    if (!owner && ['dist-grant', 'dist-revoke', 'dist-delete', 'dist-protect', 'dist-recover', 'dist-diff', 'dist-rules'].includes(action))
       throw forbidden('仅站点管理员可进行此操作。');
     if (!['any', process.platform].includes(instance.platform)) throw Error('实例与目标操作系统不匹配。');
     const { id } = instance;
@@ -670,22 +744,8 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
         throw Error('站点目录已变化，请重新识别。');
       }
       assertJob(job);
-      if (action === 'dist-list') {
-        const query = String(input.query || '')
-          .trim()
-          .toLowerCase()
-          .slice(0, 1024);
-        const selected = job.files.filter(
-          (item) =>
-            item.name.toLowerCase().includes(query) &&
-            (!input.filter ||
-              (input.filter === 'takeover' && item.takeover) ||
-              (input.filter === 'replace' && item.before && !item.same) ||
-              (input.filter === 'add' && !item.before) ||
-              (input.filter === 'same' && item.same)),
-        );
-        return { files: changesFor(job, Math.max(0, Number(input.start) || 0), selected), count: selected.length };
-      }
+      if (action === 'dist-list') return pageOf(job, input);
+      if (job.blocked) throw Error(job.blocked);
       busy.add(job.token);
       try {
         return await chunk(job, input);
@@ -796,6 +856,31 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
       await saveJson(store(id), state);
       return true;
     }
+    if (['dist-select', 'dist-diff', 'dist-rules'].includes(action)) {
+      const job = ownJob(input, instance, options);
+      if (!job.selection || job.plan !== input.plan || job.site !== site.site || job.identity !== site.identity
+        || job.revision !== scan.revision || busy.has(job.token)) throw Error('请选择当前部署预览。');
+      assertAccess(owner, state, job);
+      busy.add(job.token);
+      try {
+        assertJob(job);
+        if (action === 'dist-diff') return await readComparison(job, input.slot);
+        if (action === 'dist-rules') {
+          if (job.started || (job.blocked && input.rules === 'save') || !['save', 'clear'].includes(input.rules)) throw Error('当前不能更新保留规则。');
+          state.rules = updatedRules(job, state, input.rules);
+          await saveJson(store(id), state);
+          job.savedRules = state.rules[job.siteKey];
+          return { saved: !!job.savedRules };
+        }
+        changeSelection(job, input.change);
+        const result = await summarize(job, input);
+        assertJob(job);
+        return result;
+      } finally {
+        busy.delete(job.token);
+        if (job.revoked) await discard(job);
+      }
+    }
     if (action === 'dist-commit') {
       const job = ownJob(input, instance, options);
       if (
@@ -807,6 +892,8 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
         input.confirm !== true
       )
         throw Error('请重新核对部署预览。');
+      if (job.blocked) throw Error(job.blocked);
+      const rules = updatedRules(job, state, input.rules);
       if (job.takeover.length) {
         const accepted = new Set(Array.isArray(input.takeover) ? input.takeover : []);
         if (job.takeover.some((index) => !accepted.has(index))) throw Error('请逐项确认接管非受管文件。');
@@ -814,7 +901,7 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
       assertAccess(owner, state, job);
       busy.add(job.token);
       try {
-        return await siteLock(job, state, () => commit(job, state, instance, input.remember === true));
+        return await siteLock(job, state, () => commit(job, state, instance, input.remember === true, rules));
       } finally {
         busy.delete(job.token);
         await discard(job);
@@ -826,10 +913,15 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
     const token = randomUUID(),
       folder = path.join(vault, token);
     const rollback = action === 'dist-rollback';
-    const owned = new Map(state.managed?.[digest(site.site + site.identity)] || []);
+    const siteKey = digest(key(site.site) + site.identity);
+    const owned = new Map(state.managed?.[siteKey] || state.managed?.[digest(site.site + site.identity)] || []);
     const job = {
       ...scope,
       owned,
+      siteKey,
+      selection: !rollback && input.selectionVersion === 1,
+      references: rollback ? new Set() : checkReferences(input),
+      savedRules: rollback ? undefined : state.rules?.[siteKey],
       id,
       session: options.session,
       ensureCurrent: options.ensureCurrent,
@@ -856,7 +948,7 @@ export function createNginxDeploy(config, readDocument, beforePublish, registere
       const summary = await prepare(job, rollback);
       assertJob(job);
       touch(job);
-      return { ...summary, changed: job.files.filter((f) => !f.same).map((f) => f.slot), directory: job.site };
+      return summary;
     } catch (e) {
       await discard(job);
       throw e;

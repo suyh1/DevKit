@@ -18,7 +18,9 @@ import HostPathPicker from './HostPathPicker';
 import LocalFilePicker from './LocalFilePicker';
 import { MotionButton } from './Motion';
 import Skeleton from './Skeleton';
-import { nginxRequest, type NginxInstance, type DeployAction } from './nginx-api';
+import { nginxRequest, type NginxInstance, type DeployAction, type DeployPlan as Plan, type DeployRules } from './nginx-api';
+import NginxDeployReview, { packageCount, readyToCommit, receiptSize as size } from './NginxDeployReview';
+import ResultPager from './ResultPager';
 import { openProjectUrl } from './project-api';
 import {
   droppedSource,
@@ -27,6 +29,7 @@ import {
   selectedFiles,
   uploadFiles,
   type DistSource,
+  type DistFile,
 } from './nginx-dist-source';
 import './nginx-deploy.css';
 
@@ -54,23 +57,6 @@ type Scan = {
   pending?: string;
   cleanup?: boolean;
 };
-type Row = { slot: number; takeover: boolean; name: string; kind: string; size: number };
-type Plan = {
-  initial?: boolean;
-  takeover: number[];
-  token: string;
-  plan: string;
-  directory: string;
-  files: Row[];
-  total: number;
-  changed: number[];
-  added: number;
-  replaced: number;
-  same: number;
-  backupSize: number;
-  required: number;
-  free: number;
-};
 type Receipt = {
   id: string;
   source: string;
@@ -80,18 +66,29 @@ type Receipt = {
   size: number;
   createdAt: string;
   count: number;
+  kept?: number;
+  generated?: number;
   deleted?: boolean;
   protected?: boolean;
   failed?: boolean;
 };
 type Progress = { phase: string; count: number; done: number };
 type Stage = 'target' | 'pick' | 'preview' | 'history' | 'result';
-const size = (bytes: number) =>
-  bytes >= 1048576
-    ? (bytes / 1048576).toFixed(2) + ' MiB'
-    : bytes >= 1024
-      ? (bytes / 1024).toFixed(1) + ' KiB'
-      : bytes + ' B';
+function receiptDetails(item: Receipt) {
+  return [
+    item.kept !== undefined ? '保留 ' + item.kept + ' 项' : '',
+    item.generated ? '重建压缩副本 ' + item.generated + ' 项' : '',
+  ].filter(Boolean).join(' · ');
+}
+
+function MissingFiles({ names }: { names: string[] }) {
+  const [page, setPage] = useState(0);
+  return <details className="ngd-missing">
+    <summary>首页引用了 {names.length} 个未打包文件，使用线上现有版本</summary>
+    <ResultPager label="已有依赖分页" jumpLabel="依赖页码" page={page} pages={Math.ceil(names.length / 50)} onPage={setPage} />
+    {names.slice(page * 50, page * 50 + 50).map(name => <code key={name}>{name}</code>)}
+  </details>;
+}
 
 export default function NginxDeploy({
   instance,
@@ -116,7 +113,6 @@ export default function NginxDeploy({
     [drag, setDrag] = useState(false),
     [browse, setBrowse] = useState(false);
   const [plan, setPlan] = useState<Plan>(),
-    [page, setPage] = useState(0),
     [confirmed, setConfirmed] = useState(false),
     [restore, setRestore] = useState<Receipt>();
   const [records, setRecords] = useState<Receipt[]>([]),
@@ -127,9 +123,13 @@ export default function NginxDeploy({
   const [hidden, setHidden] = useState(false),
     [committing, setCommitting] = useState(false),
     [events, setEvents] = useState<string[]>([]);
-  const [fileQuery, setFileQuery] = useState(''),
-    [filter, setFilter] = useState(''),
-    [matchCount, setMatchCount] = useState(0);
+  const [packageFiles, setPackageFiles] = useState<DistFile[]>([]);
+  const [missing, setMissing] = useState<string[]>([]);
+  const [rules, setRules] = useState<DeployRules>('unchanged');
+  const [rulesFeedback, setRulesFeedback] = useState('');
+  const [savingRules, setSavingRules] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [invalid, setInvalid] = useState('');
   const [accepted, setAccepted] = useState<Set<number>>(new Set());
   const pending = useRef<AbortController | null>(null),
     token = useRef(''),
@@ -145,13 +145,24 @@ export default function NginxDeploy({
   const id = instance.id;
   const access = !!scan && !scan.incomplete && !!directory && (scan.owner || scan.grants.includes(directory));
   const steps = ['部署目标', '选择包', '部署预览', '执行结果'];
-  useBeforeUnload(!!progress || waiting);
+  const preserving = !restore && plan?.selectionVersion === 1 && plan.preserve === true;
+  const manageRules = preserving && !!plan.canManage;
+  const canCommit = !!plan && readyToCommit(plan, accepted) && !reviewBusy && !invalid && confirmed;
+  useBeforeUnload(!!progress || waiting || savingRules);
   const action = <T,>(name: DeployAction, data: object = {}) =>
     nginxRequest<T>(`dist-${name}`, { id, directory, revision: scan?.revision, ...data });
   function open(stage: Stage) {
     setStage(stage);
+    if (stage !== 'preview') {
+      // ZIP entries are unpacked Blobs. Drop the previous upload manifest
+      // before reading a different package (the source itself is retained on Back).
+      setPackageFiles([]);
+      if (stage !== 'pick') {
+        setSource(undefined);
+        setPrefix(undefined);
+      }
+    }
     setConfirmed(false);
-    setPage(0);
     setError('');
     requestAnimationFrame(() => {
       const body = top.current?.closest('.pc-modal-body');
@@ -279,11 +290,14 @@ export default function NginxDeploy({
     void run('正在校验文件…', async (signal) => {
       await cancel();
       let body: object;
+      const missing: string[] = [], references: string[] = [];
+      let incoming: DistFile[] = [];
       if (backup) body = { backup: backup.id };
       else {
         if (!source || prefix === undefined) return;
-        const files = await manifest(selectedFiles(source, prefix), site?.uri || '/', signal, setProgress);
-        body = { files, source: source.name + (prefix ? ' · ' + prefix : '') };
+        incoming = selectedFiles(source, prefix);
+        const files = await manifest(incoming, site?.uri || '/', signal, setProgress, missing, references);
+        body = { files, source: source.name + (prefix ? ' · ' + prefix : ''), missing, references, selectionVersion: 1 };
       }
       signal.throwIfAborted();
       setProgress('正在核对站点内容、权限和可用空间…');
@@ -294,47 +308,74 @@ export default function NginxDeploy({
         signal.throwIfAborted();
         return;
       }
-      setFileQuery('');
-      setFilter('');
-      setMatchCount(data.changed.length + data.same);
-      setAccepted(new Set());
-      setPlan(data);
+      if (missing.length && data.selectionVersion !== 1) {
+        await cancel();
+        throw Error('目标端不能核对缺失的首页依赖。请升级目标端，或补齐部署包文件：' + missing[0]);
+      }
+      setPackageFiles(incoming);
+      setMissing(missing);
+      setInvalid('');
+      setReviewBusy(false);
+      updatePlan(data);
       setRestore(backup);
       setWaiting(false);
       open('preview');
     });
   }
-  function list(offset: number, kind = filter) {
-    void run('正在读取清单…', async () => {
-      const { files, count } = await action<{ files: Row[]; count: number }>('list', {
-        token: token.current,
-        start: offset,
-        query: fileQuery,
-        filter: kind,
-      });
-      setMatchCount(count);
-      setFilter(kind);
-      setPage(offset);
-      setPlan((p) => (p ? { ...p, files } : p));
-    });
+  function resetApprovals() {
+    setAccepted(new Set());
+    setConfirmed(false);
+    setRules('unchanged');
+    setRulesFeedback('');
+  }
+  function updatePlan(next: Plan) {
+    resetApprovals();
+    setPlan(next);
+  }
+  async function saveRules() {
+    if (!manageRules || !plan || plan.changed.length || !token.current || reviewBusy || savingRules ||
+      rules === 'unchanged' || (rules === 'save' && plan.blocked) || invalid || waiting || progress) return;
+    if (!(await confirm({
+      title: rules === 'save' ? '保存此站点的保留规则？' : '清除此站点的保留规则？',
+      context: title,
+      detail: plan.directory + '\n' + (rules === 'save'
+        ? '记住文件、目录与配置替换选择。下次勾选「配置文件保留」时应用，不影响默认的全部替换。不会部署文件或生成备份。'
+        : '下次勾选「配置文件保留」时使用推荐选择。本次清单和线上文件保持不变。'),
+      confirm: rules === 'save' ? '保存规则' : '清除规则',
+      cancel: '取消',
+    }))) return;
+    setSavingRules(true);
+    setRulesFeedback('');
+    setError('');
+    try {
+      const next = await action<{ saved: boolean }>('rules', { token: plan.token, plan: plan.plan, rules });
+      setPlan({ ...plan, saved: next.saved });
+      setRules('unchanged');
+      setRulesFeedback(next.saved ? '已保存本站规则，本次未部署文件。' : '已清除本站规则，当前选择不变。');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSavingRules(false);
+    }
   }
   function result(record: Receipt) {
     setWaiting(false);
     setReceipt(record);
     token.current = '';
+    if (!record.failed && manageRules && rules !== 'unchanged')
+      log(rules === 'save' ? '已记住本站保留与替换选择。' : '已清除本站保留规则。');
     log(record.failed ? '主机已完成失败恢复。' : '目标主机复核完成，未重载 Nginx。');
     open('result');
   }
   function submit() {
-    if (!plan || !confirmed || !token.current || waiting) return;
+    if (!plan || !canCommit || !token.current || waiting || savingRules) return;
     void run('准备传输…', async (signal) => {
       setEvents([]);
       const current = token.current;
       try {
         if (!restore && source && prefix !== undefined) {
-          const files = selectedFiles(source, prefix);
           await uploadFiles(
-            files,
+            packageFiles,
             plan.changed,
             signal,
             (chunks) => action('chunk', { token: current, chunks }),
@@ -381,6 +422,7 @@ export default function NginxDeploy({
             plan: plan.plan,
             confirm: true,
             takeover: [...accepted],
+            ...(manageRules && { rules }),
             remember,
           }),
         );
@@ -440,6 +482,7 @@ export default function NginxDeploy({
     });
   }
   function leave() {
+    if (savingRules) return;
     if (committing) {
       setHidden(true);
       return;
@@ -450,6 +493,15 @@ export default function NginxDeploy({
     }
     void cancel();
     close();
+  }
+  function focusConfirmation() {
+    const body = top.current?.closest('.pc-modal-body');
+    const next = body?.querySelector<HTMLElement>('.ngd-files input:not(:checked)')
+      ?? (accepted.size < (plan?.takeover.length ?? 0)
+        ? body?.querySelector<HTMLElement>('.ngd-takeover')
+        : body?.querySelector<HTMLElement>('.ngd-confirm input'));
+    next?.scrollIntoView({ block: 'nearest' });
+    next?.focus({ preventScroll: true });
   }
   const footer = (
     <footer>
@@ -503,8 +555,17 @@ export default function NginxDeploy({
         </>
       ) : stage === 'preview' ? (
         <>
+          {plan && <span className="ngd-foot-summary" role="status">
+            {savingRules ? '正在更新站点规则…' : reviewBusy ? '正在更新清单…'
+              : invalid ? '需重新预览' : plan.blocked ? '请检查阻止部署的原因'
+              : !plan.changed.length ? '没有文件需要写入'
+              : accepted.size < plan.takeover.length ? <button type="button" className="text-button" onClick={focusConfirmation}>
+                还需确认 {plan.takeover.length - accepted.size} 项接管</button>
+              : !confirmed ? <button type="button" className="text-button" onClick={focusConfirmation}>核对最终范围</button>
+              : '将写入 ' + (plan.changed.length + (plan.generated ?? 0)) + ' 项'}
+          </span>}
           <button
-            className="text-button"
+            className="text-button" disabled={savingRules || reviewBusy}
             onClick={() =>
               void run('正在取消预览…', async () => {
                 await cancel();
@@ -514,13 +575,12 @@ export default function NginxDeploy({
           >
             上一步
           </button>
-          <MotionButton
-            className="run-button"
-            disabled={!confirmed || !plan?.changed.length || accepted.size !== plan.takeover.length}
-            onClick={submit}
-          >
-            备份并{restore ? '回滚' : '部署'}
-          </MotionButton>
+          {invalid ? <button className="run-button" disabled={reviewBusy} onClick={() => preview(restore)}>重新预览</button>
+            : plan && !plan.changed.length && !plan.blocked
+              ? <button className="run-button" disabled={savingRules || reviewBusy || rules !== 'unchanged'} onClick={leave}>完成</button>
+              : <MotionButton className="run-button" disabled={!canCommit} onClick={submit}>
+                备份并{restore ? '回滚' : '部署'}
+              </MotionButton>}
         </>
       ) : stage === 'history' ? (
         <button className="secondary-button" onClick={() => open('target')}>
@@ -588,7 +648,7 @@ export default function NginxDeploy({
       )}
       <Modal
         active={active && !hidden}
-        className="ngd"
+        className={stage === 'preview' ? 'ngd ngd-preview' : 'ngd'}
         icon={<CloudUpload size={20} />}
         description={title}
         title={
@@ -634,7 +694,7 @@ export default function NginxDeploy({
             {progress}
           </div>
         )}
-        <fieldset className="ngd-body" disabled={!!progress}>
+        <fieldset className="ngd-body" disabled={!!progress || savingRules || waiting}>
           {stage === 'target' && (
             <>
               {!scan && !error && <Skeleton label="正在识别站点…" kind="list" />}
@@ -839,109 +899,67 @@ export default function NginxDeploy({
 
           {stage === 'preview' && plan && (
             <>
-              {targetLine}
-              <div className="ngd-box">
-                <div>来源　{restore ? '备份 ' + restore.id : source?.name + ' / ' + prefix}</div>
-                <div>
-                  文件　{plan.same + plan.changed.length} 项 · {size(plan.total)}
-                </div>
-                <strong>
-                  新增 {plan.added} 项 · 覆盖 {plan.replaced} 项 · 相同 {plan.same} 项 · 删除 0 项
-                </strong>
-                <div>
-                  备份原文 {size(plan.backupSize)} · 预留 {size(plan.required)} · 站点可用 {size(plan.free)}
+              <div className="ngd-overview">
+                {targetLine}
+                <div className="ngd-box">
+                  <div>来源　<code>{restore ? '备份 ' + restore.id : source?.name + (prefix ? ' / ' + prefix : '')}</code> · {packageCount(plan)} 项 · {size(plan.total)}</div>
+                  <div>备份 {size(plan.backupSize)} · 预留 {size(plan.required)} · 可用 {size(plan.free)}</div>
                 </div>
               </div>
+              <div className="ngd-counts" role="status">
+                <strong>新增 {plan.added}</strong><strong>覆盖 {plan.replaced}</strong><span>相同 {plan.same}</span>
+                {preserving && <strong>保留 {plan.kept ?? 0}{!!plan.skipped && '（含跳过 ' + plan.skipped + '）'}</strong>}
+                {!!plan.generated && <strong>另重建 {plan.generated} 个压缩副本</strong>}
+                <span>删除 0</span>
+              </div>
+              {!!missing.length && <MissingFiles names={missing} />}
               {plan.initial && (
-                <div className="ngd-alert">
-                  初始化站点将新增首页，原目录没有 index.html
-                  可恢复。失败或回滚时保留新增项（含首页），请确认目标为空白站点。
+                <div className="ngd-caution">
+                  初始化站点将新增首页，原目录没有 index.html 可恢复。失败或回滚时保留新增项（含首页），请确认目标为空白站点。
                 </div>
               )}
-              {!!plan.takeover.length && (
-                <small>
-                  清单含 {plan.takeover.length} 个尚未接管或被外部修改的文件，请逐项核对后勾选，已确认 {accepted.size}{' '}
-                  个。
-                </small>
-              )}
-              <details open={plan.takeover.length > 0 || undefined}>
-                <summary>核对覆盖与新增清单</summary>
-                {plan.changed.length + plan.same > 50 && (
-                  <div className="ngd-row ngd-filter">
-                    <select aria-label="文件类型" value={filter} onChange={(e) => list(0, e.target.value)}>
-                      <option value="">全部文件</option>
-                      <option value="takeover">需接管</option>
-                      <option value="replace">覆盖</option>
-                      <option value="add">新增</option>
-                      <option value="same">相同</option>
-                    </select>
-                    <TextInput
-                      aria-label="筛选文件路径"
-                      value={fileQuery}
-                      onChange={(e) => setFileQuery(e.target.value)}
-                      placeholder="输入相对路径"
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') list(0);
-                      }}
-                    />
-                    <button className="text-button" onClick={() => list(0)}>
-                      筛选
-                    </button>
+              {plan.blocked && <div className="ngd-alert" role="alert">{plan.blocked}</div>}
+              {invalid && <div className="ngd-alert" role="alert">{invalid} 无法确认最新选择，请重新预览。</div>}
+              <fieldset disabled={!!invalid} className="ngd-selection">
+                <NginxDeployReview key={plan.token} plan={plan} files={packageFiles} rollback={!!restore}
+                  active={active && !hidden} request={action} onUpdate={updatePlan}
+                  onBusy={(busy, changing) => { if (changing) resetApprovals(); setReviewBusy(busy); }}
+                  onInvalid={reason => { setInvalid(reason); setAccepted(new Set()); setConfirmed(false); }}
+                  accepted={accepted} onAccept={next => { setAccepted(next); setConfirmed(false); }} />
+                {preserving && (
+                  <div className="ngd-rules">
+                    <small>{plan.saved ? '本站有已记规则，每次预览首次开启时应用。' : '推荐保留线上已有配置。'}
+                      {manageRules ? '可记住目录、文件及取消保留的配置。' : '本次调整不会修改站点规则。'}</small>
+                    {manageRules && <div className="ngd-rule-controls">
+                      <label><input type="checkbox" checked={rules === 'save'} disabled={reviewBusy || !!plan.blocked}
+                        onChange={e => { setRules(e.target.checked ? 'save' : 'unchanged'); setConfirmed(false); setRulesFeedback(''); }} />
+                        {plan.changed.length ? '部署成功后记住本站选择' : '记住本站选择'}
+                      </label>
+                      {plan.saved && <button className="text-button" disabled={reviewBusy}
+                        onClick={() => { setRules(rules === 'clear' ? 'unchanged' : 'clear'); setConfirmed(false); setRulesFeedback(''); }}>
+                        {rules === 'clear' ? '撤销清除' : '清除本站规则'}
+                      </button>}
+                      {rules === 'clear' && <small>{plan.changed.length ? '部署成功后清除，本次选择不变。' : '确认清除后，下次开启时使用推荐选择。'}</small>}
+                      {!plan.changed.length && rules !== 'unchanged' && <button className="secondary-button"
+                        disabled={reviewBusy} onClick={() => void saveRules()}>{rules === 'clear' ? '确认清除' : '仅保存规则'}</button>}
+                    </div>}
+                    {rulesFeedback && <small role="status">{rulesFeedback}</small>}
                   </div>
                 )}
-                <div className="ngd-row">
-                  <button className="text-button" disabled={!page} onClick={() => list(page - 50)}>
-                    上一页
-                  </button>
-                  {matchCount ? page / 50 + 1 + ' / ' + Math.ceil(matchCount / 50) : '没有匹配项'}
-                  <button className="text-button" disabled={page + 50 >= matchCount} onClick={() => list(page + 50)}>
-                    下一页
-                  </button>
-                </div>
-                <div className="ngd-files" key={page}>
-                  {plan.files.map((row) => (
-                    <div key={row.name}>
-                      <span>{row.kind}</span>
-                      {row.takeover ? (
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={accepted.has(row.slot)}
-                            onChange={(e) => {
-                              const next = new Set(accepted);
-                              if (e.target.checked) next.add(row.slot);
-                              else next.delete(row.slot);
-                              setAccepted(next);
-                            }}
-                          />
-                          接管 <code>{row.name}</code>
-                        </label>
-                      ) : (
-                        <code>{row.name}</code>
-                      )}
-                      <small>{size(row.size)}</small>
-                    </div>
-                  ))}
-                </div>
-              </details>
-              {!!plan.changed.length && (
-                <div>
-                  <ShieldCheck size={16} />{' '}
-                  权限与空间检查通过。先备份再逐文件替换，最后更新首页。保留未列出的文件，不重载 Nginx。
-                </div>
+              </fieldset>
+              {!!plan.changed.length && !plan.blocked && !invalid && (
+                <small><ShieldCheck size={14} /> 权限与空间检查通过。先备份再替换，首页最后更新。未列出的文件保留，不重载 Nginx。</small>
               )}
               {waiting && !committing && (
                 <div className="ngd-alert">尚未取得结果。请先查询主机记录，避免重复提交。</div>
               )}
-              {!waiting &&
-                (plan.changed.length ? (
-                  <label>
-                    <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-                    我已核对目标主机、部署目录和清单，确认允许覆盖所列文件
-                  </label>
-                ) : (
-                  <strong>所有文件均相同，无需部署。</strong>
-                ))}
+              {!waiting && !invalid && !plan.blocked && (plan.changed.length ? (
+                <label className="ngd-confirm">
+                  <input type="checkbox" checked={confirmed} disabled={reviewBusy || !readyToCommit(plan, accepted)}
+                    onChange={e => setConfirmed(e.target.checked)} />
+                  我已核对目标主机、部署目录和清单，确认允许覆盖所列文件
+                </label>
+              ) : <strong>{plan.kept ? '其余文件均相同，本次无需写入文件或备份。' : '所有文件均相同，无需部署。'}</strong>)}
             </>
           )}
           {stage === 'history' && (
@@ -959,6 +977,7 @@ export default function NginxDeploy({
                     {item.location || item.id}
                     {item.size !== undefined ? ' · ' + size(item.size) : ''}
                   </small>
+                  {receiptDetails(item) && <small>{receiptDetails(item)}</small>}
                   {item.deleted ? (
                     '备份已删除'
                   ) : (
@@ -997,6 +1016,7 @@ export default function NginxDeploy({
               <div className="ngd-box">
                 {receipt.failed ? '已恢复原文件' : '已更新 ' + receipt.count + ' 个文件'} · 备份编号{' '}
                 <code>{receipt.id}</code>
+                {receiptDetails(receipt) && <div>{receiptDetails(receipt)}</div>}
               </div>
             </>
           )}

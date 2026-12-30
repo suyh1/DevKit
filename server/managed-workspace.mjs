@@ -39,7 +39,7 @@ export function workspaceRights({ edit, control, backend, deploy, deployOwner, r
 export function authorizeWorkspace(module, action, { edit, control, deploy, deployOwner, remoteAdmin }) {
   if (module === 'nginx' && typeof action === 'string' && action.startsWith('dist-')) {
     const ownerOnly = ['dist-grant', 'dist-revoke'].includes(action);
-    const admin = ownerOnly || (remoteAdmin !== true && ['dist-protect','dist-delete','dist-recover'].includes(action));
+    const admin = ownerOnly || (remoteAdmin !== true && ['dist-protect','dist-delete','dist-recover','dist-rules','dist-diff'].includes(action));
     if (deploy === true && edit === true && control === true && (!admin || deployOwner === true)) return;
     throw Object.assign(Error(admin ? '仅目标机所有者可管理部署授权与备份。' : '部署前端需要编辑、运行管理和前端部署权限。'), { status: 403 });
   }

@@ -9,6 +9,20 @@ export const distLimits = {
   ratio: 100,
 };
 
+// Nginx serves these exact suffixes. Never recursively unwrap an archive.
+export function distBase(name) {
+  return name.endsWith('.gz') || name.endsWith('.br') ? name.slice(0, -3) : name;
+}
+
+// A suggestion for the deployment preview, not a substitute for distPath.
+export function isDistConfig(name) {
+  const base = distBase(name);
+  if (/(?:^|\/)configs?\//i.test(base)) return true;
+  const file = base.slice(base.lastIndexOf('/') + 1);
+  return /\.(?:[cm]?js|json)$/i.test(file) &&
+    /(?:config(?:s)?|(?:^|[._-])(?:env|settings))(?:[._-]|$)/i.test(file);
+}
+
 export function distPath(value, resource = true) {
   if (
     typeof value !== 'string' ||
@@ -30,15 +44,16 @@ export function distPath(value, resource = true) {
     )
   )
     throw Error('拒绝绝对路径、隐藏文件或越界路径：' + value);
-  if (
-    resource &&
-    (parts.some((part) => /^(uploads?|data|storage|logs?|conf(?:ig)?|secrets?|backups?|certs?|private)$/i.test(part)) ||
-      /^(?:runtime[-.]?config|env|config|settings|appsettings)(?:[.-]|$)/i.test(parts.at(-1)) ||
-      !/\.(?:html?|js|mjs|cjs|css|json|webmanifest|ico|svg|png|gif|webp|avif|jpe?g|bmp|woff2?|ttf|otf|eot|wasm|txt|xml|mp[34]|ogg|webm|wav|pdf|map)$/i.test(
-        value,
-      ))
-  )
-    throw Error('不能覆盖保留目录、配置或非静态资源：' + value);
+  if (resource) {
+    const file = distBase(parts.at(-1));
+    if (
+      parts.some((part) => /^(uploads?|data|storage|logs?|conf|secrets?|backups?|certs?|private|credentials?|keys?)$/i.test(part)) ||
+      /^(?:appsettings|secrets?|credentials?|passwords?|private[-_]?key)(?:[._-]|$)/i.test(file) ||
+      (/^(?:runtime[-.]?config|env|config|settings)(?:[.-]|$)/i.test(file) && !/\.(?:[cm]?js|json)$/i.test(file)) ||
+      !/\.(?:html?|js|mjs|cjs|css|json|webmanifest|ico|svg|png|gif|webp|avif|jpe?g|bmp|woff2?|ttf|otf|eot|wasm|txt|xml|mp[34]|ogg|webm|wav|pdf|map)$/i.test(file)
+    )
+      throw Error('不能覆盖保留目录、敏感配置或非静态资源：' + value);
+  }
   return parts.join('/');
 }
 
@@ -46,6 +61,7 @@ export function validateDistFiles(files) {
   if (!Array.isArray(files) || !files.length || files.length > distLimits.entries)
     throw Error('部署包文件数应在 1 至 20,000 之间。');
   const names = new Set(),
+    groups = new Map(),
     directories = new Set();
   let total = 0;
   for (const item of files) {
@@ -60,6 +76,12 @@ export function validateDistFiles(files) {
       throw Error('请检查部署包的路径和文件大小。');
     const key = name.toLowerCase();
     if (names.has(key) || directories.has(key)) throw Error('部署包有同名文件或目录：' + name);
+    // Distinct names such as App.js and app.js.gz may identify one resource
+    // on a case-insensitive volume. Never let their deployment choices split.
+    const base = distBase(name), groupKey = base.toLowerCase(), first = groups.get(groupKey);
+    if (first && distBase(first) !== base)
+      throw Error('同一资源的路径大小写不一致，请统一后重新选择：' + first + '、' + name);
+    if (!first) groups.set(groupKey, name);
     names.add(key);
     let pos = key.indexOf('/');
     while (pos >= 0) {

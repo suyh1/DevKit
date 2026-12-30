@@ -72,6 +72,8 @@
     "server/nginx-create.mjs",
     "server/nginx-deploy.mjs",
     "server/nginx-directories.mjs",
+    "server/nginx-dist-plan.mjs",
+    "server/nginx-dist-variants.mjs",
     "server/nginx-draft.mjs",
     "server/nginx-inspection.mjs",
     "server/nginx-manager.mjs",
