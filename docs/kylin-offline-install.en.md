@@ -7,8 +7,21 @@ Choose by the **native package database** and `uname -m`. On dpkg-managed Kylin 
 ## Before installation
 
 - Inspect `/etc/os-release`, `getconf GNU_LIBC_VERSION`, `rpm --eval '%{_arch}'`, `rpm -q glibc` and the versions provided by the active loader. Electron 45 in the two 4.1.1 packages imports up to GLIBC_2.25. The native XCap addon imports GLIBC_2.30. Checking the main binary alone misses this dependency. DEBs still ship that npm module. The new RPMs target glibc 2.28 by building the addon separately from the same upstream revision. Neither 2.28 nor 2.34 alone establishes OS compatibility. Validate each OS, architecture, GTK 3, NSS, graphics stack and security policy independently.
-- Stop if the same architecture has both ky10 and el9 glibc records. Ask the administrator to audit ownership with `rpm -qf` and `rpm -V glibc`. Never replace system libraries, bypass dependency checks or disable the Chromium sandbox.
 - Quit DevKit. Back up and verify `/opt/devkit/configs`, `/opt/devkit/official-plugins`, user profiles, offline libraries and external business data with their ownership. Keep a known-good previous package. After an accidental DEB installation, inspect `dpkg --audit`, `dpkg-query -W devkit`, the package file list and RPM ownership. Stop on conflicting ownership or an unknown command link. Only an administrator who has verified exclusive ownership and safe package scripts should resolve the incomplete transaction with its original package manager. The RPM never runs dpkg.
+
+## Offline glibc preflight on RPM systems
+
+Copy just `scripts/check-kylin.sh` from a trusted source revision that includes the new check. Keep the relative path shown below and run it as a regular user on the offline host. This read-only mode checks glibc alone. It requires no network access, installed DevKit or extracted RPM.
+
+```sh
+sh scripts/check-kylin.sh --rpm-preflight
+```
+
+- The active glibc must be at least 2.28. An installed glibc RPM record must match both the native architecture and the exact runtime version. Records for other architectures do not count.
+- Multiple native records trigger a warning and an additional check of the active libc and dynamic loader. The SHA-256 digests of both files must match the same qualifying glibc RPM record. For example, on aarch64 with both ky10 2.28 and el9 2.34 records and a 2.34 runtime, both digests must match a single aarch64 2.34 record. If the check passes, continue with dependency, path conflict and desktop checks. Ask an administrator to review why the records coexist.
+- If verification fails or file ownership cannot be established, stop the installation. Give the administrator the full preflight output, the results of `getconf GNU_LIBC_VERSION`, `rpm -q glibc` and `rpm -V glibc`, and the `rpm -qf` results for the actual libc and loader paths. Never delete glibc records, replace system libraries, bypass dependencies or installation scripts, or disable the Chromium sandbox.
+
+**The published 4.2.4 RPM still rejects multiple native glibc records.** Updating the source or running the standalone check cannot change the old package's `%pre` script. Only builds containing the new check apply this policy during installation. Bring the updated RPM and its matching checksums to the offline host.
 
 ## Scope of glibc 2.28 checks
 

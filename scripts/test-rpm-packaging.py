@@ -8,10 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from linux_runtime_report import ARCHES, elf_report, runtime_report
+from linux_runtime_report import ARCHES, digest, elf_report, rpm_spec_template, runtime_report
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = (ROOT / 'build/linux/devkit.spec.in').read_text()
+SPEC = rpm_spec_template(ROOT)
 
 
 class RpmPolicy(unittest.TestCase):
@@ -94,6 +94,86 @@ class RpmPolicy(unittest.TestCase):
         self.assertIn('%attr(4755,root,root) /opt/devkit/chrome-sandbox', SPEC)
         self.assertNotIn('%postun', SPEC)
 
+    def test_package_verifier_checks_actual_installer(self):
+        check = runpy.run_path(str(ROOT / 'scripts/verify-rpm.py'))['check_preinstall']
+        pre = SPEC.split('\n%pre\n')[1].split('\n%post\n')[0].replace('%%', '%')
+        requires = {'/usr/bin/sha256sum'}
+        check(pre, requires)
+        for body, dependencies in [(pre, set()), (pre.replace('\ncheck_rpm_glibc\n', '\n'), requires),
+                                   (pre.replace('%{FILEDIGESTS}', '%%{FILEDIGESTS}'), requires)]:
+            with self.assertRaisesRegex(ValueError, 'pre-install'):
+                check(body, dependencies)
+
+    def test_glibc_preflight(self):
+        """Run the same cases through the standalone script and the RPM preflight."""
+        shell = r"""
+rpm() {
+  case "$1" in
+    --eval) printf '%s\n' "$CPU" ;;
+    -q)
+      case "$4" in
+        *FILEDIGESTS*) printf '%s\n' "$FILES" ;;
+        *) printf '%s\n' "$RECORDS" ;;
+      esac ;;
+    *) return 1 ;;
+  esac
+}
+getconf() {
+  if [ "${LD_TRACE_LOADED_OBJECTS:-}" = 1 ]; then printf '%s\n' "$TRACE"
+  else printf '%s\n' "$RUNTIME"; fi
+}
+"""
+        pre = SPEC.split('\n%pre\n')[1].split('if [ -e /var/lib/dpkg/status ]')[0].replace('%%', '%')
+        diagnostic = (ROOT / 'scripts/check-kylin.sh').read_text()
+        with tempfile.TemporaryDirectory() as folder:
+            def check(ok, message='', **updates):
+                env = dict(defaults, **updates)
+                for name, cmd in [('rpm', pre), ('diagnostic', diagnostic)]:
+                    with self.subTest(entrypoint=name, records=env['RECORDS'], runtime=env['RUNTIME'], message=message):
+                        script = shell + cmd.replace('interp=/lib', f'interp={folder}/lib')
+                        result = subprocess.run(['sh', '-c', script, 'test', '--rpm-preflight'],
+                                                env=env, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+                        self.assertIn(message, result.stderr)
+                        if ok:
+                            self.assertEqual('WARNING' in result.stderr, bool(message))
+                            self.assertEqual('verified glibc-' in result.stderr, bool(message))
+
+            for cpu, interp in [('aarch64', 'lib/ld-linux-aarch64.so.1'), ('x86_64', 'lib64/ld-linux-x86-64.so.2')]:
+                loader = Path(folder, interp)
+                loader.parent.mkdir(exist_ok=True)
+                loader.write_bytes(b'loader')
+                libc = loader.with_name('libc.so.6')
+                libc.write_bytes(b'libc')
+                trace = f'libc.so.6 => {libc} (0x01)\n{loader} (0x02)'
+                records = f'{cpu} 2.28\n{cpu} 2.34'
+                old = f'pkg {cpu} 2.28 98.p02.ky10'
+                active = f'pkg {cpu} 2.34 100.el9_4.2'
+                libc_entry, ld_entry = f'{digest(libc)} {libc}', f'{digest(loader)} {loader}'
+                both = libc_entry + '\n' + ld_entry
+                defaults = dict(PATH=os.environ['PATH'], LC_ALL='C', CPU=cpu, RUNTIME='glibc 2.34',
+                                RECORDS=records, TRACE=trace, FILES=f'{old}\n{active}\n{both}')
+                check(True, 'WARNING')
+                check(True, 'WARNING', RECORDS=f'{cpu} 2.34\n{cpu} 2.28', FILES=f'{active}\n{both}\n{old}')
+                check(True, 'WARNING', RECORDS=f'{cpu} 2.34\n{cpu} 2.34')
+                check(True, 'WARNING', RUNTIME='glibc 2.28', FILES=f'{old}\n{both}\n{active}')
+                check(True, RECORDS=f'i686 2.28\n{cpu} 2.34', TRACE='', FILES='')
+                check(True, RECORDS=f'{cpu} 2.28', RUNTIME='glibc 2.28')
+                check(False, 'no ' + cpu, RECORDS=f'{cpu} 2.28\ni686 2.34')
+                check(False, 'no ' + cpu, RECORDS=f'{cpu} 2.3', RUNTIME='glibc 2.30')
+                for invalid in ['2.9', '2.27', '2.34extra', '2.34\nglibc 2.28', 'unknown']:
+                    check(False, 'expected glibc', RUNTIME='glibc ' + invalid, RECORDS=f'{cpu} {invalid}')
+                check(False, 'cannot identify', TRACE='')
+                check(False, 'cannot identify', TRACE=trace + '\n' + trace)
+                check(False, 'differs', TRACE=trace.replace(str(loader), '/unrelated/ld.so'))
+                # Both hashes exist, but no individual record contains both.
+                check(False, 'cannot verify', FILES=f'{active}\n{libc_entry}\npkg {cpu} 2.34 alt\n{ld_entry}')
+                check(False, 'cannot verify', FILES=f'{old}\n{both}\n{active}')
+                check(False, 'cannot verify', FILES=f'pkg i686 2.34 other\n{both}')
+                check(False, 'cannot verify', FILES='')
+                libc.write_bytes(b'modified')
+                check(False, 'cannot verify')
+
     def test_transaction_scripts_with_isolated_paths(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -121,6 +201,7 @@ getconf() { echo 'glibc 2.34'; }
                                         env={'PATH': os.environ['PATH'], 'LC_ALL': 'C', 'RECORDS': records})
                 self.assertEqual(result.returncode == 0, success, result.stderr)
             run('pre', False, 'aarch64 2.28')
+            # Multiple records with no loader evidence must still fail.
             run('pre', False, 'aarch64 2.34\naarch64 2.28')
             run('pre', True, 'aarch64 2.34\nx86_64 2.28')
             for directory in (app.parent, app):

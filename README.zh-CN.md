@@ -7,7 +7,7 @@
 <p align="center"><a href="README.md" lang="en">English</a> · <strong>简体中文</strong></p>
 <p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
 <p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-zh-CN.svg" alt="下载 DevKit" width="214" height="48"></a></p>
-<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v4.2.4 · 发布说明</a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v4.2.5 · 发布说明</a></p>
 
 接口文档采用已保存的定义，不套用调试环境。检查脱敏后的示例再复制或单独另存请求、响应样例。在「校验」页复制或导出会得到校验结果。
 
@@ -17,7 +17,7 @@
 
 DevKit 是中文界面的本地开发工作台。基础安装提供 **7 类、89 个离线工具**，还可在局域网共享项目中心、Nginx 配置与实例管理、接口设计、文档与调试工作台。桌面端基于 Electron + React + TypeScript，Windows、Linux amd64、Linux ARM64 与 macOS Apple Silicon (ARM64) 共用内置 Chromium，无需目标电脑另装 Node.js、Python、Java、WebView2 或 WebKitGTK。运行 Nginx 实例需单独安装对应系统和架构的 nginx。
 
-当前版本：**v4.2.4**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
+当前版本：**v4.2.5**。工具输入和结果默认只保存在内存中；偏好、收藏、主动保存的 API 项目、HTTP 请求集合、服务管理和项目中心配置按各自规则保存。局域网共享和远程主机连接、手动入口检测、启用的定时监控及显式发送的 HTTP 调试请求会使用网络，无遥测和远程字体。运行 JAR、npm 项目或解释器脚本时，请在目标主机安装对应的运行时。
 
 ## 开始使用
 
@@ -28,7 +28,7 @@ DevKit 是中文界面的本地开发工作台。基础安装提供 **7 类、89
 
 从侧栏的[官方插件](#官方插件)安装需要的工具和共享栏目。公用主机应由管理员核对访客权限和已有数据后再启用后台服务。离线安装请同时准备插件包与匹配的签名清单。
 
-1. Windows 使用 `DevKit_4.2.4_x64-setup.exe`。Linux 按系统原生包管理器和 CPU 选择 [DEB 或 RPM](docs/kylin-offline-install.md)，麒麟桌面通常用 DEB，麒麟高级服务器通常用 RPM，RPM 以 glibc 2.28 为兼容目标，仍需核对具体系统与桌面环境。Apple Silicon Mac 通常使用 `arm64.dmg`。**因没有可用的 macOS 构建机，仅 4.2.4 跳过 DMG。**发行合集目录为 `artifacts/release-4.2.4/`。
+1. Windows 使用 `DevKit_4.2.5_x64-setup.exe`。Linux 按系统原生包管理器和 CPU 选择 [DEB 或 RPM](docs/kylin-offline-install.md)，麒麟桌面通常用 DEB，麒麟高级服务器通常用 RPM，RPM 以 glibc 2.28 为兼容目标，仍需核对具体系统与桌面环境。Apple Silicon Mac 通常使用 `arm64.dmg`。**因没有可用的 macOS 构建机，仅 4.2.4 跳过 DMG。**发行合集目录为 `artifacts/release-4.2.5/`。
 2. 在总览粘贴文本，可直接筛选接收工具并点「新建并带入」，原任务保持不变。同一工具有多份草稿时可选择继续哪一份，或新建空白任务。启用支持内容识别的搜索插件后，在总览输入短句，停顿后即可选择匹配动作。例如「9020端口是谁在用」会打开端口占用排查并按 9020 筛选，「我想要 JSON，手头是 TSV」会打开 CSV 转 JSON 并选中制表符。也可以粘贴内容、点「识别内容」处理长文本，或拖入证书和 ZIP/JAR 文件。粘贴 HTTP 地址后，可将它带入快速请求。按 `Ctrl/Cmd + K` 打开全局搜索。
 3. 需要管理开发、测试、生产入口时，从侧栏“共享栏目”进入“项目中心”，添加项目与配置档案；其他电脑需要访问时，使用顶部工具栏的“局域网共享”统一开放模块和设置权限。
 4. 管理其他电脑时，在“共享栏目 → 远程主机与终端”保存 DevKit 共享或 SSH 连接，并勾选所需栏目。回到服务管理或 Nginx 配置，添加实例时选择本机或已保存的目标主机。浏览远程文件时可直接打开绝对目录，也可逐级浏览。在“局域网共享”开放“远程主机与终端”后，获准的访客可查看同一份主机清单，并按监控和日志权限查看对应主机的记录。
@@ -36,6 +36,8 @@ DevKit 是中文界面的本地开发工作台。基础安装提供 **7 类、89
 6. 点击窗口关闭按钮，选择「退出软件」或「最小化到托盘」。退出或重新加载时会提醒尚未保存的文本任务。想下次继续，可回到顶部「工作区」保存 JSON，之后用「恢复工作区」打开。关闭行为可在「偏好设置 → 窗口与托盘」调整。
 
 Windows 解压版需要保留整个应用目录，再运行 `devkit.exe`。Windows 安装包与 macOS `.dmg` 当前均未配置开发者代码签名；macOS 拖入 `/Applications` 后若首次启动被系统拦截，可在终端执行一次 `xattr -cr /Applications/DevKit.app`。Linux / 麒麟离线安装、基础库检查和启动排查见 [麒麟 V10 部署说明](docs/kylin-offline-install.md)。
+
+**RPM 离线预检。** 安装前可单独复制新版脚本，运行 `sh scripts/check-kylin.sh --rpm-preflight`。它只读核验 glibc，无需安装 DevKit。运行版本须至少为 2.28，并有同架构、同版本的 RPM 记录。若同架构有多条记录，会警告并核对实际 libc 和动态加载器的 SHA-256 是否同时匹配同一条记录。失败时请停止安装，[保留诊断信息交管理员核查](docs/kylin-offline-install.md#离线预检-rpm-主机的-glibc)，不要绕过检查。新策略仅对包含这项变更的构建生效，已发布的 4.2.4 RPM 仍拒绝同架构多条记录。
 
 ## 工具功能
 
@@ -456,7 +458,7 @@ HTTPS 入口显示证书到期时间，可在 Webhook 设置中启用剩余 30 �
 
 ### 独立服务部署
 
-适合常驻主机：解压 `DevKit_ProjectCenter_4.2.4_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
+适合常驻主机：解压 `DevKit_ProjectCenter_4.2.5_node24.zip`，**服务端准备 Node.js 24+**，无需 `npm install`；浏览器客户端无需安装运行时。首次启动需提供口令。
 
 Windows PowerShell：
 
@@ -650,17 +652,17 @@ npm run desktop   # 构建后启动 Electron
 
 | 目标 | 命令 | 输出 |
 | --- | --- | --- |
-| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_4.2.4_x64-setup.exe` |
-| Linux amd64 DEB 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.2.4-1_amd64.deb` |
-| Linux ARM64 DEB 安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.2.4-1_arm64.deb` |
-| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_4.2.4_arm64.dmg` |
-| Linux x86_64 RPM 安装包 | `npm run bundle:linux:rpm:x64` | `artifacts/linux-x64-rpm/DevKit-4.2.4-1.x86_64.rpm` |
-| Linux aarch64 RPM 安装包 | `npm run bundle:linux:rpm:arm64` | `artifacts/linux-arm64-rpm/DevKit-4.2.4-1.aarch64.rpm` |
+| Windows x64 安装包 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_4.2.5_x64-setup.exe` |
+| Linux amd64 DEB 安装包 | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.2.5-1_amd64.deb` |
+| Linux ARM64 DEB 安装包 | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.2.5-1_arm64.deb` |
+| macOS Apple Silicon (ARM64) 安装包 | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_4.2.5_arm64.dmg` |
+| Linux x86_64 RPM 安装包 | `npm run bundle:linux:rpm:x64` | `artifacts/linux-x64-rpm/DevKit-4.2.5-1.x86_64.rpm` |
+| Linux aarch64 RPM 安装包 | `npm run bundle:linux:rpm:arm64` | `artifacts/linux-arm64-rpm/DevKit-4.2.5-1.aarch64.rpm` |
 | 麒麟桌面 ARM64（DEB） | `npm run bundle:kylin` | `同 Linux ARM64` |
 | 麒麟高级服务器 ARM64（RPM） | `npm run bundle:kylin:server:arm64` | `同 Linux aarch64 RPM` |
-| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-4.2.4/DevKit-<platform>-<arch>/` |
-| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-4.2.4/` |
-| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-4.2.4/DevKit_ProjectCenter_4.2.4_node24.zip` |
+| 当前系统解压版 | `npm run bundle:host` | `artifacts/release-4.2.5/DevKit-<platform>-<arch>/` |
+| 多平台安装包合集 | `npm run bundle:all` | `artifacts/release-4.2.5/` |
+| 独立项目中心服务 | `npm run bundle:project-server` | `artifacts/release-4.2.5/DevKit_ProjectCenter_4.2.5_node24.zip` |
 
 `bundle:all` 先检查其他平台及其他 CPU 架构的 RPM 等同源安装包和 `.build.json` 凭据，再制作本机支持的目标并汇总 `SHA256SUMS`、`release.json` 和当前 README（跨平台正式发行由 GitHub Actions 在各自系统构建后再执行 `--collect-only` 汇总）；独立服务 ZIP 使用单独的打包命令。RPM 在 Linux 构建，DMG 在 macOS 构建。将缺少的构建输入按表中目录放好。汇总该版本已生成的桌面包可运行以下命令。
 

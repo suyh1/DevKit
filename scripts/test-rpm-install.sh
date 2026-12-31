@@ -21,6 +21,25 @@ docker run --rm --network none -e EXPECT_GLIBC="$glibc" -i --mount "type=bind,sr
 test "$(getconf GNU_LIBC_VERSION)" = "glibc $EXPECT_GLIBC"
 export SUDO_UID=1102
 rpm -Uvh --test /sample.rpm
+# Exercise the exact pre-install script on the real loader and RPM digests.
+# Model a stale extra record in the query output only. Never alter rpmdb.
+rpm -qp --qf '%{PREIN}\n' /sample.rpm > /tmp/devkit-pre.sh
+(
+  other=2.28
+  if [ "$EXPECT_GLIBC" = 2.28 ]; then other=2.34; fi
+  rpm() {
+    if [ "$1" = -q ] && [ "$2" = glibc ] && [ "$3" = --qf ]; then
+      case "$4" in
+        *FILEDIGESTS*) printf 'pkg %s %s inactive\n' "$(uname -m)" "$other" ;;
+        *) printf '%s %s\n' "$(uname -m)" "$other" ;;
+      esac
+    fi
+    command rpm "$@"
+  }
+  . /tmp/devkit-pre.sh
+) 2> /tmp/devkit-pre.log
+cat /tmp/devkit-pre.log
+grep -Fq "verified glibc-$EXPECT_GLIBC-" /tmp/devkit-pre.log
 # A test transaction runs no scriptlets. Verify preflight failures explicitly.
 printf original > /usr/bin/devkit
 if rpm -Uvh /sample.rpm; then exit 1; fi

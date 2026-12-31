@@ -37,6 +37,8 @@ DevKit 是中文界面的本地开发工作台。基础安装提供 **{{CATEGORY
 
 Windows 解压版需要保留整个应用目录，再运行 `devkit.exe`。Windows 安装包与 macOS `.dmg` 当前均未配置开发者代码签名；macOS 拖入 `/Applications` 后若首次启动被系统拦截，可在终端执行一次 `xattr -cr /Applications/DevKit.app`。Linux / 麒麟离线安装、基础库检查和启动排查见 [麒麟 V10 部署说明](docs/kylin-offline-install.md)。
 
+**RPM 离线预检。** 安装前可单独复制新版脚本，运行 `sh scripts/check-kylin.sh --rpm-preflight`。它只读核验 glibc，无需安装 DevKit。运行版本须至少为 2.28，并有同架构、同版本的 RPM 记录。若同架构有多条记录，会警告并核对实际 libc 和动态加载器的 SHA-256 是否同时匹配同一条记录。失败时请停止安装，[保留诊断信息交管理员核查](docs/kylin-offline-install.md#离线预检-rpm-主机的-glibc)，不要绕过检查。新策略仅对包含这项变更的构建生效，已发布的 4.2.4 RPM 仍拒绝同架构多条记录。
+
 ## 工具功能
 
 以下清单列出内置工具。插件提供的功能见[插件目录](https://github.com/suyh1/DevKit-Plugins)。总览、工具库和全局搜索只列出本机当前可用的功能。收藏、最近使用、置顶和旧版配置都不会让未注册的项目重新出现。

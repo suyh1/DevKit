@@ -23,7 +23,19 @@ rpm -q --whatprovides 'libc.so.6(GLIBC_2.28)(64bit)'
 
 上述 rpm 命令仅用于 RPM 系统。Electron 45 的 4.1.1 双架构主程序引用到 GLIBC_2.25，`resources/app.asar.unpacked/xcap.node` 的 `gettid` 需要 GLIBC_2.30。主程序 `ldd` 没有缺库不能证明可启动。新 RPM 单独从同版本源码构建截图模块，目标为原生 glibc 2.28。原 DEB 保留 npm 预编译模块及其 2.30 要求。麒麟 V10、RHEL 8/9、Rocky 8/9 和 openEuler 的各补丁版本仍要验证 GTK 3、NSS、NSPR、ATK、GBM/驱动、声音、打印、中文字体、图形会话及 SELinux。未做实机认证。
 
-**出现 ky10 与 el9 两套同架构 glibc 记录时停止安装**。保留 `rpm -q glibc`、`rpm -V glibc`、实际 loader 与 libc 的 `rpm -qf` 结果，请管理员处理。禁止手工删除 glibc 记录、覆盖系统库、伪造依赖或关闭 Chromium 沙箱。
+## 离线预检 RPM 主机的 glibc
+
+从包含新检查的可信源码中单独复制 `scripts/check-kylin.sh` 到离线主机。保留示例中的相对路径，以普通用户运行。此模式只读核验 glibc，无需联网、安装 DevKit 或解包 RPM。
+
+```sh
+sh scripts/check-kylin.sh --rpm-preflight
+```
+
+- 运行中的 glibc 必须至少为 2.28，RPM 数据库中须有与本机架构及运行版本完全匹配的 glibc 记录。其他架构的记录不参与判断。
+- 若本机架构有多条记录，预检会发出警告并核对实际使用的 libc 和动态加载器。两个文件的 SHA-256 必须同时匹配同一条符合条件的 glibc RPM 记录。例如，aarch64 上同时登记 ky10 的 2.28 和 el9 的 2.34，实际运行 2.34 时，两份摘要都须匹配同一条 aarch64 的 2.34 记录。通过后仍需核查其余依赖、目录冲突和图形环境，建议管理员复核混装原因。
+- 核验失败或无法确认文件来源时，停止安装。保留预检完整输出、`getconf GNU_LIBC_VERSION`、`rpm -q glibc`、`rpm -V glibc` 和实际 libc、加载器路径的 `rpm -qf` 结果，交管理员核查。请勿删除 glibc 记录、覆盖系统库、伪造依赖、跳过安装脚本或关闭 Chromium 沙箱。
+
+**已发布的 4.2.4 RPM 仍会拒绝同架构多条 glibc 记录。** 更新源码或单独运行预检不会改变旧包内的 `%pre`。只有包含新检查的构建才会在安装时执行上述策略。离线机器请一并准备对应的新 RPM 和校验文件。
 
 ## glibc 2.28 隔离验证范围
 

@@ -12,7 +12,7 @@ License: PolyForm-Noncommercial-1.0.0
 URL: https://github.com/suyh1/DevKit
 ExclusiveArch: x86_64 aarch64
 Requires: /usr/bin/id
-Requires(pre): /usr/bin/getconf /usr/bin/rpm /usr/bin/stat /usr/bin/readlink /usr/bin/awk
+Requires(pre): /usr/bin/getconf /usr/bin/rpm /usr/bin/stat /usr/bin/readlink /usr/bin/awk /usr/bin/sha256sum
 Requires(post): /usr/bin/mkdir /usr/bin/stat /usr/bin/chown /usr/bin/getent
 @REQUIRES@
 
@@ -29,13 +29,8 @@ cp -a "%{_sourcedir}/payload/." "%{buildroot}/"
 %pre
 set -eu
 fail() { echo "DevKit: $*" >&2; exit 1; }
-# The running library and the native-architecture package must agree. A
-# second database entry can make a missing capability appear to be present.
-native=$(rpm --eval '%%{_arch}') || fail "cannot determine native RPM architecture"
-records=$(rpm -q glibc --qf '%%{ARCH} %%{VERSION}\n') || fail "cannot read glibc ownership"
-version=$(printf '%%s\n' "$records" | awk -v cpu="$native" '$1==cpu { print $2 }')
-[ -n "$version" ] && [ "$(getconf GNU_LIBC_VERSION)" = "glibc $version" ] ||
-  fail "ambiguous glibc records or runtime mismatch. Ask your administrator to audit the system."
+@RPM_GLIBC_CHECK@
+check_rpm_glibc
 if [ -e /var/lib/dpkg/status ]; then
   test -r /var/lib/dpkg/status || fail "cannot verify dpkg state"
   awk '

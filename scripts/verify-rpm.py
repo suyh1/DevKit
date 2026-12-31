@@ -7,7 +7,16 @@ import subprocess
 import sys
 import tempfile
 
-from linux_runtime_report import ARCHES, PRIVATE, runtime_report, version_key
+from linux_runtime_report import ARCHES, PRIVATE, rpm_spec_template, runtime_report, version_key
+
+
+def check_preinstall(script, requires):
+    # rpmbuild unescapes %% in the embedded shell. The installed check must
+    # agree with the offline diagnostic, including the call before unpacking.
+    template = rpm_spec_template(Path(__file__).resolve().parent.parent)
+    expected = template.split('\n%pre\n')[1].split('\n%post\n')[0].strip().replace('%%', '%')
+    if script.strip() != expected or '/usr/bin/sha256sum' not in requires:
+        raise ValueError('Unexpected RPM pre-install script or missing sha256sum dependency')
 
 
 def verify(package, baseline=None):
@@ -21,6 +30,7 @@ def verify(package, baseline=None):
     if query('--qf', '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}:%{PAYLOADCOMPRESSOR}') != f'devkit-{match[1]}-1.{match[2]}:gzip':
         raise ValueError('RPM target mismatch')
     requires = set(query('--requires').splitlines())
+    check_preinstall(query('--qf', '%{PREIN}'), requires)
     provides = query('--provides').splitlines()
     if any(x.partition('(')[0] in PRIVATE for x in [*provides, *requires]):
         raise ValueError('Private Electron libraries cannot be system dependencies or providers')

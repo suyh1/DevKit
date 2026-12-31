@@ -139,7 +139,7 @@ export async function buildFingerprint(root, archive) {
   const hashes = [];
   for (const script of ['desktop-locales.mjs', 'xcap.mjs', 'desktop-files.mjs', 'package-desktop.mjs', 'make-deb.py',
     'make-rpm.py', 'build-rpm-xcap.py', '../build/linux/xcap/Cargo.toml', '../build/linux/xcap/Cargo.lock',
-    '../build/linux/xcap/zig-requirements.txt', 'linux_runtime_report.py', 'verify-rpm.py', '../build/linux/devkit.spec.in',
+    '../build/linux/xcap/zig-requirements.txt', 'linux_runtime_report.py', 'check-kylin.sh', 'verify-rpm.py', '../build/linux/devkit.spec.in',
     'release-targets.mjs', 'runtime-assets.json', 'server-runtime.json', 'server-runtime-files.json', 'update-readme.mjs']) {
     const source = await readFile(new URL(script, import.meta.url), 'utf8');
     hashes.push(`${script}\0${sha256(source.replaceAll('\r\n', '\n'))}`);

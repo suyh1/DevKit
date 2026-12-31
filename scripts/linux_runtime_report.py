@@ -10,6 +10,19 @@ ARCHES = {'x64': ('x86_64', 62, 'ld-linux-x86-64.so.2'), 'arm64': ('aarch64', 18
 PRIVATE = {'libffmpeg.so', 'libvulkan.so.1', 'libvk_swiftshader.so'}
 
 
+def rpm_spec_template(root):
+    """Embed the standalone preflight before RPM installs any application files."""
+    spec = (root / 'build/linux/devkit.spec.in').read_text()
+    script = (root / 'scripts/check-kylin.sh').read_text()
+    start, end = '# BEGIN RPM GLIBC\n', '# END RPM GLIBC\n'
+    if spec.count('@RPM_GLIBC_CHECK@') != 1 or script.count(start) != 1 or script.count(end) != 1:
+        raise ValueError('Missing or duplicate RPM glibc preflight')
+    check, marker, _ = script.partition(start)[2].partition(end)
+    if not marker or not check.startswith('check_rpm_glibc() ('):
+        raise ValueError('Invalid RPM glibc preflight')
+    return spec.replace('@RPM_GLIBC_CHECK@', check.rstrip().replace('%', '%%'))
+
+
 def digest(file):
     h = hashlib.sha256()
     with file.open('rb') as src:

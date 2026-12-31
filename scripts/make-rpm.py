@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from linux_runtime_report import ARCHES, digest, runtime_report
+from linux_runtime_report import ARCHES, digest, rpm_spec_template, runtime_report
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -56,7 +56,7 @@ def build_package(runtime, version, arch, root=ROOT):
                 raise ValueError(f'Unexpected application path {child.name}')
             if child.name != 'chrome-sandbox':
                 files.append(f'"/opt/devkit/{child.name}"')
-        spec = (ROOT / 'build/linux/devkit.spec.in').read_text()
+        spec = rpm_spec_template(ROOT)
         spec = spec.replace('@VERSION@', version).replace('@FILES@', '\n'.join(files))
         spec = spec.replace('@REQUIRES@', '\n'.join('Requires: ' + name for name in report['requires']))
         source = top / 'devkit.spec'

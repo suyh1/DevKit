@@ -5,7 +5,7 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md" lang="zh-CN">简体中文</a></p>
 <p align="center"><kbd>Windows x64</kbd> <kbd>Linux amd64 / ARM64</kbd> <kbd>macOS Apple Silicon</kbd></p>
 <p align="center"><a href="https://github.com/suyh1/DevKit/releases/latest"><img src="docs/assets/download-en.svg" alt="Download DevKit" width="214" height="48"></a></p>
-<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v4.2.4 · Release notes</a></p>
+<p align="center"><a href="https://github.com/suyh1/DevKit/releases">v4.2.5 · Release notes</a></p>
 
 ## Get started
 
@@ -19,6 +19,8 @@ Install the tools and workspaces you need from [Official plugins](#official-plug
 1. Download the `.exe` installer for Windows or the [DEB or RPM for your Linux distribution and architecture](docs/kylin-offline-install.en.md). Apple Silicon Macs normally use the `arm64.dmg`. **For 4.2.4 only, the DMG was omitted because no macOS build runner was available.** The desktop app includes Electron 45.0.0 and Chromium. The interface is in Simplified Chinese.
 2. Paste text in **总览** (Overview), select a compatible tool and choose **新建并带入** (Start a new task with this input). If multiple drafts already exist, opening a tool by name lets you resume one or start fresh. Enable content recognition for matching suggestions. A URL can open as a quick HTTP request. Drop two ZIP or JAR files to compare them.
 3. Press **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to search. Try `JSON` or `CSV`, open a sample, then import your file. You can copy the result, export it or send it to another tool.
+
+**Offline RPM preflight.** Copy the updated script and run `sh scripts/check-kylin.sh --rpm-preflight` before installation. This read-only glibc check requires no installed DevKit. The runtime must be at least 2.28 and match an RPM record for the native architecture and exact version. Multiple native records trigger a warning and a check that both the active libc and loader SHA-256 digests match the same record. If verification fails, stop and [save the diagnostics for an administrator](docs/kylin-offline-install.en.md#offline-glibc-preflight-on-rpm-systems). Do not bypass the check. Only new builds containing this change apply the policy. The published 4.2.4 RPM still rejects multiple native records.
 
 Preview light and dark samples in **Official Plugins → Themes** before installing. In **Preferences → Appearance → Theme style**, choose **Both** to use one palette set or select **Light only** and **Dark only** to assign different themes. Following system appearance switches between those choices while keeping font size and density. Try the form, table, code and error samples. Cancel, close the picker or wait 30 seconds to restore the previous look. Select **Apply theme** to save it. You can undo the last change. An unavailable theme falls back to default colors for that mode. Settings offers a link to install or enable it. Expand **Interface layout** to try or enable a workspace frame, navigation, overview layout, widgets, tool cards or status items directly in each row. Review replacements before applying. Each widget needs your permission to show recent or favorite tool names. Reorder items, undo the last change, or reset one section. **Restore default interface** returns to the built-in theme and layout without removing installed packages. Expand **Themes for visitors** and check each theme separately for the portal and the standalone quick transfer page. Use the checkbox in a column header to allow or withdraw all compatible themes for that page. Access is off by default and resets on upgrade. Visitors choose which modes to update under **Appearance**. The portal and transfer page save separate choices in each browser. Withdrawing access restores default colors only for the affected modes.
 
@@ -294,7 +296,7 @@ If you revoke the last visitor’s access in visitor-only mode or close every wo
 
 ### Run the standalone server
 
-To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_4.2.4_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
+To keep shared workspaces available with the desktop app closed, download and extract `DevKit_ProjectCenter_4.2.5_node24.zip`. Install Node.js 24 or later on the host. Open a terminal in the extracted directory, replace the example password and start the server.
 
 **Windows PowerShell**
 
@@ -446,21 +448,21 @@ After `npm run build`, run `node scripts/smoke-desktop.mjs --interaction-only` t
 **Test plugins across checkouts.** Place DevKit and DevKit-Plugins side by side and run `npm ci` in both with Node.js 24. In DevKit, run `npm run dev:plugins -- --changed` to build from the current plugin source, install in isolation and check registration. Add `--smoke` for Electron checks or `--desktop` for an interactive preview. Hosts with dynamic registration load text tools, desktop panels and overview commands from enabled packages. Publish ordinary plugin changes through the plugin catalog independently. See [local and cloud setup](docs/plugin-development.md#english).
 
 <details>
-<summary>Packaging commands for v4.2.4</summary>
+<summary>Packaging commands for v4.2.5</summary>
 
 | Target | Command | Output |
 | --- | --- | --- |
-| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_4.2.4_x64-setup.exe` |
-| Linux amd64 DEB | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.2.4-1_amd64.deb` |
-| Linux ARM64 DEB | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.2.4-1_arm64.deb` |
-| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_4.2.4_arm64.dmg` |
-| Linux x86_64 RPM | `npm run bundle:linux:rpm:x64` | `artifacts/linux-x64-rpm/DevKit-4.2.4-1.x86_64.rpm` |
-| Linux aarch64 RPM | `npm run bundle:linux:rpm:arm64` | `artifacts/linux-arm64-rpm/DevKit-4.2.4-1.aarch64.rpm` |
+| Windows x64 | `npm run bundle:windows` | `artifacts/windows-x64/DevKit_4.2.5_x64-setup.exe` |
+| Linux amd64 DEB | `npm run bundle:linux` | `artifacts/linux-x64/DevKit_4.2.5-1_amd64.deb` |
+| Linux ARM64 DEB | `npm run bundle:linux:arm64` | `artifacts/linux-arm64/DevKit_4.2.5-1_arm64.deb` |
+| macOS Apple Silicon | `npm run bundle:macos:arm64` | `artifacts/macos-arm64/DevKit_4.2.5_arm64.dmg` |
+| Linux x86_64 RPM | `npm run bundle:linux:rpm:x64` | `artifacts/linux-x64-rpm/DevKit-4.2.5-1.x86_64.rpm` |
+| Linux aarch64 RPM | `npm run bundle:linux:rpm:arm64` | `artifacts/linux-arm64-rpm/DevKit-4.2.5-1.aarch64.rpm` |
 | Kylin Desktop ARM64 (DEB) | `npm run bundle:kylin` | `Same as Linux ARM64` |
 | Kylin Advanced Server ARM64 (RPM) | `npm run bundle:kylin:server:arm64` | `Same as Linux aarch64 RPM` |
-| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-4.2.4/DevKit-<platform>-<arch>/` |
-| Desktop release bundle | `npm run bundle:all` | `artifacts/release-4.2.4/` |
-| Standalone project server | `npm run bundle:project-server` | `artifacts/release-4.2.4/DevKit_ProjectCenter_4.2.4_node24.zip` |
+| Unpacked desktop app | `npm run bundle:host` | `artifacts/release-4.2.5/DevKit-<platform>-<arch>/` |
+| Desktop release bundle | `npm run bundle:all` | `artifacts/release-4.2.5/` |
+| Standalone project server | `npm run bundle:project-server` | `artifacts/release-4.2.5/DevKit_ProjectCenter_4.2.5_node24.zip` |
 
 </details>
 
@@ -493,4 +495,4 @@ The detailed guides are in Simplified Chinese.
 
 ## License and contact
 
-DevKit v4.2.4 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.
+DevKit v4.2.5 is available for noncommercial use under the [PolyForm-Noncommercial-1.0.0 license](LICENSE). Contact **suyh1** for commercial licensing at [suyhem@163.com](mailto:suyhem@163.com). Code previously released under MIT retains its original license.
